@@ -70,6 +70,10 @@ import Testing
         let huge = TextContent(string: "Hello", font: .default.withSize(1e25), fit: .shrinkToFit, minimumFontSize: 5)
         let size = CardRenderer.fittedFontSize(for: huge, width: 1e20, height: 1e20)
         #expect(size >= 5 && size < 1e25)
+        // Or a size near the largest number there is, which rounding to hundredths of a point mustn't overflow.
+        let largest = TextContent(string: "Hello", font: .default.withSize(1.7e308), fit: .shrinkToFit, minimumFontSize: 5)
+        let fitted = CardRenderer.fittedFontSize(for: largest, width: 1e306, height: 1e306)
+        #expect(fitted.isFinite && fitted >= 5 && fitted < 1.7e308)
     }
 
     @Test func textDrawsInItsBox() throws {

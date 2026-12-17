@@ -272,8 +272,9 @@ final class RenderTextCache: @unchecked Sendable {
         if fits(size) { return size }
         if minimum >= size || !fits(minimum) { return minimum }
         let low = largestFitting(from: minimum, to: size, fits: fits)
-        // Hundredths of a point, rounded down so it still fits.
-        return max(minimum, (low * 100).rounded(.down) / 100)
+        // Hundredths of a point, rounded down so it still fits (unless a hundred times the size is past the largest number).
+        let hundredths = (low * 100).rounded(.down) / 100
+        return max(minimum, hundredths.isFinite ? hundredths : low)
     }
 
     /// The largest size found between `low`, which fits, and `high`, which doesn't, by halving the gap between them
