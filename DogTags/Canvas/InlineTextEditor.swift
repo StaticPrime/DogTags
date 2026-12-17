@@ -2,11 +2,13 @@ import AppKit
 import DogTagsKit
 
 /// Typing a text layer's text right on the card: a text view over the layer, in its font at its fitted size, color,
-/// alignment, letter and line spacing, turned with it, and following the zoom and scrolling. The canvas starts and
-/// ends it (see `CardCanvasView+TextEditing`); while it shows, the renderer leaves the layer out. Once the text has
-/// changed, it's registered with the document as an editor: the badge shows as edited, and the document has typing
-/// finish before it saves, closes (quitting too), duplicates or prints.
-final class InlineTextEditor: NSObject, NSTextViewDelegate, NSEditor {
+/// alignment, letter and line spacing and case, turned with it, and following the zoom and scrolling. Its lines sit
+/// where the card draws them (`CardRenderer.textLayout`), so the text doesn't move as typing starts and ends; flipped
+/// text is shown unflipped while it's typed, so it can be read. The canvas starts and ends it (see
+/// `CardCanvasView+TextEditing`); while it shows, the renderer leaves the layer out. Once the text has changed, it's
+/// registered with the document as an editor: the badge shows as edited, and the document has typing finish before it
+/// saves, closes (quitting too), duplicates or prints.
+final class InlineTextEditor: NSObject, NSTextViewDelegate, NSLayoutManagerDelegate, NSEditor {
     let layerID: LayerID
     /// The side the layer is on, which stays put if another side is shown before typing ends.
     let side: SideKind
@@ -18,8 +20,18 @@ final class InlineTextEditor: NSObject, NSTextViewDelegate, NSEditor {
     /// The layer's text and place, as last seen.
     private var content: TextContent
     private var placement: Placement
-    /// The type size the text is drawn at, in points, after shrinking to fit; and the view scale it was set for.
-    private var styledFor: (fontSize: Double, scale: CGFloat)?
+    /// Where each line goes, as the card draws it, in view points down from the top of the text view (which leaves
+    /// room above the first).
+    private var lineSpots: [LineSpot] = []
+
+    private struct LineSpot: Equatable {
+        /// From the top of the line's tallest letters to the top of the next line's (or the bottom of this one's
+        /// descenders, for the last).
+        var top: CGFloat
+        var height: CGFloat
+        /// From `top` down to the baseline.
+        var baseline: CGFloat
+    }
     private var clickMonitor: Any?
     /// The document the editor is registered with, while the text differs from what it was.
     private weak var registeredWith: NSDocument?
@@ -47,10 +59,11 @@ final class InlineTextEditor: NSObject, NSTextViewDelegate, NSEditor {
         textView.isAutomaticLinkDetectionEnabled = false
         textView.textContainerInset = .zero
         textView.textContainer?.lineFragmentPadding = 0
-        textView.textContainer?.widthTracksTextView = true
-        textView.isVerticallyResizable = true
+        textView.textContainer?.widthTracksTextView = false
+        textView.isVerticallyResizable = false
         textView.isHorizontallyResizable = false
         textView.string = text.string
+        textView.layoutManager?.delegate = self
         box.textView = textView
         box.addSubview(textView)
     }
@@ -91,14 +104,13 @@ final class InlineTextEditor: NSObject, NSTextViewDelegate, NSEditor {
     /// Takes in the layer as it is now (it may have moved, turned or changed style), keeping what's typed.
     func update(from layer: Layer) {
         guard let text = layer.text else { return }
-        if text != content || layer.placement != placement { styledFor = nil }
         content = text
         placement = layer.placement
         refresh()
     }
 
-    /// Restyles the text if its size on screen has changed (a zoom, or shrinking to fit as it's typed), and puts the
-    /// editor over the layer.
+    /// Restyles the text (its size on screen changes with the zoom, and as it shrinks to fit while it's typed), and puts
+    /// the editor over the layer.
     func refresh() {
         restyle()
         layout()
@@ -160,14 +172,13 @@ final class InlineTextEditor: NSObject, NSTextViewDelegate, NSEditor {
     // MARK: Style
 
     /// The text's attributes on screen: the layer's font at its fitted size, scaled to the canvas, and its color,
-    /// alignment, letter and line spacing, underline and outline.
+    /// alignment, letter spacing, underline and outline. (Line spacing and the case come in as the lines are laid out
+    /// and their glyphs made.)
     private func restyle() {
-        guard let canvas, !textView.hasMarkedText() else { return }
+        guard let canvas, !textView.hasMarkedText(), let storage = textView.textStorage else { return }
         var text = content
         text.string = textView.string
         let fitted = CardRenderer.fittedFontSize(for: text, width: placement.width, height: placement.height)
-        guard styledFor?.fontSize != fitted || styledFor?.scale != canvas.scale else { return }
-        styledFor = (fitted, canvas.scale)
         // Type sizes are points on the card: a point is 1/72 inch, and the canvas shows `scale` view points a millimeter.
         let viewPointsPerPoint = canvas.scale / Units.pointsPerMillimeter
         let size = max(CGFloat(fitted) * viewPointsPerPoint, 1)
@@ -181,14 +192,14 @@ final class InlineTextEditor: NSObject, NSTextViewDelegate, NSEditor {
         case .right: .right
         case .justified: .justified
         }
-        if text.lineSpacing > 0 { paragraph.lineHeightMultiple = text.lineSpacing }
         let color = NSColor(srgbRed: text.color.red, green: text.color.green, blue: text.color.blue, alpha: text.color.alpha)
         var attributes: [NSAttributedString.Key: Any] = [
             .font: font,
             .foregroundColor: color,
             .paragraphStyle: paragraph,
-            .kern: text.letterSpacing * viewPointsPerPoint,
         ]
+        // Letters shown in another case are shown one glyph each, as the card draws them.
+        if text.textCase != .asTyped { attributes[.ligature] = 0 }
         if text.isUnderlined { attributes[.underlineStyle] = NSUnderlineStyle.single.rawValue }
         if let outline = text.outline, outline.width > 0, fitted > 0 {
             attributes[.strokeColor] = NSColor(srgbRed: outline.color.red, green: outline.color.green, blue: outline.color.blue,
@@ -196,11 +207,18 @@ final class InlineTextEditor: NSObject, NSTextViewDelegate, NSEditor {
             // A percentage of the type size; negative fills the letters as well as outlining them.
             attributes[.strokeWidth] = -outline.width / fitted * 100
         }
-        if let storage = textView.textStorage {
-            storage.beginEditing()
-            storage.setAttributes(attributes, range: NSRange(location: 0, length: storage.length))
-            storage.endEditing()
+        // Letter spacing after every character but the last, as the card has it. (A kern of zero would turn the font's
+        // own kerning off, so none is set when there's no spacing.)
+        let spacing = text.letterSpacing.isFinite ? text.letterSpacing * viewPointsPerPoint : 0
+        let length = storage.length
+        storage.beginEditing()
+        storage.setAttributes(attributes, range: NSRange(location: 0, length: length))
+        if spacing != 0, length > 0 {
+            let last = (storage.string as NSString).rangeOfComposedCharacterSequence(at: length - 1).location
+            if last > 0 { storage.addAttribute(.kern, value: spacing, range: NSRange(location: 0, length: last)) }
         }
+        storage.endEditing()
+        if spacing != 0 { attributes[.kern] = spacing }
         textView.typingAttributes = attributes
         textView.defaultParagraphStyle = paragraph
         // The insertion point in the text's own color, unless that's too faint to see.
@@ -209,8 +227,8 @@ final class InlineTextEditor: NSObject, NSTextViewDelegate, NSEditor {
 
     // MARK: Layout
 
-    /// Puts the editor over the layer: its frame on the canvas, turned with it, and the text placed in it as the
-    /// layer's vertical alignment says. Text that overflows runs past the bottom.
+    /// Puts the editor over the layer: its frame on the canvas, turned with it, and the lines where the card draws
+    /// them, as the layer's vertical alignment and line spacing say. Text that overflows runs past the bottom.
     func layout() {
         guard let canvas, let layoutManager = textView.layoutManager, let container = textView.textContainer else { return }
         let frame = canvas.viewRect(fromCard: placement.frame)
@@ -218,22 +236,82 @@ final class InlineTextEditor: NSObject, NSTextViewDelegate, NSEditor {
         box.frame = frame
         box.frameCenterRotation = CGFloat(placement.rotation)
         let width = max(frame.width, 1)
-        textView.minSize = NSSize(width: width, height: 1)
-        textView.maxSize = NSSize(width: width, height: 1_000_000)
-        textView.setFrameSize(NSSize(width: width, height: textView.frame.height))
+        var text = content
+        text.string = textView.string
+        let drawn = CardRenderer.textLayout(of: text, width: placement.width, height: placement.height)
+        let scale = canvas.scale
+        // Room around the lines for letters that reach past them (italics, accents, an outline), which the card draws
+        // too: the text view draws only inside its text container. It's line fragment padding at the sides, and space
+        // above the first line.
+        let outline = content.outline.map { $0.width.isFinite ? max($0.width, 0) * 2 : 0 } ?? 0
+        let wanted = ((drawn.fontSize * 0.5 + outline) * scale / Units.pointsPerMillimeter).rounded(.up)
+        let room = wanted.isFinite ? min(max(wanted, 0), 10_000) : 0
+        let tops = drawn.lines.map { ($0.origin.y - $0.ascent) * scale }
+        let first = tops.first ?? 0
+        let spots = drawn.lines.indices.map { index in
+            let line = drawn.lines[index]
+            let bottom = index + 1 < tops.count ? tops[index + 1] : tops[index] + (line.ascent + line.descent) * scale
+            return LineSpot(top: room + tops[index] - first, height: max(bottom - tops[index], 0.5), baseline: line.ascent * scale)
+        }
+        if spots != lineSpots || container.lineFragmentPadding != room {
+            lineSpots = spots
+            container.lineFragmentPadding = room
+            layoutManager.invalidateLayout(forCharacterRange: NSRange(location: 0, length: textView.textStorage?.length ?? 0), actualCharacterRange: nil)
+        }
+        // The lines are as wide as the layer, whatever size the text view rounds itself to.
+        let viewWidth = width + 2 * room
+        if container.size.width != viewWidth { container.size = NSSize(width: viewWidth, height: 10_000_000) }
         layoutManager.ensureLayout(for: container)
-        var used = layoutManager.usedRect(for: container).height
-        if textView.string.isEmpty || textView.string.hasSuffix("\n") {
-            used = max(used, layoutManager.extraLineFragmentRect.maxY)
+        let height = max(spots.last.map { $0.top + $0.height } ?? 1, 1) + room
+        let placed = NSRect(x: -room, y: max(first, 0) - room, width: viewWidth, height: height.rounded(.up))
+        textView.placedOrigin = placed.origin
+        textView.frame = placed
+    }
+
+    // MARK: Layout manager delegate
+
+    /// Each line at its spot, as the card has it: TextKit's own line heights and spacing aren't the card's.
+    func layoutManager(_ layoutManager: NSLayoutManager, shouldSetLineFragmentRect lineFragmentRect: UnsafeMutablePointer<NSRect>,
+                       lineFragmentUsedRect: UnsafeMutablePointer<NSRect>, baselineOffset: UnsafeMutablePointer<CGFloat>,
+                       in textContainer: NSTextContainer, forGlyphRange glyphRange: NSRange) -> Bool {
+        guard let firstSpot = lineSpots.first, let last = lineSpots.last else { return false }
+        // Lines follow on from each other, so a line's proposed top is where the one before it ended (the first line's is
+        // the top of the text container): that says which it is. One past the card's lines (they rarely break
+        // differently) follows on the same way.
+        let proposed = lineFragmentRect.pointee.minY
+        let spot = proposed < 0.01 ? firstSpot
+            : lineSpots.first { abs($0.top - proposed) < 0.01 } ?? LineSpot(top: proposed, height: last.height, baseline: last.baseline)
+        lineFragmentRect.pointee.origin.y = spot.top
+        lineFragmentRect.pointee.size.height = spot.height
+        lineFragmentUsedRect.pointee.origin.y = spot.top
+        lineFragmentUsedRect.pointee.size.height = spot.height
+        baselineOffset.pointee = spot.baseline
+        return true
+    }
+
+    /// Letters in the case the layer shows them in, typed as they were: each glyph swapped for its letter's other case
+    /// where that's a single letter the font has.
+    func layoutManager(_ layoutManager: NSLayoutManager, shouldGenerateGlyphs glyphs: UnsafePointer<CGGlyph>,
+                       properties: UnsafePointer<NSLayoutManager.GlyphProperty>, characterIndexes: UnsafePointer<Int>, font: NSFont,
+                       forGlyphRange glyphRange: NSRange) -> Int {
+        guard content.textCase != .asTyped, let string = layoutManager.textStorage?.string as NSString? else { return 0 }
+        var swapped = Array(UnsafeBufferPointer(start: glyphs, count: glyphRange.length))
+        var changed = false
+        for index in swapped.indices {
+            let character = characterIndexes[index]
+            guard character < string.length, string.rangeOfComposedCharacterSequence(at: character).length == 1 else { continue }
+            let letter = string.substring(with: NSRange(location: character, length: 1))
+            let shown = (content.textCase == .uppercase ? letter.uppercased() : letter.lowercased()) as NSString
+            guard shown.length == 1, shown as String != letter else { continue }
+            var unit = shown.character(at: 0)
+            var glyph = CGGlyph(0)
+            guard CTFontGetGlyphsForCharacters(font as CTFont, &unit, &glyph, 1) else { continue }
+            swapped[index] = glyph
+            changed = true
         }
-        used = max(used.rounded(.up), 1)
-        let spare = frame.height - used
-        let offset: CGFloat = switch content.verticalAlignment {
-        case .top: 0
-        case .middle: spare / 2
-        case .bottom: spare
-        }
-        textView.frame = NSRect(x: 0, y: max(offset, 0), width: width, height: used)
+        guard changed else { return 0 }
+        layoutManager.setGlyphs(swapped, properties: properties, characterIndexes: characterIndexes, font: font, forGlyphRange: glyphRange)
+        return glyphRange.length
     }
 
     // MARK: Text view delegate
@@ -275,6 +353,38 @@ final class InlineTextEditor: NSObject, NSTextViewDelegate, NSEditor {
 final class InlineTextView: NSTextView {
     weak var editor: InlineTextEditor?
     private let typingUndoManager = UndoManager()
+
+    /// Where the editor put the text view. Once it's drawn in a layer, the text view moves itself to whole pixels on
+    /// screen; the text is moved back by the difference, so the lines stay where the card has them.
+    var placedOrigin: NSPoint? {
+        didSet { followPlacement() }
+    }
+    private var shift = NSPoint.zero
+
+    override var frame: NSRect {
+        didSet { followPlacement() }
+    }
+
+    override func setFrameOrigin(_ newOrigin: NSPoint) {
+        super.setFrameOrigin(newOrigin)
+        followPlacement()
+    }
+
+    private func followPlacement() {
+        let placed = placedOrigin ?? frame.origin
+        var moved = NSPoint(x: placed.x - frame.minX, y: placed.y - frame.minY)
+        // Only the rounding to pixels.
+        if !(abs(moved.x) < 2 && abs(moved.y) < 2) { moved = .zero }
+        guard moved != shift else { return }
+        shift = moved
+        invalidateTextContainerOrigin()
+        needsDisplay = true
+    }
+
+    override var textContainerOrigin: NSPoint {
+        let origin = super.textContainerOrigin
+        return NSPoint(x: origin.x + shift.x, y: origin.y + shift.y)
+    }
 
     override var undoManager: UndoManager? { typingUndoManager }
 
