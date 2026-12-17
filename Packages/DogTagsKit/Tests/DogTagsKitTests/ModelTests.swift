@@ -54,6 +54,25 @@ import Testing
         #expect(abs(placement.boundingBox.width - 2) < 1e-9)
     }
 
+    @Test func resizingKeepsQuarterTurnsAndAnglesTooLargeToCount() throws {
+        let box = CGRect(x: 0, y: 0, width: 50, height: 50), wider = CGRect(x: 0, y: 0, width: 100, height: 50)
+        let turned = Layer(name: "Turned", content: .shape(ShapeContent(kind: .rectangle)),
+                           placement: Placement(x: 10, y: 10, width: 20, height: 10, rotation: 90))
+        // Turned a quarter, the layer's height runs across the box, so it's the height that grows.
+        let quarter = turned.mapped(from: box, to: wider).placement
+        #expect(quarter.width == 20 && quarter.height == 20)
+
+        // A damaged file can hold an angle larger than any whole number.
+        let json = """
+        {"name": "Spun", "content": {"type": "shape", "shape": {"kind": "rectangle"}},
+         "placement": {"x": 10, "y": 10, "width": 20, "height": 10, "rotation": 1e300}}
+        """
+        let spun = try JSONDecoder().decode(Layer.self, from: Data(json.utf8))
+        #expect(spun.placement.rotation == 1e300)
+        let resized = spun.mapped(from: box, to: wider).placement
+        #expect(resized.width == 40 && resized.height == 10)
+    }
+
     @Test func groupsFollowTheirLayers() {
         var side = sampleDesign().front
         let group = side.layers[0]

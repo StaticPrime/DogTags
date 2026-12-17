@@ -66,6 +66,20 @@ import Testing
         #expect(CardRenderer.image(of: .front, in: portrait, assets: AssetStore(), dpi: 0) == nil)
     }
 
+    @Test func cardsTooLargeForABitmapGiveNone() throws {
+        // From a damaged file: a card, or a bleed around it, wider than a whole number of pixels can count.
+        let json = #"{"formatVersion": 1, "stock": {"id": "custom", "width": 1e20, "height": 50}, "margins": {"bleed": 1e20}}"#
+        let design = try JSONDecoder().decode(BadgeDesign.self, from: Data(json.utf8))
+        #expect(design.size.width == 1e20 && design.margins.bleed == 1e20)
+        #expect(CardRenderer.image(of: .front, in: design, assets: AssetStore(), dpi: 300) == nil)
+        #expect(CardRenderer.pngData(of: .front, in: design, assets: AssetStore(), dpi: 300) == nil)
+
+        var options = RenderOptions.print
+        options.bleed = design.margins.bleed
+        #expect(CardRenderer.image(of: .front, in: doubleSided(), assets: AssetStore(), dpi: 300, options: options) == nil)
+        #expect(CardRenderer.image(of: .front, in: doubleSided(), assets: AssetStore(), dpi: 1e300) == nil)
+    }
+
     @Test func drawingFromManyThreadsAtOnceIsSafe() {
         var store = AssetStore()
         let photo = store.add(RenderProbe.pictureData(width: 600, height: 800, left: .black, right: .white), fileExtension: "png")

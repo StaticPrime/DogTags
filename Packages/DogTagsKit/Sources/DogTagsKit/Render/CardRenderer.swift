@@ -76,10 +76,12 @@ public enum CardRenderer {
         let bleed = options.bleed.isFinite ? max(options.bleed, 0) : 0
         let width = design.size.width + bleed * 2, height = design.size.height + bleed * 2
         guard dpi.isFinite, dpi > 0 else { return nil }
-        let pixelsWide = Int(Units.pixels(fromMillimeters: width, dpi: dpi).rounded())
-        let pixelsHigh = Int(Units.pixels(fromMillimeters: height, dpi: dpi).rounded())
-        guard pixelsWide > 0, pixelsHigh > 0, pixelsWide <= largestImage, pixelsHigh <= largestImage,
-              let context = CGContext(data: nil, width: pixelsWide, height: pixelsHigh, bitsPerComponent: 8, bytesPerRow: 0,
+        // Checked before they're made whole numbers: a card from a damaged file can need more pixels than one holds.
+        let wide = Units.pixels(fromMillimeters: width, dpi: dpi).rounded()
+        let high = Units.pixels(fromMillimeters: height, dpi: dpi).rounded()
+        guard wide >= 1, high >= 1, wide <= Double(largestImage), high <= Double(largestImage) else { return nil }
+        let pixelsWide = Int(wide), pixelsHigh = Int(high)
+        guard let context = CGContext(data: nil, width: pixelsWide, height: pixelsHigh, bitsPerComponent: 8, bytesPerRow: 0,
                                       space: RenderPaint.sRGB, bitmapInfo: bitmapInfo) else { return nil }
         context.interpolationQuality = .high
         // Whole pixels: the card (and its bleed) fills the bitmap exactly, from its top-left corner down.

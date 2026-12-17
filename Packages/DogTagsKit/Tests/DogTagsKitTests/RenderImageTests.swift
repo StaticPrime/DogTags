@@ -137,6 +137,17 @@ import Testing
         #expect(bitmap.at(30, 20).isClose(to: RenderPixel(128, 128, 128), tolerance: 1))
     }
 
+    @Test func picturesFarLargerThanAnyCardDontStopTheCardDrawing() throws {
+        // A damaged file can make a picture so large that the pixels it would need can't be counted in a whole number.
+        let (assets, id) = store(RenderProbe.pictureData(width: 4, height: 4, left: red, right: red), fileExtension: "png")
+        let huge = picture(id, frame: CGRect(x: 0, y: 0, width: 1e20, height: 1e20), pixelWidth: 4, pixelHeight: 4)
+        let mark = RenderProbe.rectangle(blue, CGRect(x: 10, y: 10, width: 20, height: 10))
+        for options in [RenderOptions.print, .screen] {
+            let bitmap = try #require(RenderProbe.render(RenderProbe.design([huge, mark]), assets: assets, options: options))
+            #expect(bitmap.at(20, 15).isClose(to: bluePixel))
+        }
+    }
+
     @Test func screenCopiesAreSizedToTheirPixels() throws {
         let (assets, id) = store(RenderProbe.pictureData(width: 2000, height: 1000, left: red, right: blue), fileExtension: "png")
         let source = RenderImageCache.shared.source(id, in: assets)

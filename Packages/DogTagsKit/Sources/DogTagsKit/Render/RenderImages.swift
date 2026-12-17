@@ -222,10 +222,11 @@ enum RenderImages {
         let own = source.isPDF ? RenderImageCache.largestBitmap : Int(max(source.size.width, source.size.height).rounded())
         let largest = min(max(own, 1), RenderImageCache.largestBitmap)
         guard needed.isFinite, needed > 0 else { return min(largest, 64) }
-        // Steps of a half power of two from 32 pixels: at most 41% more than needed.
+        // Steps of a half power of two from 32 pixels: at most 41% more than needed. Kept to the largest before it's made
+        // a whole number: a picture far larger than any card (from a damaged file) needs more than a whole number holds.
         let steps = max(0, (2 * log2(needed / 32)).rounded(.up))
         let size = 32 * pow(2, steps / 2)
-        return min(Int(size.rounded(.up)), largest)
+        return Int(min(size.rounded(.up), Double(largest)))
     }
 
     /// A light gray box with a thin cross, for a picture that's missing or can't be read.

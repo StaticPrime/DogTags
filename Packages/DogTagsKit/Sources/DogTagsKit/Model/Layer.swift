@@ -222,8 +222,9 @@ extension Layer {
         let scaleX = new.width / old.width, scaleY = new.height / old.height
         var layer = self
         let center = placement.center
-        // A turned layer scales along its own axes; a quarter turn swaps which of them the box's width scales.
-        let quarter = Int((placement.rotation / 90).rounded()) % 2 != 0
+        // A turned layer scales along its own axes; a quarter turn swaps which of them the box's width scales. (Counted
+        // without making a whole number of it, which an angle from a damaged file can be too large to be.)
+        let quarter = (placement.rotation / 90).rounded().truncatingRemainder(dividingBy: 2) != 0
         let width = placement.width * (quarter ? scaleY : scaleX), height = placement.height * (quarter ? scaleX : scaleY)
         layer.placement.width = width
         layer.placement.height = height
