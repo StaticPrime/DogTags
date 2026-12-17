@@ -248,7 +248,12 @@ extension BadgeWindowController {
         } else {
             check(false, "the toolbar's side switch")
         }
-        check(commandsSubtitleFits(), "the controls in the middle leave the subtitle room at the window's usual size")
+        // Pane widths are kept between launches, so this holds only for a window laid out as a new one is.
+        if commandsLaidOutAsNew() {
+            check(commandsSubtitleFits(), "the controls in the middle leave the subtitle room at the window's usual size")
+        } else {
+            print("DTCommandsCheck: the subtitle's room isn't checked, as the panes aren't at their usual widths")
+        }
         step { dtSetCardStock(item(#selector(BadgeCommands.dtSetCardStock(_:)), value: CardStock.cr79.id)) }
         let cr79 = item(#selector(BadgeCommands.dtSetCardStock(_:)), value: CardStock.cr79.id)
         let cr80 = item(#selector(BadgeCommands.dtSetCardStock(_:)), value: CardStock.cr80.id)
@@ -325,6 +330,15 @@ extension BadgeWindowController {
         }
         if #available(macOS 27.0, *) { check(switcher?.role == .tabs, "the side switch is tabs") }
         return (count, failures)
+    }
+
+    /// Whether the window is the usual size with both panes open at their narrowest, as a new window starts.
+    private func commandsLaidOutAsNew() -> Bool {
+        guard window?.contentLayoutRect.width == 1180 else { return false }
+        return [sidebarItem, inspectorItem].allSatisfy { item in
+            guard let item else { return false }
+            return !item.isCollapsed && item.viewController.view.frame.width == item.minimumThickness
+        }
     }
 
     /// Whether the title bar shows the whole subtitle: the field it's shown in is as wide as its text.
