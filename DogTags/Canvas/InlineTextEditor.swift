@@ -78,8 +78,11 @@ final class InlineTextEditor: NSObject, NSTextViewDelegate, NSEditor {
     func remove() {
         if let clickMonitor { NSEvent.removeMonitor(clickMonitor) }
         clickMonitor = nil
-        registeredWith?.objectDidEndEditing(self)
-        registeredWith = nil
+        if let document = registeredWith {
+            registeredWith = nil
+            document.objectDidEndEditing(self)
+            Self.showEditedState(of: document)
+        }
         textView.delegate = nil
         textView.editor = nil
         box.removeFromSuperview()
@@ -243,10 +246,17 @@ final class InlineTextEditor: NSObject, NSTextViewDelegate, NSEditor {
         if changed, registeredWith == nil, let document = canvas?.controller.document {
             registeredWith = document
             document.objectDidBeginEditing(self)
+            Self.showEditedState(of: document)
         } else if !changed, let document = registeredWith {
             registeredWith = nil
             document.objectDidEndEditing(self)
+            Self.showEditedState(of: document)
         }
+    }
+
+    /// Shows in the document's windows whether it's edited, which an editor starting or stopping doesn't by itself.
+    private static func showEditedState(of document: NSDocument) {
+        for controller in document.windowControllers { controller.setDocumentEdited(document.isDocumentEdited) }
     }
 
     func textDidEndEditing(_ notification: Notification) {
