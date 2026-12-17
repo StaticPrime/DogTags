@@ -45,6 +45,7 @@ final class CanvasViewController: NSViewController {
 
         let zoomControl = ZoomControl()
         zoomControl.scrollTarget = scrollView
+        zoomControl.dropTarget = canvas
         zoomControl.onZoomOut = { [weak self] in self?.zoomOut() }
         zoomControl.onZoomIn = { [weak self] in self?.zoomIn() }
         zoomControl.onFit = { [weak self] in self?.zoomToFit() }

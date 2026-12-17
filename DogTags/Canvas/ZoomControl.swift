@@ -8,6 +8,12 @@ final class ZoomControl: NSView {
     var onFit: (() -> Void)?
     /// Where scrolling and pinching over the control go: the canvas's scroll view.
     weak var scrollTarget: NSView?
+    /// Where pictures dragged over the control go: the canvas, which takes them as if dropped on it there.
+    weak var dropTarget: NSView? {
+        didSet {
+            if let dropTarget { registerForDraggedTypes(dropTarget.registeredDraggedTypes) } else { unregisterDraggedTypes() }
+        }
+    }
 
     /// The control's height, in points.
     static let height: CGFloat = 28
@@ -97,4 +103,11 @@ final class ZoomControl: NSView {
     override func magnify(with event: NSEvent) {
         if let scrollTarget { scrollTarget.magnify(with: event) } else { super.magnify(with: event) }
     }
+
+    // Pictures dropped on the control land on the canvas under it.
+    override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation { dropTarget?.draggingEntered(sender) ?? [] }
+    override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation { dropTarget?.draggingUpdated(sender) ?? [] }
+    override func draggingExited(_ sender: NSDraggingInfo?) { dropTarget?.draggingExited(sender) }
+    override func draggingEnded(_ sender: NSDraggingInfo) { dropTarget?.draggingEnded(sender) }
+    override func performDragOperation(_ sender: NSDraggingInfo) -> Bool { dropTarget?.performDragOperation(sender) ?? false }
 }
