@@ -33,7 +33,7 @@ struct InspectorShapeSection: View {
                 LabeledContent("Sides") { sidesField(of: .polygon, title: "Sides") }
             }
             if kinds != [.line] {
-                FillEditor(title: "Fill", commonFill: fillBinding)
+                FillEditor(title: "Fill", commonFill: fillBinding, endEdit: { [controller = target.controller] in controller.stopContinuousEdit() })
             }
             strokeRows
         }

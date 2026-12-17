@@ -48,9 +48,10 @@ struct InspectorLayerSection: View {
         let opacity = target.number("Change Opacity", key: "opacity", read: { $0.opacity }, write: { $0.opacity = $1 })
         return LabeledContent("Opacity") {
             HStack(spacing: 6) {
+                // Each drag is an undo step of its own, however soon after the last one it begins.
                 Slider(value: Binding(get: { opacity.wrappedValue ?? target.layers.first?.opacity ?? 1 },
                                       set: { opacity.wrappedValue = InspectorNumbers.rounded($0, decimals: 2) }),
-                       in: 0...1)
+                       in: 0...1, onEditingChanged: { _ in target.controller.stopContinuousEdit() })
                     .labelsHidden()
                     .controlSize(.small)
                 InspectorNumberField(title: "Opacity",

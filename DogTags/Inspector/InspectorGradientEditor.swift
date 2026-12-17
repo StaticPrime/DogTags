@@ -32,15 +32,19 @@ struct InspectorGradientEditor: View {
     @Binding var gradient: DogTagsKit.Gradient
     let isRadial: Bool
     @Binding var selection: Int
+    /// Called as each drag begins and ends, and around each stop added or taken away (see `FillEditor`).
+    var endEdit: @MainActor () -> Void = {}
 
     var body: some View {
         let stops = gradient.stops
         let index = min(max(selection, 0), max(stops.count - 1, 0))
         HStack(spacing: 6) {
-            InspectorGradientBar(gradient: $gradient, selection: $selection)
+            InspectorGradientBar(gradient: $gradient, selection: $selection, endEdit: endEdit)
             Button {
                 let (added, newIndex) = InspectorGradients.addingStop(to: stops)
+                endEdit()
                 gradient.stops = added
+                endEdit()
                 selection = newIndex
             } label: {
                 Image(systemName: "plus")
@@ -50,7 +54,9 @@ struct InspectorGradientEditor: View {
             .accessibilityLabel("Add Stop")
             Button {
                 guard stops.count > 2, stops.indices.contains(index) else { return }
+                endEdit()
                 gradient.stops.remove(at: index)
+                endEdit()
                 selection = max(index - 1, 0)
             } label: {
                 Image(systemName: "minus")
@@ -73,7 +79,7 @@ struct InspectorGradientEditor: View {
         if isRadial {
             LabeledContent("Center") {
                 HStack(spacing: 6) {
-                    InspectorRadialCenterPad(gradient: $gradient)
+                    InspectorRadialCenterPad(gradient: $gradient, endEdit: endEdit)
                     InspectorCaptioned("X") {
                         InspectorNumberField(title: "Center X", value: center(\.centerX), suffix: "%", step: 5, range: 0...100,
                                              decimals: 0, fieldWidth: 46, showsStepper: false)
@@ -88,8 +94,8 @@ struct InspectorGradientEditor: View {
             let binding = $gradient
             LabeledContent("Angle") {
                 HStack(spacing: 6) {
-                    InspectorAngleDial(title: "Gradient Angle", degrees: gradient.angle,
-                                       onChange: { binding.wrappedValue.angle = $0 })
+                    InspectorAngleDial(title: "Gradient Angle", degrees: gradient.angle, onBegin: endEdit,
+                                       onChange: { binding.wrappedValue.angle = $0 }, onEnd: endEdit)
                     InspectorNumberField(title: "Angle",
                                          value: Binding(get: { binding.wrappedValue.angle },
                                                         set: { if let angle = $0 { binding.wrappedValue.angle = Layer.normalized(angle) } }),
@@ -133,6 +139,8 @@ struct InspectorGradientEditor: View {
 struct InspectorGradientBar: View {
     @Binding var gradient: DogTagsKit.Gradient
     @Binding var selection: Int
+    /// Called as each drag begins and ends (see `FillEditor`).
+    var endEdit: @MainActor () -> Void = {}
 
     /// The stop being dragged, and how far from its center it was picked up.
     @State private var dragged: (index: Int, offset: CGFloat)?
@@ -162,7 +170,10 @@ struct InspectorGradientBar: View {
             .contentShape(Rectangle())
             .gesture(DragGesture(minimumDistance: 0)
                 .onChanged { drag($0, inset: inset, width: width) }
-                .onEnded { _ in dragged = nil })
+                .onEnded { _ in
+                    dragged = nil
+                    endEdit()
+                })
         }
         .frame(height: Self.barHeight + Self.knob + 1)
         .accessibilityElement(children: .contain)
@@ -193,6 +204,7 @@ struct InspectorGradientBar: View {
     private func drag(_ value: DragGesture.Value, inset: CGFloat, width: CGFloat) {
         let stops = gradient.stops
         guard var picked = dragged else {
+            endEdit()
             // Pick up the stop under the pointer, or add one where the bar was clicked.
             let x = value.startLocation.x
             let nearest = stops.indices.min { abs(inset + stops[$0].location * width - x) < abs(inset + stops[$1].location * width - x) }
@@ -231,6 +243,9 @@ struct InspectorGradientBar: View {
 /// A small square showing a radial gradient, with a dot to drag its center.
 struct InspectorRadialCenterPad: View {
     @Binding var gradient: DogTagsKit.Gradient
+    /// Called as each drag begins and ends (see `FillEditor`).
+    var endEdit: @MainActor () -> Void = {}
+    @State private var isDragging = false
 
     private static let size: CGFloat = 30
 
@@ -251,13 +266,22 @@ struct InspectorRadialCenterPad: View {
         .clipShape(RoundedRectangle(cornerRadius: 4))
         .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(Color(nsColor: .separatorColor)))
         .contentShape(Rectangle())
-        .gesture(DragGesture(minimumDistance: 0).onChanged { value in
-            let x = InspectorNumbers.rounded(min(max(value.location.x / Self.size, 0), 1), decimals: 2)
-            let y = InspectorNumbers.rounded(min(max(value.location.y / Self.size, 0), 1), decimals: 2)
-            guard x != gradient.centerX || y != gradient.centerY else { return }
-            gradient.centerX = x
-            gradient.centerY = y
-        })
+        .gesture(DragGesture(minimumDistance: 0)
+            .onChanged { value in
+                if !isDragging {
+                    isDragging = true
+                    endEdit()
+                }
+                let x = InspectorNumbers.rounded(min(max(value.location.x / Self.size, 0), 1), decimals: 2)
+                let y = InspectorNumbers.rounded(min(max(value.location.y / Self.size, 0), 1), decimals: 2)
+                guard x != gradient.centerX || y != gradient.centerY else { return }
+                gradient.centerX = x
+                gradient.centerY = y
+            }
+            .onEnded { _ in
+                isDragging = false
+                endEdit()
+            })
         .help("Drag to move the gradient’s center")
         .accessibilityLabel("Gradient Center")
     }

@@ -254,11 +254,16 @@ enum SidebarDemo {
             }, {
                 guard let group = controller.side.layers.first(where: { $0.name == "Details" }) else { return }
                 let location = point(ofRow: row(group.id))
-                if let up = mouse(.leftMouseUp, at: location, clicks: 1) { NSApp.postEvent(up, atStart: false) }
-                if let down = mouse(.leftMouseDown, at: location, clicks: 1) { window.sendEvent(down) }
+                // While the app isn't the one in front, a window takes a single click as a call to come forward, and
+                // only a double-click's second click reaches the list.
+                for clicks in NSApp.isActive ? [1] : [1, 2] {
+                    if let up = mouse(.leftMouseUp, at: location, clicks: clicks) { NSApp.postEvent(up, atStart: false) }
+                    if let down = mouse(.leftMouseDown, at: location, clicks: clicks) { window.sendEvent(down) }
+                }
             }, {
                 let group = controller.side.layers.first { $0.name == "Details" }
                 check(group != nil && controller.selectedLayerIDs == [group!.id], "clicking a group's row selects the group")
+                if model.renamingID != nil { send(.escape, to: window) }
             }, {
                 dragTests(model, window: window, table: table)
             },
@@ -332,10 +337,12 @@ enum SidebarDemo {
             }, {
                 inspectorDragTests(controller, window: window) {
                     cardSideTests(controller, window: window) {
-                        cardTests(controller)
-                        print("SidebarDemo: done")
-                        fflush(stdout)
-                        exit(0)
+                        gestureTests(controller, window: window) {
+                            cardTests(controller)
+                            print("SidebarDemo: done")
+                            fflush(stdout)
+                            exit(0)
+                        }
                     }
                 }
             },
@@ -476,6 +483,56 @@ enum SidebarDemo {
                 check(controller.design[.back].background == backBackground, "a gradient stop typed for the front doesn't change the back")
                 window.makeFirstResponder(nil)
                 badge.dtShowFront(nil)
+                next()
+            },
+        ])
+    }
+
+    /// Two drags of the opacity slider in quick succession are two undo steps, through the slider itself: events like
+    /// a person's drag, just left of the opacity field, where the slider ends.
+    private static func gestureTests(_ controller: DesignController, window: NSWindow, then next: @escaping () -> Void) {
+        guard let badge = window.windowController as? BadgeWindowController,
+              let number = controller.side.allLayers.first(where: { $0.name == "ID Number" }) else {
+            check(false, "found the inspector and a layer")
+            return next()
+        }
+        func opacity() -> Double? { controller.side.layer(id: number.id)?.opacity }
+        /// A point on the slider, `inset` points in from its right end, in the window.
+        var sliderEnd: NSPoint?
+        func point(_ inset: Double) -> NSPoint { NSPoint(x: (sliderEnd?.x ?? 0) - inset, y: sliderEnd?.y ?? 0) }
+        func mouse(_ type: NSEvent.EventType, at location: NSPoint) -> NSEvent? {
+            NSEvent.mouseEvent(with: type, location: location, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                               windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)
+        }
+        /// Presses at `from` points in from the slider's right end, drags to `to`, and lets go.
+        func drag(from: Double, to: Double) {
+            for (type, inset) in [(NSEvent.EventType.leftMouseDragged, (from + to) / 2), (.leftMouseDragged, to), (.leftMouseUp, to)] {
+                if let event = mouse(type, at: point(inset)) { NSApp.postEvent(event, atStart: false) }
+            }
+            if let down = mouse(.leftMouseDown, at: point(from)) { window.sendEvent(down) }
+        }
+        var first = 1.0
+        run([
+            {
+                controller.select([number.id])
+            }, {
+                guard let field = textFields(in: badge.inspectorItem.viewController.view).first(where: { $0.stringValue == "100%" }) else {
+                    return check(false, "found the opacity field")
+                }
+                // The slider ends 6 points before the field; its knob sits 8 points in from there at 100%.
+                sliderEnd = field.convert(NSPoint(x: field.bounds.minX - 6 - 8, y: field.bounds.midY), to: nil)
+                drag(from: 0, to: 30)
+            }, {
+                first = opacity() ?? 1
+                drag(from: 30, to: 60)
+            }, {
+                let second = opacity() ?? 1
+                controller.undoManager?.undo()
+                check(first < 0.95 && second < first - 0.05 && opacity() == first, "each drag of a slider is an undo step of its own")
+                print("SidebarDemo: opacity \(first) then \(second), \(opacity() ?? -1) after undo")
+                controller.undoManager?.undo()
+                check(opacity() == 1, "and the first drag undoes to where it began")
+                controller.select([])
                 next()
             },
         ])

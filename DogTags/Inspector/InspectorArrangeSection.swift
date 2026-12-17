@@ -67,9 +67,16 @@ struct InspectorArrangeSection: View {
         return LabeledContent("Rotation") {
             HStack(spacing: 6) {
                 InspectorAngleDial(title: "Rotation", degrees: rotation,
-                                   onBegin: { turnStart = Dictionary(target.current.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first }) },
+                                   onBegin: {
+                                       // Each turn of the dial is an undo step of its own.
+                                       target.controller.stopContinuousEdit()
+                                       turnStart = Dictionary(target.current.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+                                   },
                                    onChange: { degrees in target.turn(to: degrees, from: turnStart ?? [:]) },
-                                   onEnd: { turnStart = nil })
+                                   onEnd: {
+                                       turnStart = nil
+                                       target.controller.stopContinuousEdit()
+                                   })
                 InspectorNumberField(title: "Rotation",
                                      value: Binding(get: { InspectorArrange.rotation(of: target.current) },
                                                     set: { degrees in

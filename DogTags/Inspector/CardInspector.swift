@@ -130,7 +130,7 @@ struct CardInspector: View {
             FillEditor(title: "Fill",
                        fill: Binding(get: { controller.design[side].background },
                                      set: { if controller.currentSide == side { controller.setBackground($0, continuously: true) } }),
-                       allowsNone: true)
+                       allowsNone: true, endEdit: { controller.stopContinuousEdit() })
         } header: {
             sideHeader("Background")
         }

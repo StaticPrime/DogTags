@@ -23,27 +23,30 @@ extension RGBAColor {
 /// the chosen stop's color and place, and the gradient's angle (linear) or center (radial). Rows of a form.
 ///
 /// The binding is set continuously while a color, stop, angle or center is dragged, so callers decide how to record
-/// undo (`editContinuously`, say).
+/// undo (`editContinuously`, say). `endEdit` is called as each drag begins and ends, and around each change made at
+/// once (a kind chosen, a stop added or taken away), so a caller can keep separate changes apart in undo.
 struct FillEditor: View {
     let title: String
     /// Nil when the selected layers' fills differ: shown as "Mixed" until a kind is chosen for all of them.
     private let fill: Binding<Fill?>
     var allowsNone = true
+    private let endEdit: @MainActor () -> Void
 
     /// The gradient stop being edited.
     @State private var selectedStop = 0
 
-    init(title: String, fill: Binding<Fill>, allowsNone: Bool = true) {
+    init(title: String, fill: Binding<Fill>, allowsNone: Bool = true, endEdit: @escaping @MainActor () -> Void = {}) {
         self.init(title: title, commonFill: Binding(get: { fill.wrappedValue },
                                                     set: { if let new = $0 { fill.wrappedValue = new } }),
-                  allowsNone: allowsNone)
+                  allowsNone: allowsNone, endEdit: endEdit)
     }
 
     /// For a fill the selected layers may not share: nil shows as "Mixed".
-    init(title: String, commonFill: Binding<Fill?>, allowsNone: Bool = true) {
+    init(title: String, commonFill: Binding<Fill?>, allowsNone: Bool = true, endEdit: @escaping @MainActor () -> Void = {}) {
         self.title = title
         fill = commonFill
         self.allowsNone = allowsNone
+        self.endEdit = endEdit
     }
 
     var body: some View {
@@ -61,17 +64,19 @@ struct FillEditor: View {
             let fill = fill, isRadial = InspectorFillKind(current) == .radial
             InspectorGradientEditor(gradient: Binding(get: { fill.wrappedValue?.gradient ?? gradient },
                                                       set: { fill.wrappedValue = isRadial ? .radialGradient($0) : .linearGradient($0) }),
-                                    isRadial: isRadial, selection: $selectedStop)
+                                    isRadial: isRadial, selection: $selectedStop, endEdit: endEdit)
         }
     }
 
     private func kindPicker(_ current: Fill?) -> some View {
-        let fill = fill
+        let fill = fill, endEdit = endEdit
         let kinds: [InspectorFillKind] = (allowsNone || current == Fill.none ? [.noFill] : []) + [.color, .linear, .radial]
         return Picker(title, selection: Binding(get: { fill.wrappedValue.map(InspectorFillKind.init) },
                                                 set: { kind in
                                                     guard let kind, kind != fill.wrappedValue.map(InspectorFillKind.init) else { return }
+                                                    endEdit()
                                                     fill.wrappedValue = InspectorGradients.fill(fill.wrappedValue, as: kind)
+                                                    endEdit()
                                                 })) {
             if current == nil { Text("Mixed").tag(InspectorFillKind?.none) }
             ForEach(kinds, id: \.self) { kind in
