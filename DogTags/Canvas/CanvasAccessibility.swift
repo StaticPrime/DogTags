@@ -1,0 +1,129 @@
+import AppKit
+import DogTagsKit
+
+/// What VoiceOver says about a layer on the card.
+enum CanvasLayerDescription {
+    struct Description {
+        var role: NSAccessibility.Role
+        var roleDescription: String
+        var label: String
+        var value: String?
+    }
+
+    /// A layer as VoiceOver reads it: its name and kind, its text for a text layer, and whether it's locked.
+    static func describe(_ layer: Layer) -> Description {
+        let name = layer.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let label = layer.isLocked ? "\(name.isEmpty ? layer.kind.title : name), locked" : (name.isEmpty ? layer.kind.title : name)
+        switch layer.content {
+        case let .text(text):
+            return Description(role: .staticText, roleDescription: "text", label: label, value: text.displayString)
+        case .image:
+            return Description(role: .image, roleDescription: "image", label: label)
+        case let .shape(shape):
+            return Description(role: .image, roleDescription: shape.kind == .line ? "line" : "shape", label: label)
+        case let .group(group):
+            let count = group.layers.count
+            return Description(role: .group, roleDescription: "group", label: label, value: count == 1 ? "1 layer" : "\(count) layers")
+        }
+    }
+}
+
+/// One layer on the canvas for VoiceOver: placed where it's drawn, selected by pressing it, and for a group holding
+/// elements for its own layers. AppKit asks only on the main thread, where the canvas lives; each answer reads the
+/// canvas there.
+nonisolated final class CanvasLayerAccessibility: NSAccessibilityElement {
+    let layerID: LayerID
+    private weak var canvas: CardCanvasView?
+
+    init(layerID: LayerID, canvas: CardCanvasView) {
+        self.layerID = layerID
+        self.canvas = canvas
+        super.init()
+    }
+
+    private func read<T>(_ body: @MainActor (CardCanvasView, Layer) -> T?) -> T? {
+        let canvas = canvas, id = layerID
+        nonisolated(unsafe) var result: T?
+        MainActor.assumeIsolated {
+            guard let canvas, let layer = canvas.controller.side.layer(id: id) else { return }
+            result = body(canvas, layer)
+        }
+        return result
+    }
+
+    override func isAccessibilityElement() -> Bool { true }
+    override func accessibilityRole() -> NSAccessibility.Role? { read { CanvasLayerDescription.describe($1).role } }
+    override func accessibilityRoleDescription() -> String? { read { CanvasLayerDescription.describe($1).roleDescription } }
+    override func accessibilityLabel() -> String? { read { CanvasLayerDescription.describe($1).label } }
+    override func accessibilityValue() -> Any? { read { CanvasLayerDescription.describe($1).value } }
+    override func accessibilityFrame() -> NSRect { read { canvas, layer in canvas.accessibilityScreenFrame(of: layer) } ?? .zero }
+    override func isAccessibilitySelected() -> Bool { read { canvas, layer in canvas.controller.selectedLayerIDs.contains(layer.id) } ?? false }
+
+    override func accessibilityParent() -> Any? {
+        read { canvas, layer -> Any? in
+            guard let parent = canvas.controller.side.parent(of: layer.id) else { return canvas }
+            return canvas.accessibilityElement(for: parent.id)
+        }
+    }
+
+    override func accessibilityChildren() -> [Any]? {
+        read { canvas, layer in layer.group.map { canvas.accessibilityElements(for: $0.layers) } }
+    }
+
+    override func accessibilityPerformPress() -> Bool {
+        read { canvas, layer in
+            canvas.controller.select([layer.id])
+            return true
+        } ?? false
+    }
+}
+
+extension CardCanvasView {
+    override func isAccessibilityElement() -> Bool { true }
+    override func accessibilityRole() -> NSAccessibility.Role? { .group }
+    override func accessibilityRoleDescription() -> String? { "card" }
+    override func accessibilityLabel() -> String? { "\(controller.currentSide.title) of the card" }
+
+    /// The side's visible layers, back to front (the order Tab moves through them).
+    override func accessibilityChildren() -> [Any]? {
+        let side = controller.side
+        let kept = Set(side.allLayers.map(\.id))
+        interaction.accessibilityElements = interaction.accessibilityElements.filter { kept.contains($0.key) }
+        return accessibilityElements(for: side.layers)
+    }
+
+    override func accessibilitySelectedChildren() -> [Any]? {
+        controller.selectedLayerIDs.map(accessibilityElement(for:))
+    }
+
+    /// The elements for some layers, leaving out hidden ones. The same layer stays the same element, so VoiceOver
+    /// keeps its place.
+    func accessibilityElements(for layers: [Layer]) -> [Any] {
+        layers.filter { !$0.isHidden }.map { accessibilityElement(for: $0.id) }
+    }
+
+    func accessibilityElement(for id: LayerID) -> CanvasLayerAccessibility {
+        if let element = interaction.accessibilityElements[id] { return element }
+        let element = CanvasLayerAccessibility(layerID: id, canvas: self)
+        interaction.accessibilityElements[id] = element
+        return element
+    }
+
+    /// A layer's frame on screen: the box around it as it's turned.
+    func accessibilityScreenFrame(of layer: Layer) -> NSRect {
+        guard let window else { return .zero }
+        return window.convertToScreen(convert(viewRect(fromCard: layer.placement.boundingBox), to: nil))
+    }
+
+    /// Tells VoiceOver what changed: the selection (except mid-drag; the marquee tells it once it's done), or the side.
+    func announceAccessibilityChanges(for update: DesignUpdate) {
+        if update.contains(.side) {
+            interaction.accessibilityElements.removeAll()
+            NSAccessibility.post(element: self, notification: .layoutChanged)
+        }
+        let dragging = interaction.drag.map { if case .pending = $0 { false } else { true } } ?? false
+        if update.contains(.selection), !dragging {
+            NSAccessibility.post(element: self, notification: .selectedChildrenChanged)
+        }
+    }
+}

@@ -5,7 +5,8 @@ import DogTagsKit
 /// scroll view's document view: the card sits centered in it, with room all round for handles and the bleed.
 ///
 /// Parts of it live beside this file: the mouse and keyboard (`+Mouse`, `+Keyboard`), selection drawing
-/// (`+Selection`), overlays (`+Overlays`), dropped files (`+Drop`) and typing text on the card (`+TextEditing`).
+/// (`+Selection`, with `SelectionHandles` and `SmartGuides`), VoiceOver (`CanvasAccessibility`), overlays
+/// (`+Overlays`), dropped files (`+Drop`) and typing text on the card (`+TextEditing`).
 final class CardCanvasView: NSView {
     let controller: DesignController
     /// View points per millimeter: the zoom times the points in a millimeter. Set by `CanvasViewController`.
@@ -14,6 +15,11 @@ final class CardCanvasView: NSView {
     }
     /// State kept by the overlays, dropping and text editing.
     let chrome = CanvasChrome()
+    /// State kept by selecting and dragging: the layer under the pointer, the drag under way, the marquee.
+    let interaction = CanvasInteraction()
+    /// Called as the pointer moves over the canvas with where it is on the card, in millimeters, and with nil as it
+    /// leaves (for the rulers to follow it).
+    var onPointerMove: ((CGPoint?) -> Void)?
 
     /// Room around the card, in view points, for handles, the bleed and the rotation knob.
     static let margin: CGFloat = 56
@@ -22,6 +28,9 @@ final class CardCanvasView: NSView {
         self.controller = controller
         super.init(frame: NSRect(x: 0, y: 0, width: 800, height: 600))
         setUpDropping()
+        #if DEBUG
+        scheduleInteractionCheckIfRequested()
+        #endif
     }
 
     @available(*, unavailable)
@@ -66,6 +75,11 @@ final class CardCanvasView: NSView {
 
     func cardRect(fromView rect: CGRect) -> CGRect { rect.applying(cardTransform.inverted()) }
 
+    /// A length of `points` on screen, in view points: handles and outlines stay the same size at every zoom.
+    func interactionPoints(_ points: CGFloat) -> CGFloat {
+        points / max(enclosingScrollView?.magnification ?? 1, 0.01)
+    }
+
     // MARK: Drawing
 
     override func draw(_ dirtyRect: NSRect) {
@@ -96,8 +110,34 @@ final class CardCanvasView: NSView {
         context.restoreGState()
     }
 
-    /// Called by the window after every change to the design.
-    func designDidUpdate(_ update: DesignUpdate) {
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
         needsDisplay = true
+    }
+
+    // MARK: Updates
+
+    /// Called by the window after every change to the design. A change of selection alone redraws only the
+    /// selection's part of the view; anything else redraws it all.
+    func designDidUpdate(_ update: DesignUpdate) {
+        reconcileInteraction(with: update)
+        if update.isSubset(of: .selection) {
+            invalidateSelectionDrawing()
+        } else {
+            needsDisplay = true
+        }
+        announceAccessibilityChanges(for: update)
+    }
+
+    // MARK: Pointer tracking
+
+    /// One tracking area over the visible part of the view, for the hover outline, cursors and the rulers.
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let area = interaction.trackingArea { removeTrackingArea(area) }
+        let area = NSTrackingArea(rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .cursorUpdate, .activeInKeyWindow, .inVisibleRect],
+                                  owner: self, userInfo: nil)
+        addTrackingArea(area)
+        interaction.trackingArea = area
     }
 }
