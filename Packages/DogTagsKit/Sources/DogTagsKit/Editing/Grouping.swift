@@ -4,17 +4,19 @@ import Foundation
 extension CardSide {
     // MARK: Groups
 
-    /// Whether `groupLayers` can group these: two or more layers, a group and what's in it counting once.
+    /// Whether `groupLayers` can group these: two or more layers, a group and what's in it counting once, and none
+    /// locked or inside a locked group, since grouping restacks them.
     public func canGroupLayers(_ ids: some Sequence<LayerID>) -> Bool {
-        outermostLayerIDs(ids).count >= 2
+        let members = outermostLayerIDs(ids)
+        return members.count >= 2 && movableLayerIDs(ids).count == members.count
     }
 
     /// Puts the layers with these ids in a new group, keeping their stacking order, where the frontmost of them was.
-    /// They keep their places on the card. Returns the group's id, or nil when there aren't two layers to group.
+    /// They keep their places on the card. Returns the group's id, or nil when `canGroupLayers` says they can't be.
     @discardableResult
     public mutating func groupLayers(_ ids: some Sequence<LayerID>, name: String = "Group") -> LayerID? {
         let members = outermostLayerIDs(ids)
-        guard members.count >= 2, let frontmost = members.last else { return nil }
+        guard canGroupLayers(ids), let frontmost = members.last else { return nil }
         var made = Layer(name: name, content: .group(GroupContent(layers: members.compactMap { layer(id: $0) })),
                          placement: Placement(x: 0, y: 0, width: 0, height: 0))
         made.refreshGroupBounds()

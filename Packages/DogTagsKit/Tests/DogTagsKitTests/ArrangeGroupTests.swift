@@ -32,6 +32,25 @@ import Testing
         #expect(side.layers.count == 1 && side.layers[0].children.count == 2)
     }
 
+    @Test func lockedLayersArentGrouped() {
+        var a = F.box("A", 0, 0, 10, 10), b = F.box("B", 20, 5, 10, 10), c = F.box("C", 40, 0, 10, 10)
+        a.isLocked = true
+        var locked = F.group("Locked", [b, F.box("D", 0, 30, 5, 5)])
+        locked.isLocked = true
+        var side = CardSide(layers: [a, locked, c])
+        // A locked layer, or one inside a locked group, would be restacked by grouping.
+        #expect(!side.canGroupLayers([a.id, c.id]))
+        #expect(!side.canGroupLayers([b.id, c.id]))
+        #expect(side.groupLayers([a.id, c.id]) == nil)
+        #expect(F.names(side.layers) == ["A", "Locked", "C"])
+        // A locked group can't be grouped either, but an unlocked group with a locked layer inside can.
+        #expect(!side.canGroupLayers([locked.id, c.id]))
+        var inner = F.box("E", 0, 0, 5, 5)
+        inner.isLocked = true
+        side = CardSide(layers: [F.group("Open", [inner, F.box("F", 10, 0, 5, 5)]), c])
+        #expect(side.canGroupLayers([side.layers[0].id, c.id]))
+    }
+
     @Test func groupingInsideAGroupNestsIt() throws {
         let a = F.box("A", 0, 0, 10, 10), b = F.box("B", 20, 5, 10, 10), c = F.box("C", 40, 0, 10, 10)
         var side = CardSide(layers: [F.group("Outer", [a, b, c])])
