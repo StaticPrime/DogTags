@@ -65,8 +65,8 @@ struct AboutView: View {
             .replacingOccurrences(of: ". ", with: ".\n")
     }
 
-    /// The logo the About window and the splash screen show: the AboutLogo picture once the asset catalog has one, and
-    /// the app's icon until then.
+    /// The logo the About window and the splash screen show: AboutLogo from the asset catalog (240 pt, with a 2x
+    /// version), or the app's icon if it's ever missing.
     static var logo: NSImage {
         NSImage(named: "AboutLogo") ?? NSApp.applicationIconImage
     }
