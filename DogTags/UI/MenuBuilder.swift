@@ -69,6 +69,12 @@ import DogTagsKit
     func showSettings(_ sender: Any?)
 }
 
+/// Undo and Redo, which AppKit's responders (the window, text views) answer; declared so the menu bar can name them.
+@objc protocol UndoCommands {
+    func undo(_ sender: Any?)
+    func redo(_ sender: Any?)
+}
+
 /// Which edge or center Arrange ▸ Align lines the selection up on (the menu items' tags).
 enum AlignEdge: Int, CaseIterable {
     case left, center, right, top, middle, bottom
@@ -150,8 +156,8 @@ enum MenuBuilder {
 
     private static func editMenu() -> NSMenu {
         let menu = NSMenu(title: "Edit")
-        menu.addItem(item("Undo", Selector(("undo:")), "z"))
-        menu.addItem(item("Redo", Selector(("redo:")), "z", [.command, .shift]))
+        menu.addItem(item("Undo", #selector(UndoCommands.undo(_:)), "z"))
+        menu.addItem(item("Redo", #selector(UndoCommands.redo(_:)), "z", [.command, .shift]))
         menu.addItem(.separator())
         menu.addItem(item("Cut", #selector(NSText.cut(_:)), "x"))
         menu.addItem(item("Copy", #selector(NSText.copy(_:)), "c"))

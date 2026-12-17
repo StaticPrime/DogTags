@@ -606,7 +606,7 @@ private final class CanvasInteractionCheck {
             let children = canvas.accessibilityChildren() ?? []
             expect(children.contains { ($0 as AnyObject) === textView }, "VoiceOver finds the text being typed",
                    "\(children.count) children, parent \(String(describing: textView.accessibilityParent()))")
-            let item = NSMenuItem(title: "Undo Move", action: Selector(("undo:")), keyEquivalent: "z")
+            let item = NSMenuItem(title: "Undo Move", action: #selector(UndoCommands.undo(_:)), keyEquivalent: "z")
             let respondsToMenus = textView.responds(to: #selector(NSMenuItemValidation.validateMenuItem(_:)))
             let enabled = respondsToMenus ? textView.validateMenuItem(item) : textView.validateUserInterfaceItem(item)
             expect(enabled && item.title == "Undo Typing", "the Edit menu offers to undo the typing", "\(item.title), menus \(respondsToMenus)")
