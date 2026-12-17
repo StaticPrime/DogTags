@@ -285,6 +285,35 @@ struct FormatTests {
         #expect(contents.missingAssets.isEmpty)
     }
 
+    @Test func picturesAreKeptUnderTheHashOfTheirBytes() throws {
+        let red = RenderProbe.pictureData(width: 8, height: 8, left: RGBAColor(red: 1, green: 0, blue: 0), right: RGBAColor(red: 1, green: 0, blue: 0))
+        let blue = RenderProbe.pictureData(width: 8, height: 8, left: RGBAColor(red: 0, green: 0, blue: 1), right: RGBAColor(red: 0, green: 0, blue: 1))
+        let redID = AssetStore.id(for: red, fileExtension: "png"), blueID = AssetStore.id(for: blue, fileExtension: "png")
+        func file(naming name: String, _ bytes: Data, grouped: Bool = false) throws -> Data {
+            let logo = FormatTestFile.imageLayer("Logo", AssetID(rawValue: name), x: 10, y: 10, width: 20, height: 20)
+            let design = RenderProbe.design([grouped ? RenderProbe.group([logo]) : logo])
+            return try FormatTestFile.archive(try FormatTestFile.entries(of: design, assets: AssetStore()) + [("assets/\(name)", bytes)])
+        }
+        // Two files from another program, each calling its own picture logo.png, and one naming its picture (in a group)
+        // by another picture's hash.
+        let first = try BadgeFile.read(try file(naming: "logo.png", red))
+        let second = try BadgeFile.read(try file(naming: "logo.png", blue))
+        let third = try BadgeFile.read(try file(naming: redID.rawValue, blue, grouped: true))
+        #expect(Array(first.assets.files.keys) == [redID] && first.design.assetIDs == [redID])
+        #expect(Array(second.assets.files.keys) == [blueID] && second.design.assetIDs == [blueID])
+        #expect(Array(third.assets.files.keys) == [blueID] && third.design.assetIDs == [blueID])
+        #expect(first.missingAssets.isEmpty && second.missingAssets.isEmpty && third.missingAssets.isEmpty)
+
+        // Each draws its own picture, whichever was drawn before it.
+        for (contents, color) in [(first, RenderPixel(255, 0, 0)), (second, RenderPixel(0, 0, 255)), (third, RenderPixel(0, 0, 255))] {
+            let bitmap = try #require(RenderProbe.render(contents.design, assets: contents.assets))
+            #expect(bitmap.at(20, 20).isClose(to: color))
+        }
+        // Saved, they're named by their hashes, so they open just the same.
+        let again = try BadgeFile.read(try BadgeFile.write(third.design, assets: third.assets, includesPreview: false))
+        #expect(again.design == third.design && again.assets == third.assets)
+    }
+
     @Test func filesRezippedByOtherToolsOpen() throws {
         // Everything deflated, with sizes after the data, as streaming tools write.
         let (design, assets) = FormatTestFile.sample()

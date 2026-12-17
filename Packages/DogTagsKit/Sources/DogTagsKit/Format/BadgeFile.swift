@@ -49,7 +49,8 @@ public enum BadgeFileError: Error, LocalizedError, Equatable {
 ///   badge, so there's no `mimetype` entry.
 /// - `assets/<asset id>`: each file in the design's `AssetStore`, named by its id (the SHA-256 of its bytes, then its
 ///   extension). Pictures that are compressed already (PNG, JPEG, HEIC…) are stored as they are; others are deflated
-///   when that saves space.
+///   when that saves space. A picture whose name isn't the hash of its bytes is read under the name it should have,
+///   and the layers showing it are changed to match.
 /// - `preview.png`: the front, about 512 pixels on its long edge, for Finder and Quick Look. Optional.
 ///
 /// Entries DogTags doesn't know are ignored, so later versions can add their own (cardholder records will go under
@@ -101,20 +102,26 @@ public enum BadgeFile {
             throw BadgeFileError.damaged("Its design data is corrupt.")
         }
         guard (try? JSONDecoder().decode(DesignVersionProbe.self, from: json)) != nil else { throw BadgeFileError.notABadge }
-        let design: BadgeDesign
+        var design: BadgeDesign
         do {
             design = try JSONDecoder().decode(BadgeDesign.self, from: json)
         } catch {
             throw BadgeFileError.damaged("Its design can’t be read.")
         }
 
-        // Only the pictures the design uses: anything else would be dropped at the next save anyway.
+        // Only the pictures the design uses: anything else would be dropped at the next save anyway. Each is kept under
+        // the hash of its bytes, whatever the file names it: pictures are told apart by their ids, so two files naming
+        // different pictures alike would otherwise show one in place of the other.
         var files: [AssetID: Data] = [:]
+        var renamed: [AssetID: AssetID] = [:]
         for id in design.assetIDs.sorted(by: { $0.rawValue < $1.rawValue }) {
             guard let entry = archive.entry(assetFolder + id.rawValue), !entry.isDirectory,
                   let bytes = try? archive.read(entry) else { continue }
-            files[id] = bytes
+            let named = AssetStore.id(for: bytes, fileExtension: id.fileExtension)
+            if named != id { renamed[id] = named }
+            files[named] = bytes
         }
+        if !renamed.isEmpty { design.renameAssets(renamed) }
         return BadgeFileContents(design: design, assets: AssetStore(files: files),
                                  missingAssets: design.assetIDs.subtracting(files.keys))
     }
@@ -161,5 +168,29 @@ public enum BadgeFile {
         guard let destination = CGImageDestinationCreateWithData(data, UTType.png.identifier as CFString, 1, nil) else { return nil }
         CGImageDestinationAddImage(destination, image, nil)
         return CGImageDestinationFinalize(destination) ? data as Data : nil
+    }
+}
+
+private extension BadgeDesign {
+    /// Points the picture layers using the ids in `renamed` at their new ids.
+    mutating func renameAssets(_ renamed: [AssetID: AssetID]) {
+        for side in sides {
+            self[side].layers = self[side].layers.map { $0.renamingAssets(renamed) }
+        }
+    }
+}
+
+private extension Layer {
+    /// The layer, or each layer in the group, showing the new id of a picture in `renamed`.
+    func renamingAssets(_ renamed: [AssetID: AssetID]) -> Layer {
+        var layer = self
+        if var image = layer.image, let id = renamed[image.asset] {
+            image.asset = id
+            layer.image = image
+        } else if var group = layer.group {
+            group.layers = group.layers.map { $0.renamingAssets(renamed) }
+            layer.group = group
+        }
+        return layer
     }
 }
