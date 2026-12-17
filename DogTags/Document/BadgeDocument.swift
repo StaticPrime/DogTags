@@ -46,12 +46,29 @@ final class BadgeDocument: NSDocument {
     // MARK: Reading and writing
 
     nonisolated override func read(from data: Data, ofType typeName: String) throws {
-        let file = try BadgeFile.read(data)
+        let file: BadgeFileContents
+        do {
+            file = try BadgeFile.read(data)
+        } catch let error as BadgeFileError {
+            throw Self.openingError(error)
+        }
         if Thread.isMainThread {
             MainActor.assumeIsolated { apply(file) }
         } else {
             pendingFile = file
         }
+    }
+
+    /// AppKit says a file that can't be opened couldn't be ("The document “Name” could not be opened.") and adds the
+    /// error's failure reason, not its description: the reason says what's wrong with the file.
+    nonisolated private static func openingError(_ error: BadgeFileError) -> NSError {
+        let reason = switch error {
+        case let .damaged(detail): "The badge is damaged. \(detail)"
+        case .notABadge, .tooLarge: error.localizedDescription
+        }
+        let bridged = error as NSError
+        return NSError(domain: bridged.domain, code: bridged.code,
+                       userInfo: [NSLocalizedDescriptionKey: error.localizedDescription, NSLocalizedFailureReasonErrorKey: reason])
     }
 
     private func apply(_ file: BadgeFileContents) {
@@ -106,12 +123,6 @@ final class BadgeDocument: NSDocument {
 
     // MARK: Names
 
-    override var displayName: String! {
-        get {
-            let name: String = super.displayName
-            if fileURL == nil, name.hasPrefix("Untitled") { return name.replacingOccurrences(of: "Untitled", with: "Untitled Badge") }
-            return name
-        }
-        set { super.displayName = newValue }
-    }
+    /// New badges are "Untitled Badge", "Untitled Badge 2" and so on. (A duplicate is named after what it copies.)
+    override func defaultDraftName() -> String { "Untitled Badge" }
 }

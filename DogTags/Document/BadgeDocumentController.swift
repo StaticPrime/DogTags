@@ -36,6 +36,15 @@ final class BadgeDocumentController: NSDocumentController {
         return document
     }
 
+    #if DEBUG
+    /// Files the debug checks make in the app's temporary folder stay out of File ▸ Open Recent.
+    override func noteNewRecentDocumentURL(_ url: URL) {
+        let temporary = FileManager.default.temporaryDirectory.resolvingSymlinksInPath().path
+        if url.resolvingSymlinksInPath().path.hasPrefix(temporary) { return }
+        super.noteNewRecentDocumentURL(url)
+    }
+    #endif
+
     override func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
         switch menuItem.action {
         case #selector(BadgeCommands.dtNewFromTemplate(_:)), #selector(BadgeCommands.dtShowShortcuts(_:)):

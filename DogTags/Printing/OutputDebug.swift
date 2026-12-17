@@ -21,6 +21,8 @@ import DogTagsKit
 ///   Shortcuts. Either is pictured to the temporary folder (and, with `-DTSnapshotPrint YES`, printed as base64 after
 ///   `DTSnapshotData: `). `-DTTemplateKeys right,down,return` presses keys in the chooser (arrows, return, escape)
 ///   before it's pictured, and `-DTTemplateChoose 3` then opens its third choice; the newest badge is described.
+/// - `-DTDocumentCheck YES` checks saving, reading, Revert, damaged files and the missing-picture warning through
+///   AppKit's document code (see `DocumentCheck`), exiting 1 if anything's wrong.
 enum OutputDebug {
     /// Runs the options once the app has finished launching. Called as the document controller is made, before then.
     static func runOnceLaunched() {
@@ -95,6 +97,11 @@ enum OutputDebug {
         if defaults.bool(forKey: "DTExportCheck") {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
                 checkExports() ? quit() : quit("DTExportCheck: FAILED")
+            }
+        }
+        if defaults.bool(forKey: "DTDocumentCheck") {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                Task { await DocumentCheck.run() ? quit() : quit("DTDocumentCheck: FAILED") }
             }
         }
     }
