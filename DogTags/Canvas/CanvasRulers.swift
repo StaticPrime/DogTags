@@ -75,9 +75,8 @@ final class CanvasRulerView: NSRulerView {
 
         // The values on show.
         let low = isHorizontal ? rect.minX : rect.minY, high = isHorizontal ? rect.maxX : rect.maxY
-        let a = (low - origin) / perUnit, b = (high - origin) / perUnit
-        let first = Int((min(a, b) / tick).rounded(.down)) - 1, last = Int((max(a, b) / tick).rounded(.up)) + 1
-        guard last >= first, last - first < 20_000 else { return }
+        guard let marksShown = Self.markIndexes(from: (low - origin) / perUnit, to: (high - origin) / perUnit, tick: tick) else { return }
+        let first = marksShown.lowerBound, last = marksShown.upperBound
 
         let thickness = isHorizontal ? bounds.height : bounds.width
         let edge = isHorizontal ? bounds.maxY : bounds.maxX
@@ -109,6 +108,15 @@ final class CanvasRulerView: NSRulerView {
                 NSGraphicsContext.restoreGraphicsState()
             }
         }
+    }
+
+    /// Which marks, counted in ticks from the card's corner, fall between two values in the ruler's units (with one
+    /// more at each end). Nil when there would be too many to draw, or the values are out of reach: a card or scroll
+    /// position from a damaged file.
+    static func markIndexes(from a: Double, to b: Double, tick: Double) -> ClosedRange<Int>? {
+        let first = (min(a, b) / tick).rounded(.down) - 1, last = (max(a, b) / tick).rounded(.up) + 1
+        guard first.isFinite, last.isFinite, abs(first) < 1e12, abs(last) < 1e12, last >= first, last - first < 20_000 else { return nil }
+        return Int(first)...Int(last)
     }
 
     /// The spacing of the labeled marks, in the ruler's units, and how many smaller marks split each gap: as fine as

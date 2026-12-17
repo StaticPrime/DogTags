@@ -214,7 +214,9 @@ extension CardCanvasView {
     func handleCursor(for handle: SelectionHandle, of frame: SelectionFrame) -> NSCursor {
         guard case let .resize(u, v) = handle else { return Self.rotationCursor }
         // The handle's direction from the frame's center, turned with it, in eighths of a turn clockwise from the right.
-        let degrees = atan2(Double(v - 1), Double(u - 1)) * 180 / .pi + frame.rotation
+        // (A damaged file can give any angle at all; it's brought within a turn before it's counted in eighths.)
+        let turn = frame.rotation.isFinite ? frame.rotation.truncatingRemainder(dividingBy: 360) : 0
+        let degrees = atan2(Double(v - 1), Double(u - 1)) * 180 / .pi + turn
         let octant = ((Int((degrees / 45).rounded()) % 8) + 8) % 8
         if #available(macOS 15.0, *) {
             let positions: [NSCursor.FrameResizePosition] = [.right, .bottomRight, .bottom, .bottomLeft, .left, .topLeft, .top, .topRight]

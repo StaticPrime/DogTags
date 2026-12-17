@@ -15,6 +15,8 @@ enum ImageImport {
             guard let provider = CGDataProvider(data: data as CFData), let document = CGPDFDocument(provider),
                   let page = document.page(at: 1) else { return nil }
             let box = page.getBoxRect(.cropBox)
+            // A page with no area has nothing to draw, and no proportions to place it by.
+            guard box.width.isFinite, box.height.isFinite, box.width > 0, box.height > 0 else { return nil }
             let turned = page.rotationAngle % 180 != 0
             return turned ? CGSize(width: box.height, height: box.width) : box.size
         }

@@ -69,8 +69,10 @@ extension CardCanvasView {
         context.clip()
         for zone in zones {
             guard let rect = ZoneGeometry.rect(for: zone, in: design, side: side) else { continue }
-            let frame = viewRect(fromCard: rect)
-            guard frame.width > 0, frame.height > 0 else { continue }
+            // Only what's on the card shows, so the hatching goes no further (a zone placed by hand in a damaged file
+            // can reach any distance, and hatching all of it would never end).
+            let frame = viewRect(fromCard: rect).intersection(cardRect.insetBy(dx: -2, dy: -2))
+            guard !frame.isNull, frame.width.isFinite, frame.height.isFinite, frame.width > 0, frame.height > 0 else { continue }
             context.saveGState()
             context.setFillColor(OverlayColor.zone.withAlphaComponent(0.12).cgColor)
             context.fill(frame)
