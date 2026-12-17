@@ -1,0 +1,119 @@
+import CoreGraphics
+import Foundation
+
+extension CardSide {
+    // MARK: Groups
+
+    /// Whether `groupLayers` can group these: two or more layers, a group and what's in it counting once.
+    public func canGroupLayers(_ ids: some Sequence<LayerID>) -> Bool {
+        outermostLayerIDs(ids).count >= 2
+    }
+
+    /// Puts the layers with these ids in a new group, keeping their stacking order, where the frontmost of them was.
+    /// They keep their places on the card. Returns the group's id, or nil when there aren't two layers to group.
+    @discardableResult
+    public mutating func groupLayers(_ ids: some Sequence<LayerID>, name: String = "Group") -> LayerID? {
+        let members = outermostLayerIDs(ids)
+        guard members.count >= 2, let frontmost = members.last else { return nil }
+        var made = Layer(name: name, content: .group(GroupContent(layers: members.compactMap { layer(id: $0) })),
+                         placement: Placement(x: 0, y: 0, width: 0, height: 0))
+        made.refreshGroupBounds()
+        let group = made
+        updateLayer(id: frontmost) { $0 = group }
+        Self.remove(Set(members.dropLast()), from: &layers, sparing: group.id)
+        return group.id
+    }
+
+    /// Takes away the layers with these ids, as `removeLayers` does, but leaves alone what's in the layer `spared`.
+    private static func remove(_ ids: Set<LayerID>, from layers: inout [Layer], sparing spared: LayerID) {
+        layers.removeAll { ids.contains($0.id) }
+        for index in layers.indices.reversed() where layers[index].id != spared {
+            guard var group = layers[index].group else { continue }
+            remove(ids, from: &group.layers, sparing: spared)
+            if group.layers.isEmpty {
+                layers.remove(at: index)
+            } else {
+                layers[index].group = group
+                layers[index].refreshGroupBounds()
+            }
+        }
+    }
+
+    /// Whether any of the layers with these ids is a group.
+    public func canUngroupLayers(_ ids: some Sequence<LayerID>) -> Bool {
+        ids.contains { layer(id: $0)?.group != nil }
+    }
+
+    /// Takes apart the groups among the layers with these ids, putting what was in each where the group was. Each layer
+    /// keeps the look the group gave it (see `Layer.leavingGroup`). Returns the ids of the layers set free.
+    @discardableResult
+    public mutating func ungroupLayers(_ ids: some Sequence<LayerID>) -> [LayerID] {
+        var released: [LayerID] = []
+        for id in ids {
+            released += Self.ungroup(id, in: &layers) ?? []
+        }
+        return released.filter { layer(id: $0) != nil }
+    }
+
+    private static func ungroup(_ id: LayerID, in layers: inout [Layer]) -> [LayerID]? {
+        for index in layers.indices {
+            if layers[index].id == id {
+                guard let group = layers[index].group else { return nil }
+                let outer = layers[index]
+                let children = group.layers.map { $0.leavingGroup(outer) }
+                layers.replaceSubrange(index...index, with: children)
+                return children.map(\.id)
+            }
+            if var group = layers[index].group, let released = ungroup(id, in: &group.layers) {
+                layers[index].group = group
+                layers[index].refreshGroupBounds()
+                return released
+            }
+        }
+        return nil
+    }
+
+    // MARK: Copies
+
+    /// Makes copies of the layers with these ids, moved by `dx` and `dy` millimeters. Each copy goes in beside its
+    /// original (on the side, or in the same group), just in front of the frontmost original there. Returns the copies'
+    /// ids.
+    @discardableResult
+    public mutating func duplicateLayers(_ ids: some Sequence<LayerID>, dx: Double, dy: Double) -> [LayerID] {
+        var copies: [LayerID] = []
+        Self.duplicate(Set(outermostLayerIDs(ids)), in: &layers, dx: dx, dy: dy, copies: &copies)
+        return copies
+    }
+
+    private static func duplicate(_ ids: Set<LayerID>, in layers: inout [Layer], dx: Double, dy: Double,
+                                  copies: inout [LayerID]) {
+        // Groups are looked into before any copies are added beside them.
+        for index in layers.indices where !ids.contains(layers[index].id) {
+            guard var group = layers[index].group else { continue }
+            let count = copies.count
+            duplicate(ids, in: &group.layers, dx: dx, dy: dy, copies: &copies)
+            guard copies.count != count else { continue }
+            layers[index].group = group
+            layers[index].refreshGroupBounds()
+        }
+        guard let frontmost = layers.lastIndex(where: { ids.contains($0.id) }) else { return }
+        let made = layers.filter { ids.contains($0.id) }.map { $0.withNewIDs().translated(dx: dx, dy: dy) }
+        layers.insert(contentsOf: made, at: frontmost + 1)
+        copies += made.map(\.id)
+    }
+}
+
+extension Layer {
+    /// The layer as it's left when `group`, the group it was in, is taken apart: looking as it did in the group. The
+    /// group's opacity multiplies into its own; a hidden or locked group leaves it hidden or locked; and where it had the
+    /// defaults, it takes the group's blend mode and print channel.
+    public func leavingGroup(_ group: Layer) -> Layer {
+        var layer = self
+        layer.opacity *= group.opacity
+        if group.isHidden { layer.isHidden = true }
+        if group.isLocked { layer.isLocked = true }
+        if layer.blendMode == .normal { layer.blendMode = group.blendMode }
+        if layer.channel == .color { layer.channel = group.channel }
+        return layer
+    }
+}
