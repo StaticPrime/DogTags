@@ -4,11 +4,12 @@
 
 DogTags is an ID badge designer for the Mac. Lay out the front and back of a card with text, pictures and shapes, stack them in layers with real transparency and blend modes, then print your badges or save them as PDF and PNG.
 
-- Front and back of the card, each with its own background and layers
-- Text, pictures, shapes and gradients, with opacity and 17 blend modes
+- Front and back of the card, each with its own background, layers and zones
+- Text typed right on the card, pictures, shapes and gradients, with opacity, shadows and 17 blend modes
+- Snapping, smart guides, rulers and guides for lining things up
 - Standard card sizes (CR80, CR79, CR100, CR50, ID-2 and ID-3), event badges and custom sizes, landscape or portrait
-- Magnetic stripe, contact chip and slot punch zones that show where artwork has to stay clear
-- Templates of DogTags' own to start from
+- Zones that mark where a magnetic stripe, a contact chip, a slot punch, a signature panel or a hologram patch goes, so artwork can keep clear of them
+- Templates of DogTags' own to start from, for workplaces, events, schools and clubs
 - Printing with the card size set for the printer
 
 It saves badges as DogTags files (.dogtags) and exports PDF and PNG.
@@ -19,32 +20,43 @@ DogTags is free, needs no account and has no tracking. It runs inside Apple's ap
 
 ### Designing
 
-- **The window.** The layers of the side you're on are listed on the left, the card is in the middle, and the inspector is on the right, under the toolbar. On macOS 26 and later the toolbar, the sidebar and the inspector are Liquid Glass, as macOS draws them; the card itself always stays solid, so it looks as it will print.
-- **Layers.** Everything on a card is a layer: text, a picture, a shape or a group of them. Layers stack from back to front, and Arrange ▸ Bring to Front, Bring Forward, Send Backward and Send to Back change the order. Group layers to move them as one, lock a layer so it can't be moved by accident, and hide one to see what's under it.
-- **Transparency and blend modes.** Every layer has its own opacity and blend mode: Normal, Multiply, Screen, Overlay, Darken, Lighten, Color Dodge, Color Burn, Soft Light, Hard Light, Difference, Exclusion, Hue, Saturation, Color, Luminosity and Add (Glow). Pictures keep their own transparency, so a logo with a see-through background sits on the card as it should.
-- **Text, pictures and shapes.** Insert ▸ Text (⇧⌘T), Image… (⇧⌘I) and Shape add them to the side you're on. Shapes and backgrounds take solid colors or linear and radial gradients.
-- **Arranging.** Drag layers to move them, and resize and rotate them with their handles. Arrange ▸ Align and Distribute line several up, and Flip and Rotate turn them.
-- **Measuring.** Rulers in millimeters or inches, guides to snap to, and lines for the safe area (where text should stay) and the bleed (where edge-to-edge artwork should reach), each in the View menu. DogTags ▸ Settings… (⌘,) sets the units for every window, and View ▸ Units for the window in front.
-- **Undo.** Undo and redo for every change, one step at a time.
+- **The window.** The layers of the side you're on are listed on the left, the card is in the middle, and the inspector is on the right, under the toolbar. The toolbar has Text, Image, Shape, a Front and Back switch and Print (View ▸ Customize Toolbar… changes it), and the window's subtitle names the card and the side shown, as in "CR80 (Standard ID Card) · Front". View ▸ Show Sidebar (⌃⌘S), Show Inspector (⌥⌘I) and Show Toolbar (⌥⌘T) hide and show them. On macOS 26 and later the toolbar, the sidebar and the inspector are Liquid Glass, as macOS draws them, and so is the zoom control that floats over the canvas (on macOS 14 and 15 it's frosted glass, and with Reduce Transparency on it's solid); the card itself always stays solid, so it looks as it will print.
+- **Layers.** Everything on a card is a layer: text, a picture, a shape or a group of them. The list on the left shows the side's layers from the top down, with a group's layers indented under it and small pictures of images and shapes. Select in it as in any list (⌘-click and Shift-click pick several), drag rows up and down to restack them within their group, double-click a row or press Return to rename it, and press Delete to remove what's selected. The eye and padlock on a row hide and lock its layer, and the right-click menu has Rename, Duplicate, Hide, Lock and Delete.
+- **The inspector.** With nothing selected it shows the card: its size and orientation, whether it prints on both sides, the background of the side shown, its zones, and the safe area and bleed. With layers selected it shows Arrange (position, size, proportions, rotation on a dial, in 15° steps with Shift, and flips) and Layer (name, opacity, blend mode, shadow, hidden and locked), and Text, Shape or Image when every selected layer is that kind; a setting that differs between them shows as mixed. Lengths are in the window's units, and a field takes other units too: "1 in", "25.4 mm", "2.5 cm" or "72 pt".
+- **Typing on the card.** Double-click a text layer, or select it and press Return, to type right on the card, in the layer's own font, size, color, alignment and spacing, turned as the layer is. A click elsewhere, Escape or ⌘Return finishes. While you type, Undo and Redo work on the typing; once you've finished, it's one undo step. Insert ▸ Text (⇧⌘T) adds a text box and starts typing in it straight away.
+- **Selecting.** Click a layer on the card to select it, and Shift-click to add a layer or take one away; a layer is outlined as the pointer passes over it. Drag from an empty part of the canvas to select every layer the box touches (with Shift, they're added). Double-click a group to select inside it, and press Escape to come back out, then again to deselect. Tab and Shift-Tab step through the layers, Edit ▸ Select All (⌘A) selects every layer that can be picked on the card and Deselect All (⇧⌘A) none, and Delete removes what's selected. Hidden and locked layers are picked in the list, not on the card, and a locked one shows a padlock instead of handles. Right-click a layer for Cut, Copy, Paste, Duplicate, Delete, Bring to Front, Send to Back, Group, Ungroup and Lock.
+- **Moving, resizing and turning.** Drag a layer to move it: Shift keeps the move straight, and Option drags a copy. Drag a handle to resize it: Shift keeps its proportions (pictures and groups keep theirs anyway, and Shift frees them), and Option resizes from the middle. Drag the knob above the top edge to turn it, in 15° steps with Shift. The arrow keys nudge the selection 0.5 mm, or 5 mm with Shift, and Escape during a drag puts everything back.
+- **Lining things up.** As you move a layer, or resize one that sits square to the card, it snaps to the card's edges and middle, the safe area, the guides (with View ▸ Snap to Guides on) and the edges and middles of the other layers, and pink lines show what it lines up with. Hold ⌘ while dragging to move freely. Arrange ▸ Align lines several layers up on the box around them, or one layer on the card, and Arrange ▸ Distribute spaces three or more out evenly.
+- **Rulers and guides.** Rulers along the top and left of the canvas (View ▸ Show Rulers, ⌘R) measure from the card's top-left corner in millimeters or inches, and a line on each marks where the pointer is. Drag out of a ruler to make a guide, horizontal from the top ruler and vertical from the left; drag a guide to move it, and drag it back onto a ruler or off the card to remove it. A guide shows its place as you drag it, and pulls onto the card's edges and middle. Guides are saved in the badge and show on both sides. View ▸ Show Guides (⌘;) shows or hides them, Snap to Guides (⇧⌘;) turns snapping to them on or off, and Clear Guides removes them all.
+- **Zoom.** Pinch, or scroll with ⌘ held, to zoom in or out around the pointer, from 25% to 1600%. View ▸ Zoom In (⌘+) and Zoom Out (⌘−) step through the zooms, Actual Size (⌘0) goes to 100%, and Zoom to Fit (⌥⌘0) shows the whole card and keeps it fitted as the window changes size. The zoom control at the bottom of the canvas does the same: −, the zoom (click it to fit) and +.
+- **Text, pictures and shapes.** Insert ▸ Text (⇧⌘T), Image… (⇧⌘I) and Shape add them to the side you're on, as the toolbar's buttons do. Shapes are rectangles, rounded rectangles, ovals, lines, triangles, stars and polygons, with a fill and a stroke (solid, dashed or dotted); the inspector sets a rounded rectangle's corners, a star's points and a polygon's sides. Shapes and backgrounds take solid colors or linear and radial gradients, with stops you add and move on a bar, and Insert ▸ Gradient Background puts a gradient behind everything, out to the edge of the bleed. Text has a font and typeface, size, color, alignment across and down, line and letter spacing, case (as typed, uppercase or lowercase), underline and outline, and can shrink to fit its box, down to a minimum size.
+- **Pictures.** Drag pictures onto the card from the Finder, Photos or a web page, paste them, or choose Insert ▸ Image…: PNG, JPEG, HEIC, TIFF, GIF, BMP, WebP and PDF. A picture dropped on the card lands where it's dropped (pasted and inserted ones in the middle), at most about two thirds of the card and in its own proportions, and photos stand the right way up. Hold Option as you drop a picture onto an image layer to put it in that layer's place, keeping its frame, or select the layer and click Replace Image… in the inspector. The inspector also sets how a picture sits in its frame (Fill, Fit or Stretch) and its mask (an oval or a rounded rectangle), shows its size and its resolution on the card, and says "May print soft" below 200 dpi; a PDF stays sharp at any size.
+- **Transparency and blend modes.** Every layer has its own opacity and blend mode: Normal, Multiply, Screen, Overlay, Darken, Lighten, Color Dodge, Color Burn, Soft Light, Hard Light, Difference, Exclusion, Hue, Saturation, Color, Luminosity and Add (Glow). Pictures keep their own transparency, so a logo with a see-through background sits on the card as it should. A layer can cast a shadow too, with its own color, offset and blur, and a group fades, blends and casts its shadow as a whole.
+- **Arranging.** Arrange ▸ Bring to Front (⇧⌘]), Bring Forward (⌥⌘]), Send Backward (⌥⌘[) and Send to Back (⇧⌘[) change the order. Group (⌥⌘G) makes layers move as one, and Ungroup (⌥⇧⌘G) takes them apart again. Lock (⌘L) keeps a layer from being moved, resized or turned by accident, and Unlock All (⌥⌘L) frees them all; Hide hides a layer to see what's under it, and Show All Layers brings them all back. Flip Horizontally and Flip Vertically mirror the selection, and Rotate Left and Rotate Right turn it a quarter turn.
+- **Copy and paste.** Edit ▸ Copy (⌘C) puts the selected layers on the clipboard three ways: as DogTags layers with their pictures, to paste into any badge; as a PNG of just those layers, for other apps; and as plain text, when there's text among them. Paste (⌘V) puts DogTags layers back where they were copied from (2 mm further on with each paste after that), pictures and picture files as image layers, and text as a text layer. Edit ▸ Duplicate (⌘D) puts copies 2 mm right and down, each just in front of its original.
+- **Safe area, bleed and units.** Lines on the card show the safe area (green: where text and anything important should stay) and the bleed (red: how far edge-to-edge artwork should reach past the edge), with View ▸ Show Safe Area and Show Bleed, and the card inspector sets how wide they are. The lines, guides and zones never print. What the View menu shows (rulers, guides, snapping to them, the safe area, the bleed and zones) is kept for new windows and the next time DogTags opens. DogTags ▸ Settings… (⌘,) sets the units for every window, and View ▸ Units for the window in front and the windows opened after it.
+- **VoiceOver.** VoiceOver reads the layers on the card where they're drawn, each by its name, its kind, its text and whether it's locked, and pressing one selects it.
+- **Undo.** Undo and redo for every change, each named in the Edit menu. A drag is one step, recorded when the mouse comes up, and so are quick nudges in a row and a slider, color well or stepper moved through many values.
 
 ### Cards
 
-- **Front and back.** Card ▸ Add Back Side makes a badge two-sided, and Card ▸ Front (⌘1) and Back (⌘2) switch between the sides. Each side has its own background, layers and zones.
-- **Card sizes.** Card ▸ Card Size has CR80, the standard ID card (85.6 × 53.98 mm), CR79 for adhesive-backed cards, CR100, CR50, ID-2 and ID-3, event badges of 4 × 3 and 4 × 6 inches, and Custom Size… for any other. Card ▸ Orientation turns the card to landscape or portrait.
-- **Zones.** Card ▸ Zones marks the parts of a card that artwork has to stay clear of: a magnetic stripe (with two or three tracks), a contact chip and a slot punch, each in its standard place. View ▸ Show Zones shows or hides them.
+- **Front and back.** Card ▸ Add Back Side gives a badge a back (the item then reads Remove Back Side), as do the toolbar's Back button and the card inspector's "Print on both sides". Card ▸ Front (⌘1) and Back (⌘2) switch between the sides. Each side has its own background, layers and zones.
+- **Card sizes.** Card ▸ Card Size has CR80, the standard ID card (85.6 × 53.98 mm), CR79 for adhesive-backed cards, CR100 (oversized), CR50 (key tag strips), ID-2 (A7) and ID-3, all with rounded corners, and event badges of 4 × 3 and 4 × 6 inches, with square ones. Custom Size… asks for a width and height from 10 to 300 mm, and a corner radius, in the window's units; a card taller than it is wide is designed in portrait. Card ▸ Orientation turns the card to landscape or portrait. The card inspector changes all of these too.
+- **Zones.** Card ▸ Zones marks, on the side shown, where a magnetic stripe (with three or two tracks), a contact chip or a slot punch goes, each in its standard place, so artwork can keep clear of it. A signature panel and a hologram patch start near the bottom of the card, and are moved and sized in the card inspector. Zones on the back sit where the thing really is, so a chip zone added to the back sits behind the chip; the slot punch is always centered on the top edge. View ▸ Show Zones shows or hides them.
 
 ### Templates
 
-- **New from Template.** File ▸ New from Template… (⇧⌘N) starts a badge from one of DogTags' own templates, ready to make your own.
+- **New from Template.** File ▸ New (⌘N) starts a blank CR80 card, landscape. File ▸ New from Template… (⇧⌘N) offers blank CR80 cards and event badges, landscape or portrait, then DogTags' own templates by category, each pictured front and back: Employee ID, Visitor Pass and Contractor under Workplace; Event Badge, Conference Speaker and Volunteer under Events; Student ID under Education; and Membership Card under Clubs. Choose one, or double-click it, for a new untitled badge made from it, ready to make your own. The templates are drawn with shapes, gradients and text, with placeholder words to replace.
 
 ### Files and output
 
-- **DogTags files.** A badge is saved as a .dogtags file with its pictures inside, so it opens the same on another Mac. DogTags saves as you work, as Mac apps do.
-- **PDF and PNG.** File ▸ Export as PDF… (⌥⌘E) and Export as PNG… save the badge for a print shop, a website or anywhere else.
+- **DogTags files.** A badge is saved as a .dogtags file with its pictures inside, so it opens the same on another Mac. DogTags saves as you work, as Mac apps do, and File ▸ Duplicate (⇧⌘S), Rename…, Move To… and Revert to Saved work as they do in other Mac apps.
+- **Damaged files.** A damaged badge opens with what can still be read of it. One that can't be read at all doesn't open, and DogTags says why: the file isn't a DogTags badge, or it's too damaged to open. When a picture in a badge can't be read, the badge opens anyway, the layers that use it show a gray placeholder, and a sheet says so; Replace Image… in the inspector puts the picture back.
+- **PDF and PNG.** File ▸ Export as PDF… (⌥⌘E) saves a page for the front, the back or both, with or without the bleed, with text and shapes kept as vectors. Export as PNG… saves the side shown or both sides at 300 or 600 dpi, with the card's rounded corners transparent; both sides go in a folder you choose, as "Name – Front.png" and "Name – Back.png". DogTags remembers the bleed and the resolution you chose.
 
 ### Printing
 
-- **Print Badges.** File ▸ Print Badges… (⌘P) prints on any printer macOS can print to, through the printer's own macOS driver. DogTags sets the paper size to the card's size for the printer, so badges print at their real size instead of shrunk onto a page.
+- **Print Badges.** File ▸ Print Badges… (⌘P) prints on any printer macOS can print to, through the printer's own macOS driver, a page for each side. DogTags sets the paper size to the card's size for the printer, so badges print at their real size instead of shrunk onto a page: the printer's own paper of that size when it has one, and otherwise a custom paper the size of the card with no margins, turned to match the card. The print panel's DogTags section chooses the sides (front, back or both) and whether the artwork runs into the bleed, and a preset keeps the choice.
 
 ### Updates
 
@@ -57,7 +69,7 @@ DogTags is free, needs no account and has no tracking. It runs inside Apple's ap
 
 DogTags never opens by itself when you log in. If macOS reopens it after a restart, because it was open before, it opens as it does any other time.
 
-Help ▸ Keyboard Shortcuts (⌘/) lists every keyboard shortcut.
+Help ▸ Keyboard Shortcuts (⌘/) lists every keyboard shortcut, the ones on the card included.
 
 ## Privacy
 
@@ -125,32 +137,69 @@ To sign and notarize releases, add these secrets under the repository's Settings
 
 ## Tests
 
-DogTagsKit, the package with the badge model, the .dogtags format and the renderer, has its own unit tests (Swift Testing). The update check lives there too, as PuggleUpdate, with tests of its own: versions, `update.json`, the App Store's answer, when to install, the installer's progress and who signed a package, among them the command that installs updates, run without an administrator, which must turn down an unsigned package.
+DogTagsKit, the package with the badge model, the .dogtags format and the renderer, has its own unit tests (Swift Testing): arranging, aligning, flipping, turning and grouping layers; the model, and the numbers a damaged file can hold; reading and writing .dogtags files, damaged, cut-short and re-zipped ones among them; ZIP reading and writing, with zip bombs turned down; drawing (opacity, blend modes, gradients, shadows, shapes, pictures, text and its fitting, and PDF and PNG output); every template; and where zones go on a card. The update check lives there too, as PuggleUpdate, with tests of its own: versions, `update.json`, the App Store's answer, when to install, the installer's progress and who signed a package, among them the command that installs updates, run without an administrator, which must turn down an unsigned package.
 
 ```sh
 swift test --package-path Packages/DogTagsKit
 ```
 
-Debug launch arguments: `-DTSample YES` fills new badges with a sample design, front and back. `-DTOpenFile name.dogtags` opens a file from the app's temporary folder. `-DTSnapshot name.png` saves a picture of the badge's window (or of the About window) to the app's temporary folder and quits; `-DTSnapshotPrint YES` prints it too, in base64, for when that folder can't be read from outside. Combine it with `-DTWindowWidth`, `-DTWindowHeight`, `-DTZoom 4` (400%), `-DTSide back`, `-DTSelect 2` (the second layer from the back), `-DTAppearance dark`, `-DTHideSidebar YES`, `-DTHideInspector YES` and `-DTShowAbout YES`, which opens the About window. `-DTBehind colors` (or `dark`) puts a window of colors under the pictured one, to show the glass, and `-DTFrostedGlass YES` shows the glass as macOS 14 and 15 do.
+Debug builds also include an end-to-end self-test that drives a real badge window with real key and mouse events, as a person would, and prints a `SELFTEST PASS` or `SELFTEST FAIL` line for each check. It covers File ▸ New; Insert ▸ Text and typing on the card, with its undo and redo; a rectangle moved with a ⌘-drag, resized by a corner handle and turned in 15° steps with Shift; the marquee, Group and Ungroup, clicks, Shift-clicks and Escape; nudges, quick ones making one undo step; guides dragged out of the top ruler, moved, dragged back onto it, undone and redone; Add Back Side, ⌘1 and ⌘2; card size and orientation and their undo; pictures dropped on the card, sized by their pixels and stored once; saving, closing, opening again and Revert; a file that isn't a badge; a badge with a missing picture, and its sheet; PDF and PNG exports; printing to a PDF file; and New from Template. Build the Debug app (Building and running, above), then:
 
-For updates: `-UpdateDemo splash|downloading|waiting|installing|restarting|banner|appstore` shows that part of updating with made-up values and no network (combine `banner` with `-DTSnapshot`), and `-UpdateDemo relaunch` opens a new copy of the app and quits, as the end of an update does. `-UpdateFeedURL <address of an update.json>` makes a debug build check there (a server on this Mac can serve one over plain HTTP); with `-UpdateDryRun YES` too, the update installer only checks the downloaded package, as it does before asking for a password, then the installation is acted out without the password dialog (nothing is installed) and the app opens a new copy of itself, as it does after a real update. `-UpdateAppStoreBundleID <bundle identifier>` asks the App Store about that app instead, as a copy from the App Store would. `-ShowsSplash NO` opens without the splash screen, as snapshots do.
+```sh
+build/DerivedData/Build/Products/Debug/DogTags.app/Contents/MacOS/DogTags -DTSelfTest YES -ApplePersistenceIgnoreState YES
+```
+
+It ends with `SELFTEST DONE n passed, m failed` and quits with 0 when every check passes, and 1 otherwise; if something hangs, it stops by itself after 55 seconds. Like a person using it, it needs DogTags to be the active app, so leave the Mac alone while it runs: if another app keeps the keyboard for 10 seconds, the test stops with a failure. Its files go in a folder of their own in the app's temporary folder and are deleted at the end, and it prints only to a PDF file there, never to a printer.
+
+Other debug launch arguments:
+
+- **To start from.** `-DTSample YES` fills new badges with a sample design, front and back. `-DTOpenFile name.dogtags` opens a file from the app's temporary folder. `-DTTemplateSamples YES` adds the sample badge to New from Template, under two categories.
+- **Pictures of the window.** `-DTSnapshot name.png` saves a picture of the badge's window (or of the About window) to the app's temporary folder and quits; `-DTSnapshotPrint YES` prints it too, in base64, for when that folder can't be read from outside. Combine it with `-DTWindowWidth 1200`, `-DTWindowHeight 800`, `-DTZoom 4` (400%), `-DTSide back`, `-DTSelect 2` (the second layer from the back), `-DTAppearance dark` (or `light`), `-DTHideSidebar YES`, `-DTHideInspector YES` and `-DTShowAbout YES`, which opens the About window. `-DTBehind colors` (or `dark`) puts a window of colors under the pictured one, to show the glass, and `-DTFrostedGlass YES` shows the glass as macOS 14 and 15 do.
+- **The canvas.** `-DTOverlays all` (or `none`) turns every overlay on (or off), and `-DTUnits inches` shows inches, both for that run only. `-DTEditText 4` starts typing into the fourth layer from the back, and `-DTDropHighlight YES` lights the card up as if pictures were dragged over it. With `-DTSample YES`, `-DTCanvasPose several` shows several layers selected, one of them locked, and a hover outline; `drag` a move snapped to the guide; and `inside` a layer selected inside a group. `-DTCanvasPerf YES` times dragging a layer over 150 others, then quits.
+- **The panels.** `-DTInspectorImage YES` adds a cropped, masked picture and selects it, `-DTInspectorSelect 4,5` selects several layers, counted as `-DTSelect` counts, `-DTInspectorScroll 400` scrolls the inspector down 400 points, and `-DTInspectorShowPanes YES` opens the sidebar and the inspector if an earlier run left them closed. With `-DTSample YES`, `-DTPanelsDemo groups` groups two layers, hides one and locks another; `rename` starts renaming the top layer; `card` makes a custom-size card with a signature panel and a hologram patch; `many` adds 150 shapes and a picture, and times changes to the bottom layer; and `selftest` checks the layers list (restacking, renaming, Return, Escape, Delete, clicks and the right-click menu) and the card inspector's rules, printing `SidebarDemo:` lines, then quits. `-DTInspectorCheck YES` runs the inspector's edits on the badge shown and undoes them, printing `InspectorCheck:` lines; it doesn't quit by itself, so pair it with `-DTSnapshot`.
+- **Other windows.** `-DTOutputOptions name.png` pictures the PDF and PNG export options and the print panel's section, and `-DTExportPNGSheet YES` (with `-DTSnapshot`) opens Export as PNG's sheet. `-DTTemplateChooser name.png` pictures New from Template, with `-DTTemplateKeys right,down,return` pressing keys there first and `-DTTemplateChoose 3` opening its third choice, and `-DTShortcuts name.png` pictures Keyboard Shortcuts. These save to the app's temporary folder and quit; `-DTSnapshotPrint YES` prints the picture in base64 too.
+- **Checks.** These print a line for each thing they check and quit, with 1 if anything was wrong. Use them one at a time.
+  - `-DTCanvasCheck YES` (with `-DTSample YES`) drives the canvas with made-up clicks, drags and keys, and undoes what it did.
+  - `-DTCommandsCheck YES` (with `-DTSample YES`) runs the Edit, Insert, Arrange and Card commands and the toolbar, checking what each does, its undo name and its menu item; it pastes only on a private pasteboard.
+  - `-DTMenuCheck YES` (with `-DTSample YES`) checks the menu bar: no two items with the same shortcut, every shortcut typed on a US keyboard choosing its own item, the standard menus and items there, something to carry out every command, and titles in Title Case.
+  - `-DTDocumentCheck YES` checks untitled names, saving and reading back, Revert, damaged files and the missing-picture sheet through AppKit's document code (add `-ShowsSplash NO` to start sooner).
+  - `-DTPrintToFile name.pdf` prints the badge through the real print operation to a PDF in the app's temporary folder, never to a printer, and checks the paper it chose and the pages (one a side, each the card's size), and how paper is matched on made-up paper lists. `-DTPrintSides front|back|both` and `-DTPrintBleed YES` choose what prints, `-DTPrintStock badge4x3` with `-DTPrintOrientation portrait` prints a blank card of that kind instead, and `-DTSnapshotPrint YES` prints the PDF in base64 too.
+  - `-DTExportCheck YES` makes the PDF exports, with and without the bleed, and each side's PNGs at 300 and 600 dpi, and checks their sizes, resolutions and transparent corners.
+
+For updates: `-UpdateDemo splash|downloading|waiting|installing|restarting|banner|appstore` shows that part of updating with made-up values and no network (combine `banner` with `-DTSnapshot`), and `-UpdateDemo relaunch` opens a new copy of the app and quits, as the end of an update does. `-UpdateFeedURL <address of an update.json>` makes a debug build check there (a server on this Mac can serve one over plain HTTP); with `-UpdateDryRun YES` too, the update installer only checks the downloaded package, as it does before asking for a password, then the installation is acted out without the password dialog (nothing is installed) and the app opens a new copy of itself, as it does after a real update. `-UpdateAppStoreBundleID <bundle identifier>` asks the App Store about that app instead, as a copy from the App Store would. `-ShowsSplash NO` opens without the splash screen, as the self-test and snapshots do.
 
 ## Project layout
 
 ```
 DogTags/                  the app
-  App/                    main.swift, the app delegate, the debug launch options and the sample design
-  Document/               the badge document and the document controller
-  Editor/                 DesignController (every change, and undo) and EditorState (what the panels watch)
-  Canvas/                 the card canvas: drawing, the mouse and keyboard, typing, overlays
+  App/                    main.swift, the app delegate, the debug launch options, the sample design and the
+                          end-to-end self-test
+  Document/               the badge document and the document controller, printing a badge, and the document check
+  Editor/                 DesignController (every change, and undo), EditorState (what the panels watch), the
+                          clipboard, and bringing pictures in
+  Canvas/                 the card canvas: drawing, the handles, the mouse and keyboard, typing on the card,
+                          snapping, guides, the rulers, the zoom control, overlays, drops, VoiceOver, and the
+                          canvas check
   Sidebar/                the layers list
-  Inspector/              the inspector
-  Printing/               printing on the card's own paper, and the PDF and PNG exports
-  UI/                     the window and its toolbar, the menu bar, the template chooser, the shortcuts panel, glass,
-                          About and Settings
+  Inspector/              the inspector: the card, and the Arrange, Layer, Text, Shape and Image sections
+  Printing/               printing on the card's own paper, the print panel's section, the PDF and PNG exports, and
+                          the output checks
+  UI/                     the window, its toolbar and commands, the menu bar and its check, the template chooser,
+                          the custom size sheet, the shortcuts panel, glass, About and Settings
   Updates/                the update check, the splash screen and the update banner
-  Resources/              the asset catalog (the app icon)
-Packages/DogTagsKit/      the badge model, the .dogtags format and the renderer, and PuggleUpdate
+  Resources/              the asset catalog (the app icon, and the logo the About window and the splash screen show)
+Packages/DogTagsKit/      the badge model, the .dogtags format and the renderer, and PuggleUpdate (no UI)
+  Sources/DogTagsKit/
+    Model/                the design, its sides and layers, fills, colors, card stocks and units, and reading
+                          them from a file
+    Editing/              arranging, aligning, flipping, turning and grouping layers
+    Library/              DogTags' templates, and where zones go on a card
+    Render/               the renderer: layers, text, shapes, pictures and paint
+    Format/               the .dogtags file
+    Zip/                  ZIP reading and writing, with limits against zip bombs
+    Fonts/                asking the system for fonts, one request at a time
+  Sources/PuggleUpdate/   updates: versions, update.json, the App Store's answer, the command that installs updates
+  Tests/                  the unit tests of both
 UpdateInstaller/          the XPC service that installs updates
 Config/                   signing for debug builds
 Tools/                    make-icons.swift, make-installer.sh and release.sh
@@ -159,15 +208,16 @@ Tools/                    make-icons.swift, make-installer.sh and release.sh
 
 ## How it works
 
-- **The model** measures in millimeters from the card's top-left corner, with y running down; type sizes and line widths are in points. A design holds the card's size and orientation, the front and, if it has one, the back; each side holds its background, its layers from back to front, and its zones. A layer has its content (text, a picture, a shape or a group), its place (frame, rotation and flips), opacity, blend mode, and whether it's locked or hidden.
-- **Drawing** is one renderer for the canvas, export and printing, so what's on screen is what prints. It draws into any Core Graphics context set up in millimeters: the window, a picture at the printer's resolution, or a PDF page.
-- **Edits** go through one controller that records the design and the selection before and after, so undo and redo restore exactly what was there. Dragging updates live and records one step when the mouse comes up.
-- **DogTags files** are ZIP archives holding the design as JSON and the pictures it uses.
+- **The model** measures in millimeters from the card's top-left corner, with y running down; type sizes and line widths are in points. A design holds the card's size and orientation, its safe area and bleed, its guides, the front and, if it has one, the back; each side holds its background, its layers from back to front, and its zones. A layer has its name and content (text, a picture, a shape or a group), its place (frame, rotation and flips), opacity, blend mode, shadow, and whether it's locked or hidden.
+- **Drawing** is one renderer for the canvas, the thumbnails, copying, export and printing, so what's on screen is what prints. It draws into any Core Graphics context set up in millimeters: the window, a picture at 300 or 600 dpi, a PDF page or a printer's page.
+- **Typing on the card** is a text view laid over the layer, in its font at the size the card draws it and turned with it. Its lines sit where the renderer puts them, so the text doesn't move as typing starts and ends, and the renderer leaves the layer out while the text view shows it. The text view keeps its own undo while you type; when typing ends, the text goes into the badge as one undo step, and the document has typing finish before it saves, closes, duplicates or prints.
+- **Edits** go through one controller that records the design, the side shown and the selection before and after, so undo and redo restore exactly what was there. Dragging updates live and records one step when the mouse comes up. Controls that change a value many times in a row (sliders, color wells, held steppers, the arrow keys) record their first change as a step and move that step on until they stop for a moment or something else changes, so one Undo takes it all back.
+- **DogTags files** are ZIP archives holding the design as JSON, the pictures it uses, each kept once under the SHA-256 of its bytes, and a small picture of the front. Reading is careful with damaged files: a value that can't be read takes its default, a layer that can't be read is left out, numbers are kept to ranges far past anything a badge needs, an archive cut short is read from its local headers, and limits on sizes and compression keep zip bombs out. A file from a newer version opens with what this one knows.
 - **Updates.** The splash screen holds back what opening would do (an untitled badge, or badges opened from the Finder) until the update check is done. The check reads the newest release's `update.json`, with a 5-second limit and nothing cached. A newer version's installer is downloaded into the app's own container and checked against the size and SHA-256 in `update.json`. The sandboxed app can't change /Applications, so it hands the file to the update installer, an XPC service inside the app that runs outside the sandbox and takes connections only from the app it's inside. The service checks that the package is signed with a Developer ID Installer certificate of the same team as itself and that Gatekeeper accepts it (it's notarized), then runs AppleScript's `do shell script … with administrator privileges`, which is where macOS asks for the password. That command, as root, copies the package into a new folder only root can change, checks it again there, and runs macOS's `installer`, whose progress the service passes to the "Updating…" bar. Afterwards the service makes sure /Applications holds the new version, and DogTags opens it in place of itself.
 
 ## Contributing
 
-Bug reports, ideas and pull requests are welcome. Before your first pull request is merged, you sign the [PuggleSoft Contributor License Agreement](CLA.md) by posting one comment, and a bot walks you through it. See [CONTRIBUTING.md](CONTRIBUTING.md). [LICENSING.md](LICENSING.md) lists where DogTags' code comes from, and [PRINTERS.md](PRINTERS.md) is about the printer catalog.
+Bug reports, ideas and pull requests are welcome. Before your first pull request is merged, you sign the [PuggleSoft Contributor License Agreement](CLA.md) by posting one comment, and a bot walks you through it. See [CONTRIBUTING.md](CONTRIBUTING.md). [LICENSING.md](LICENSING.md) lists where DogTags' code comes from.
 
 ## License
 
