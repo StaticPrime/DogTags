@@ -67,7 +67,9 @@ struct InspectorNumberField: View {
     private func commit() {
         guard let target = pending else { return }
         pending = nil
-        guard let typed = parse?(text) ?? InspectorNumbers.number(from: text) else {
+        // A field with a reader of its own takes only what that reads: a length field turns down "10+5".
+        let typed: Double? = if let parse { parse(text) } else { InspectorNumbers.number(from: text) }
+        guard let typed else {
             text = display(value)
             return
         }
@@ -219,6 +221,7 @@ enum InspectorNumbers {
     }
 
     /// A length typed in `unit`, or in a unit named after it: "1 in", "1\"", "25.4 mm", "2.5 cm", "72 pt". In `unit`.
+    /// Nil when anything else follows the number, as in "10 px" or "10+5", rather than reading just the 10.
     static func length(from text: String, in unit: LengthUnit) -> Double? {
         guard let (number, rest) = split(text) else { return nil }
         let millimetersPerUnit: Double
@@ -228,7 +231,7 @@ enum InspectorNumbers {
         case "cm", "centimeter", "centimeters": millimetersPerUnit = 10
         case "in", "inch", "inches", "\"", "”", "″": millimetersPerUnit = Units.millimetersPerInch
         case "pt", "point", "points": millimetersPerUnit = Units.millimeters(fromPoints: 1)
-        default: return number
+        default: return nil
         }
         return unit.value(fromMillimeters: number * millimetersPerUnit)
     }

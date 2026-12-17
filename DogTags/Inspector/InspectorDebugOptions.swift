@@ -123,6 +123,10 @@ private struct InspectorSelfCheck {
         check("inches typed in millimeters", InspectorNumbers.length(from: "1 in", in: .millimeters).map { close($0, 25.4) } == true)
         check("millimeters typed in inches", InspectorNumbers.length(from: "25.4mm", in: .inches).map { close($0, 1) } == true)
         check("points typed as a length", InspectorNumbers.length(from: "72 pt", in: .millimeters).map { close($0, 25.4) } == true)
+        check("a length as the field shows it", InspectorNumbers.length(from: "12.5 mm", in: .millimeters) == 12.5
+              && InspectorNumbers.length(from: "1.250 in", in: .inches) == 1.25)
+        check("a length with something else after it is turned down", InspectorNumbers.length(from: "10+5", in: .millimeters) == nil
+              && InspectorNumbers.length(from: "10 px", in: .millimeters) == nil && InspectorNumbers.length(from: "10 mm 5", in: .millimeters) == nil)
         check("comma as a decimal point", InspectorNumbers.number(from: "12,5") == 12.5)
         check("digits of other scripts", InspectorNumbers.number(from: "١٢٫٥") == 12.5 && InspectorNumbers.number(from: "४२ mm") == 42)
         check("numerals that aren't digits", InspectorNumbers.number(from: "Ⅻ") == nil && InspectorNumbers.number(from: "十二") == nil)
