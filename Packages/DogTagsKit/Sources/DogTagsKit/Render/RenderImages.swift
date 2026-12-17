@@ -72,9 +72,14 @@ final class RenderImageCache: @unchecked Sendable {
 
     /// The largest bitmap made of a picture, on its long edge: far more than any card printer needs.
     static let largestBitmap = 8192
+    /// The most bytes of picture files kept read: plenty for the pictures of every badge that's open, without keeping
+    /// large ones in memory long after their badges close.
+    static let sourceByteLimit = 256 * 1024 * 1024
 
-    init() {
+    init(sourceByteLimit: Int = RenderImageCache.sourceByteLimit) {
         sources.countLimit = 128
+        // A source that could be read holds on to its file's bytes, so they're what it costs.
+        sources.totalCostLimit = sourceByteLimit
         images.totalCostLimit = 384 * 1024 * 1024
     }
 
@@ -84,7 +89,7 @@ final class RenderImageCache: @unchecked Sendable {
         if let known = sources.object(forKey: key) { return known }
         guard let data = assets[asset] else { return .unreadable }
         let source = RenderPictureSource.read(data, fileExtension: asset.fileExtension)
-        sources.setObject(source, forKey: key)
+        sources.setObject(source, forKey: key, cost: source.isReadable ? data.count : 0)
         return source
     }
 

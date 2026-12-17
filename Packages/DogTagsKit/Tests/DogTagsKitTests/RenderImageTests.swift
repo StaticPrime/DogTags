@@ -148,6 +148,21 @@ import Testing
         }
     }
 
+    @Test func pictureFilesAreKeptReadUpToALimitInBytes() throws {
+        // A megabyte's room: two pictures of over 600 kilobytes each don't both stay.
+        let cache = RenderImageCache(sourceByteLimit: 1_000_000)
+        let picture = RenderProbe.pictureData(width: 8, height: 8, left: red, right: blue)
+        var assets = AssetStore()
+        let first = assets.add(picture + Data(count: 600_000), fileExtension: "png")
+        let second = assets.add(picture + Data(count: 600_001), fileExtension: "png")
+        let read = cache.source(first, in: assets)
+        #expect(read.isReadable && read.size == CGSize(width: 8, height: 8))
+        #expect(cache.source(first, in: assets) === read)
+        #expect(cache.source(second, in: assets).isReadable)
+        // The first was let go to make room, so it's read again.
+        #expect(cache.source(first, in: assets) !== read)
+    }
+
     @Test func screenCopiesAreSizedToTheirPixels() throws {
         let (assets, id) = store(RenderProbe.pictureData(width: 2000, height: 1000, left: red, right: blue), fileExtension: "png")
         let source = RenderImageCache.shared.source(id, in: assets)
