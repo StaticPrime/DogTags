@@ -240,12 +240,26 @@ enum InspectorNumbers {
         var rest = Substring(trimmed)
         for character in trimmed {
             let isSign = (character == "-" || character == "+" || character == "−") && digits.isEmpty
-            let isPoint = (character == "." || character == ",") && !digits.contains(".")
-            guard (character.isASCII && character.isNumber) || isSign || isPoint else { break }
-            digits.append(character == "," ? "." : character == "−" ? "-" : character)
+            // A period, a comma or the Arabic decimal separator.
+            let isPoint = (character == "." || character == "," || character == "٫") && !digits.contains(".")
+            if let digit = decimalDigit(character) {
+                digits.append(String(digit))
+            } else if isSign || isPoint {
+                digits.append(isPoint ? "." : character == "−" ? "-" : character)
+            } else {
+                break
+            }
             rest = rest.dropFirst()
         }
         guard let number = Double(digits), number.isFinite else { return nil }
         return (number, rest.trimmingCharacters(in: .whitespaces))
+    }
+
+    /// A decimal digit's value in any script (0–9, ٠–٩, ०–९ and the rest); nil for anything else, numerals that
+    /// aren't decimal digits included.
+    private static func decimalDigit(_ character: Character) -> Int? {
+        guard character.unicodeScalars.count == 1, let scalar = character.unicodeScalars.first,
+              scalar.properties.numericType == .decimal else { return nil }
+        return character.wholeNumberValue
     }
 }

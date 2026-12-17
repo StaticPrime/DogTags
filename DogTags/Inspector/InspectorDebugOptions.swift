@@ -114,6 +114,8 @@ private struct InspectorSelfCheck {
         check("millimeters typed in inches", InspectorNumbers.length(from: "25.4mm", in: .inches).map { close($0, 1) } == true)
         check("points typed as a length", InspectorNumbers.length(from: "72 pt", in: .millimeters).map { close($0, 25.4) } == true)
         check("comma as a decimal point", InspectorNumbers.number(from: "12,5") == 12.5)
+        check("digits of other scripts", InspectorNumbers.number(from: "١٢٫٥") == 12.5 && InspectorNumbers.number(from: "४२ mm") == 42)
+        check("numerals that aren't digits", InspectorNumbers.number(from: "Ⅻ") == nil && InspectorNumbers.number(from: "十二") == nil)
         check("unit after a number", InspectorNumbers.number(from: " -3 pt") == -3)
         check("no number", InspectorNumbers.number(from: "pt") == nil)
         check("trailing zeros", InspectorNumbers.format(12.5, decimals: 2) == "12.5" && InspectorNumbers.format(3, decimals: 3) == "3")
