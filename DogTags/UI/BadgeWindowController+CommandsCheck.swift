@@ -261,6 +261,29 @@ extension BadgeWindowController {
         check(undo?.undoActionName == "Change Card Size", "a custom size's undo name")
         step { commandsSetCustomSize(width: 54, height: 86, cornerRadius: 3) }
         check(controller.design.size == CGSize(width: 54, height: 86) && controller.design.orientation == .portrait, "a tall custom size")
+
+        // What the Custom Size sheet reads from what's typed.
+        let cr80Lengths = CustomCardSizeSheet.Lengths(width: 85.6, height: 53.98, cornerRadius: 3.18)
+        func sheet(_ width: String, _ height: String, _ radius: String, in unit: LengthUnit) -> CustomCardSizeSheet.Lengths? {
+            CustomCardSizeSheet.checked(width: width, height: height, cornerRadius: radius, original: cr80Lengths, unit: unit).size
+        }
+        for unit in LengthUnit.allCases {
+            let shown = [cr80Lengths.width, cr80Lengths.height, cr80Lengths.cornerRadius].map { CustomCardSizeSheet.text($0, in: unit) }
+            check(sheet(shown[0], shown[1], shown[2], in: unit) == cr80Lengths, "Custom Size keeps the lengths left alone, in \(unit)")
+            check(sheet(shown[0], shown[1], "0.5", in: unit)?.height == cr80Lengths.height, "and when another is changed, in \(unit)")
+        }
+        let german = Locale(identifier: "de_DE"), english = Locale(identifier: "en_US")
+        check(CustomCardSizeSheet.millimeters("2.125", in: .inches, locale: german).map { close($0, 53.975) } == true,
+              "a point is a decimal point in German")
+        check(CustomCardSizeSheet.millimeters("2,125", in: .inches, locale: german).map { close($0, 53.975) } == true, "so is a comma")
+        check(CustomCardSizeSheet.millimeters("85,6", in: .millimeters, locale: english) == 85.6, "a comma is a decimal point in English")
+        check(sheet("0.394", "11.811", "0", in: .inches) != nil && sheet("10", "300", "5", in: .millimeters) != nil,
+              "the limits shown can be typed")
+        check(sheet("3.37", "2.125", "1.063", in: .inches)?.cornerRadius == 26.99, "the largest corner radius shown can be typed")
+        check(sheet("0", "50", "0", in: .millimeters) == nil && sheet("-90", "50", "0", in: .millimeters) == nil
+              && sheet("90", "1e9", "0", in: .millimeters) == nil && sheet("90", "50", "-1", in: .millimeters) == nil
+              && sheet("90", "50", "26", in: .millimeters) == nil && sheet("ninety", "50", "0", in: .millimeters) == nil,
+              "Custom Size turns down zero, negative, huge and unreadable lengths")
         let chip = item(#selector(BadgeCommands.dtToggleZone(_:)), value: ZoneKind.contactChip.rawValue)
         step { dtToggleZone(chip) }
         _ = validateCommandItem(chip)
