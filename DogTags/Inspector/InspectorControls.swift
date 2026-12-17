@@ -23,30 +23,36 @@ extension RGBAColor {
 /// the chosen stop's color and place, and the gradient's angle (linear) or center (radial). Rows of a form.
 ///
 /// The binding is set continuously while a color, stop, angle or center is dragged, so callers decide how to record
-/// undo (`editContinuously`, say). `endEdit` is called as each drag begins and ends, and around each change made at
-/// once (a kind chosen, a stop added or taken away), so a caller can keep separate changes apart in undo.
+/// undo (`editContinuously`, say). `beginDrag` is called as each drag of a stop, angle or center begins, and `endEdit`
+/// as each ends and around each change made at once (a kind chosen, a stop added or taken away), so a caller can keep
+/// a drag's changes together in undo and separate changes apart. (Without `beginDrag`, `endEdit` is called as a drag
+/// begins too.)
 struct FillEditor: View {
     let title: String
     /// Nil when the selected layers' fills differ: shown as "Mixed" until a kind is chosen for all of them.
     private let fill: Binding<Fill?>
     var allowsNone = true
     private let endEdit: @MainActor () -> Void
+    private let beginDrag: (@MainActor () -> Void)?
 
     /// The gradient stop being edited.
     @State private var selectedStop = 0
 
-    init(title: String, fill: Binding<Fill>, allowsNone: Bool = true, endEdit: @escaping @MainActor () -> Void = {}) {
+    init(title: String, fill: Binding<Fill>, allowsNone: Bool = true, endEdit: @escaping @MainActor () -> Void = {},
+         beginDrag: (@MainActor () -> Void)? = nil) {
         self.init(title: title, commonFill: Binding(get: { fill.wrappedValue },
                                                     set: { if let new = $0 { fill.wrappedValue = new } }),
-                  allowsNone: allowsNone, endEdit: endEdit)
+                  allowsNone: allowsNone, endEdit: endEdit, beginDrag: beginDrag)
     }
 
     /// For a fill the selected layers may not share: nil shows as "Mixed".
-    init(title: String, commonFill: Binding<Fill?>, allowsNone: Bool = true, endEdit: @escaping @MainActor () -> Void = {}) {
+    init(title: String, commonFill: Binding<Fill?>, allowsNone: Bool = true, endEdit: @escaping @MainActor () -> Void = {},
+         beginDrag: (@MainActor () -> Void)? = nil) {
         self.title = title
         fill = commonFill
         self.allowsNone = allowsNone
         self.endEdit = endEdit
+        self.beginDrag = beginDrag
     }
 
     var body: some View {
@@ -64,7 +70,7 @@ struct FillEditor: View {
             let fill = fill, isRadial = InspectorFillKind(current) == .radial
             InspectorGradientEditor(gradient: Binding(get: { fill.wrappedValue?.gradient ?? gradient },
                                                       set: { fill.wrappedValue = isRadial ? .radialGradient($0) : .linearGradient($0) }),
-                                    isRadial: isRadial, selection: $selectedStop, endEdit: endEdit)
+                                    isRadial: isRadial, selection: $selectedStop, endEdit: endEdit, beginDrag: beginDrag)
         }
     }
 

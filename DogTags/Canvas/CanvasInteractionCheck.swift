@@ -863,6 +863,16 @@ private final class CanvasInteractionCheck {
         try? await Task.sleep(for: .seconds(seconds))
     }
 
+    /// Ends what's been done as an event's handling does: AppKit closes the undo group opened since, which it leaves
+    /// open for changes made outside any event, as these are. An empty event does it.
+    func endEvent() async {
+        if let event = NSEvent.otherEvent(with: .applicationDefined, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0,
+                                          context: nil, subtype: 0, data1: 0, data2: 0) {
+            NSApp.postEvent(event, atStart: false)
+        }
+        await pause()
+    }
+
     /// Starts typing into a layer on `canvas` and replaces its text, as typing does.
     @discardableResult
     func type(_ string: String, into id: LayerID, on canvas: CardCanvasView? = nil) -> NSTextView? {
@@ -957,6 +967,43 @@ private final class CanvasInteractionCheck {
         expect(nameText() == "Typed Then Arranged", "a command chosen while typing is undone on its own, leaving the typing", arranged)
         undoTyping()
         expect(nameText() == original && side.layers.map(\.id) == controller.design.front.layers.map(\.id), "the typing checks leave the badge as it was")
+
+        // A control dragged (a slider, a dial) and held still on the way, for longer than the pause that ends other
+        // continuous changes, makes one undo step, ended by the drag's end.
+        let beforeTurn = controller.design
+        controller.select([photo.id])
+        func turn(_ degrees: Double) async {
+            controller.editSelectedLayersContinuously("Rotate", key: "check.turn") { $0.placement.rotation = degrees }
+            await endEvent()
+        }
+        func angle() -> Double { layer(named: "Photo Frame")?.placement.rotation ?? -1 }
+        func undoTurns() { while controller.design != beforeTurn, undoManager.canUndo { undoManager.undo() } }
+        controller.beginContinuousGesture()
+        await turn(10)
+        await pause(1.2)
+        await turn(20)
+        controller.stopContinuousEdit()
+        undoManager.undo()
+        expect(controller.design == beforeTurn, "a drag held still on the way is one undo step", "angle \(angle()) after one undo")
+        undoTurns()
+        // Changes with no drag going on (a stepper clicked, say) that pause are steps of their own.
+        await turn(10)
+        await pause(1.2)
+        await turn(20)
+        undoManager.undo()
+        expect(angle() == 10, "changes that pause, with no drag going on, are undo steps of their own", "angle \(angle()) after one undo")
+        undoTurns()
+        // A drag cut short (its control gone with the selection, before its end came) doesn't hold later changes together.
+        controller.beginContinuousGesture()
+        await turn(10)
+        controller.select([name.id])
+        controller.select([photo.id])
+        await turn(20)
+        await pause(1.2)
+        await turn(30)
+        undoManager.undo()
+        expect(angle() == 20, "a drag cut short by a change of selection leaves later changes to pause as usual", "angle \(angle()) after one undo")
+        undoTurns()
         print(String(format: "DTCanvasCheck: note undo grouping checks took %.2f s", ProcessInfo.processInfo.systemUptime - started))
 
         await runDocumentChecks()
@@ -983,10 +1030,11 @@ private final class CanvasInteractionCheck {
     func runDocumentChecks() async {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("DTCanvasCheck-\(UUID().uuidString).dogtags")
         let other = FileManager.default.temporaryDirectory.appendingPathComponent("DTCanvasCheck-\(UUID().uuidString).dogtags")
+        let reverted = FileManager.default.temporaryDirectory.appendingPathComponent("DTCanvasCheck-\(UUID().uuidString).dogtags")
         defer {
-            try? FileManager.default.removeItem(at: url)
-            try? FileManager.default.removeItem(at: other)
+            for file in [url, other, reverted] { try? FileManager.default.removeItem(at: file) }
         }
+        await changeAfterRevert(reverted)
         let typedIn = await saveAndCloseWhileTyping(url)
         let edited = await editAndClose(other)
         for _ in 1...20 where !edited.alive.isEmpty {
@@ -994,6 +1042,32 @@ private final class CanvasInteractionCheck {
         }
         expect(edited.alive.isEmpty, "closing a badge frees its window and everything in it", "still alive: \(edited.alive)")
         print("DTCanvasCheck: note closing a badge while typing leaves alive: \(typedIn.alive)")
+    }
+
+    /// A background changed continuously (as the color panel changes it) and then, straight after Revert, changed again:
+    /// the second change is an undo step, and the badge shows as edited.
+    func changeAfterRevert(_ url: URL) async {
+        guard let window = await openSecondBadge(savedTo: url), let document = window.document as? BadgeDocument,
+              let controller = window.controller else {
+            return expect(false, "a badge to revert opens and saves")
+        }
+        func revert() {
+            do {
+                try document.revert(toContentsOf: url, ofType: BadgeFile.typeIdentifier)
+            } catch {
+                expect(false, "Revert", error.localizedDescription)
+            }
+        }
+        controller.setBackground(.solid(RGBAColor(white: 0.5)), continuously: true)
+        await endEvent()
+        revert()
+        controller.setBackground(.solid(RGBAColor(white: 0.4)), continuously: true)
+        await endEvent()
+        expect(document.undoManager?.canUndo == true && document.isDocumentEdited, "a change straight after Revert is an undo step",
+               "can undo \(document.undoManager?.canUndo == true), edited \(document.isDocumentEdited)")
+        revert()
+        document.close()
+        await pause()
     }
 
     /// A second badge, saved to `url`, with its window: nil if it didn't open.

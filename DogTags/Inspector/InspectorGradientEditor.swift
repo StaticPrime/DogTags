@@ -32,14 +32,16 @@ struct InspectorGradientEditor: View {
     @Binding var gradient: DogTagsKit.Gradient
     let isRadial: Bool
     @Binding var selection: Int
-    /// Called as each drag begins and ends, and around each stop added or taken away (see `FillEditor`).
+    /// Called as each drag ends, and around each stop added or taken away (see `FillEditor`).
     var endEdit: @MainActor () -> Void = {}
+    /// Called as each drag begins; `endEdit` if there's none.
+    var beginDrag: (@MainActor () -> Void)?
 
     var body: some View {
         let stops = gradient.stops
         let index = min(max(selection, 0), max(stops.count - 1, 0))
         HStack(spacing: 6) {
-            InspectorGradientBar(gradient: $gradient, selection: $selection, endEdit: endEdit)
+            InspectorGradientBar(gradient: $gradient, selection: $selection, endEdit: endEdit, beginDrag: beginDrag)
             Button {
                 let (added, newIndex) = InspectorGradients.addingStop(to: stops)
                 endEdit()
@@ -79,7 +81,7 @@ struct InspectorGradientEditor: View {
         if isRadial {
             LabeledContent("Center") {
                 HStack(spacing: 6) {
-                    InspectorRadialCenterPad(gradient: $gradient, endEdit: endEdit)
+                    InspectorRadialCenterPad(gradient: $gradient, endEdit: endEdit, beginDrag: beginDrag)
                     InspectorCaptioned("X") {
                         InspectorNumberField(title: "Center X", value: center(\.centerX), suffix: "%", step: 5, range: 0...100,
                                              decimals: 0, fieldWidth: 46, showsStepper: false)
@@ -94,7 +96,7 @@ struct InspectorGradientEditor: View {
             let binding = $gradient
             LabeledContent("Angle") {
                 HStack(spacing: 6) {
-                    InspectorAngleDial(title: "Gradient angle", degrees: gradient.angle, onBegin: endEdit,
+                    InspectorAngleDial(title: "Gradient angle", degrees: gradient.angle, onBegin: beginDrag ?? endEdit,
                                        onChange: { binding.wrappedValue.angle = $0 }, onEnd: endEdit)
                     InspectorNumberField(title: "Angle",
                                          value: Binding(get: { binding.wrappedValue.angle },
@@ -139,8 +141,10 @@ struct InspectorGradientEditor: View {
 struct InspectorGradientBar: View {
     @Binding var gradient: DogTagsKit.Gradient
     @Binding var selection: Int
-    /// Called as each drag begins and ends (see `FillEditor`).
+    /// Called as each drag ends (see `FillEditor`).
     var endEdit: @MainActor () -> Void = {}
+    /// Called as each drag begins; `endEdit` if there's none.
+    var beginDrag: (@MainActor () -> Void)?
 
     /// The stop being dragged, and how far from its center it was picked up.
     @State private var dragged: (index: Int, offset: CGFloat)?
@@ -204,7 +208,7 @@ struct InspectorGradientBar: View {
     private func drag(_ value: DragGesture.Value, inset: CGFloat, width: CGFloat) {
         let stops = gradient.stops
         guard var picked = dragged else {
-            endEdit()
+            (beginDrag ?? endEdit)()
             // Pick up the stop under the pointer, or add one where the bar was clicked.
             let x = value.startLocation.x
             let nearest = stops.indices.min { abs(inset + stops[$0].location * width - x) < abs(inset + stops[$1].location * width - x) }
@@ -243,8 +247,10 @@ struct InspectorGradientBar: View {
 /// A small square showing a radial gradient, with a dot to drag its center.
 struct InspectorRadialCenterPad: View {
     @Binding var gradient: DogTagsKit.Gradient
-    /// Called as each drag begins and ends (see `FillEditor`).
+    /// Called as each drag ends (see `FillEditor`).
     var endEdit: @MainActor () -> Void = {}
+    /// Called as each drag begins; `endEdit` if there's none.
+    var beginDrag: (@MainActor () -> Void)?
     @State private var isDragging = false
 
     private static let size: CGFloat = 30
@@ -270,7 +276,7 @@ struct InspectorRadialCenterPad: View {
             .onChanged { value in
                 if !isDragging {
                     isDragging = true
-                    endEdit()
+                    (beginDrag ?? endEdit)()
                 }
                 let x = InspectorNumbers.rounded(min(max(value.location.x / Self.size, 0), 1), decimals: 2)
                 let y = InspectorNumbers.rounded(min(max(value.location.y / Self.size, 0), 1), decimals: 2)

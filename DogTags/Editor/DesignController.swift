@@ -52,6 +52,8 @@ final class DesignController {
     /// A continuous edit in progress (see `editContinuously`): its control, and where its undo step's redo leads.
     private var continuous: (key: String, after: SnapshotRef)?
     private var continuousTimer: Timer?
+    /// Whether a control is being dragged (see `beginContinuousGesture`), so its changes go on as one step.
+    private var isInContinuousGesture = false
 
     init(document: BadgeDocument, state: EditorState) {
         self.document = document
@@ -83,6 +85,8 @@ final class DesignController {
 
     /// Called when the document's contents were replaced (Revert, or a file read after the window opened).
     func reloadFromDocument() {
+        // Its undo step went with the rest: the next change makes a step of its own.
+        stopContinuousEdit()
         lastDesign = design
         lastAssets = assets
         if !design.sides.contains(currentSide) { currentSide = .front }
@@ -252,8 +256,9 @@ final class DesignController {
     // MARK: Continuous edits (sliders, color wells, steppers held down)
 
     /// For a control that changes a value many times in a row. The first change is recorded as an undo step at once;
-    /// later changes with the same `key`, until the changes stop for a moment or anything else is edited, move that
-    /// step on instead of adding steps of their own. So undo takes the whole change back, whenever it's chosen.
+    /// later changes with the same `key`, until the changes stop for a moment (or, for a control being dragged, until
+    /// the drag ends: see `beginContinuousGesture`) or anything else is edited, move that step on instead of adding
+    /// steps of their own. So undo takes the whole change back, whenever it's chosen.
     func editContinuously(_ actionName: String, key: String, update: DesignUpdate = .content, _ edit: (inout BadgeDesign) -> Void) {
         if let pending = continuous, pending.key == key {
             var design = self.design
@@ -263,7 +268,7 @@ final class DesignController {
             pending.after.value = snapshot
             notify(update)
         } else {
-            stopContinuousEdit()
+            finishContinuousEdit()
             let before = snapshot
             var design = self.design
             edit(&design)
@@ -276,6 +281,9 @@ final class DesignController {
             notify(update.union(.selection))
         }
         continuousTimer?.invalidate()
+        continuousTimer = nil
+        // A drag's changes end when it does, however long the pointer rests on the way.
+        guard !isInContinuousGesture else { return }
         continuousTimer = Timer.scheduledTimer(withTimeInterval: 0.8, repeats: false) { [weak self] _ in
             MainActor.assumeIsolated { self?.stopContinuousEdit() }
         }
@@ -292,8 +300,23 @@ final class DesignController {
         }
     }
 
-    /// Ends a continuous edit: the next change makes an undo step of its own.
+    /// For a control dragged by the pointer (a slider, a dial, a gradient's stops), as the drag begins: the changes it
+    /// makes are one continuous edit (see `editContinuously`) until the drag ends, which `stopContinuousEdit` marks,
+    /// however long the pointer rests on the way. Whatever was being changed before is finished.
+    func beginContinuousGesture() {
+        stopContinuousEdit()
+        isInContinuousGesture = true
+    }
+
+    /// Ends a continuous edit, and a drag begun with `beginContinuousGesture`: the next change makes an undo step of its
+    /// own. Anything else edited ends them too.
     func stopContinuousEdit() {
+        finishContinuousEdit()
+        isInContinuousGesture = false
+    }
+
+    /// Ends the continuous edit going on, if any, but not a drag going on.
+    private func finishContinuousEdit() {
         continuousTimer?.invalidate()
         continuousTimer = nil
         continuous = nil

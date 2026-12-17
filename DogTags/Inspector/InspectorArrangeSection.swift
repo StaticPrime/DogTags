@@ -68,8 +68,9 @@ struct InspectorArrangeSection: View {
             HStack(spacing: 6) {
                 InspectorAngleDial(title: "Rotation", degrees: rotation,
                                    onBegin: {
-                                       // Each turn of the dial is an undo step of its own.
-                                       target.controller.stopContinuousEdit()
+                                       // Each turn of the dial is an undo step of its own, however long the pointer
+                                       // rests on the way.
+                                       target.controller.beginContinuousGesture()
                                        turnStart = Dictionary(target.current.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
                                    },
                                    onChange: { degrees in target.turn(to: degrees, from: turnStart ?? [:]) },
