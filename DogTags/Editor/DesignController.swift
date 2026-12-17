@@ -1,0 +1,252 @@
+import AppKit
+import DogTagsKit
+
+/// What changed, so views know what to refresh.
+struct DesignUpdate: OptionSet {
+    let rawValue: Int
+    /// Layers, text, fills, backgrounds, zones: what's drawn on the card.
+    static let content = DesignUpdate(rawValue: 1)
+    static let selection = DesignUpdate(rawValue: 2)
+    /// The side shown switched, or the card gained or lost its back.
+    static let side = DesignUpdate(rawValue: 4)
+    /// The card's stock, orientation or margins: its size on the canvas.
+    static let card = DesignUpdate(rawValue: 8)
+    static let guides = DesignUpdate(rawValue: 16)
+    static let all: DesignUpdate = [.content, .selection, .side, .card, .guides]
+}
+
+/// Owns a window's editing: the side shown, the selection, and every change to the design, each one undoable.
+///
+/// Every change goes through `perform` (or the interactive calls for a drag), which records one undo step that puts
+/// back the design, the side shown and the selection together.
+final class DesignController {
+    /// Weak: a window's views can outlive its document by a moment while the window closes.
+    private(set) weak var document: BadgeDocument?
+    /// The design as last stored, shown if the document has already gone away.
+    private var lastDesign: BadgeDesign
+    private var lastAssets: AssetStore
+    let state: EditorState
+    /// Tells this window's clipboard contents apart from other windows'.
+    let documentID = UUID()
+    /// Called after every change with what needs refreshing.
+    var onUpdate: ((DesignUpdate) -> Void)?
+
+    /// The side shown and edited.
+    private(set) var currentSide: SideKind = .front
+    /// Layers selected on the current side, in the order they were picked. They may be inside groups.
+    private(set) var selectedLayerIDs: [LayerID] = []
+
+    private struct Snapshot {
+        var design: BadgeDesign
+        var side: SideKind
+        var selection: [LayerID]
+    }
+
+    private var interactiveStart: Snapshot?
+
+    init(document: BadgeDocument, state: EditorState) {
+        self.document = document
+        self.state = state
+        lastDesign = document.design
+        lastAssets = document.assets
+    }
+
+    var design: BadgeDesign { document?.design ?? lastDesign }
+    var assets: AssetStore { document?.assets ?? lastAssets }
+    var undoManager: UndoManager? { document?.undoManager }
+
+    /// The side shown.
+    var side: CardSide { design[currentSide] }
+    var selectedLayers: [Layer] { selectedLayerIDs.compactMap(side.layer(id:)) }
+    /// The selected layer when exactly one is selected.
+    var singleSelectedLayer: Layer? { selectedLayerIDs.count == 1 ? side.layer(id: selectedLayerIDs[0]) : nil }
+    var hasSelection: Bool { !selectedLayerIDs.isEmpty }
+
+    func notify(_ update: DesignUpdate) {
+        state.revision += 1
+        onUpdate?(update)
+    }
+
+    private func store(_ design: BadgeDesign) {
+        lastDesign = design
+        document?.design = design
+    }
+
+    /// Called when the document's contents were replaced (Revert, or a file read after the window opened).
+    func reloadFromDocument() {
+        lastDesign = design
+        lastAssets = assets
+        if !design.sides.contains(currentSide) { currentSide = .front }
+        selectedLayerIDs = []
+        notify(.all)
+    }
+
+    // MARK: Selection
+
+    func select(_ ids: [LayerID]) {
+        var seen = Set<LayerID>()
+        let valid = ids.filter { side.layer(id: $0) != nil && seen.insert($0).inserted }
+        guard valid != selectedLayerIDs else { return }
+        selectedLayerIDs = valid
+        notify(.selection)
+    }
+
+    /// Shows a side of the card; the selection is cleared. A card with no back stays on its front.
+    func showSide(_ kind: SideKind) {
+        guard design.sides.contains(kind), kind != currentSide else { return }
+        currentSide = kind
+        selectedLayerIDs = []
+        notify([.side, .selection])
+    }
+
+    // MARK: Files kept in the design
+
+    /// Keeps a picture's bytes in the document, returning its id. Not an undo step of its own: a file no layer uses
+    /// is dropped when the badge is saved.
+    @discardableResult
+    func addAsset(_ data: Data, fileExtension: String) -> AssetID {
+        let id = AssetStore.id(for: data, fileExtension: fileExtension)
+        if document != nil {
+            document?.assets.add(data, fileExtension: fileExtension)
+        } else {
+            lastAssets.add(data, fileExtension: fileExtension)
+        }
+        lastAssets = assets
+        return id
+    }
+
+    // MARK: Edits with undo
+
+    private var snapshot: Snapshot { Snapshot(design: design, side: currentSide, selection: selectedLayerIDs) }
+
+    /// Applies `edit` as one undoable step named `actionName`. Afterwards `side` is shown and `selecting` is selected
+    /// (by default, the side and selection stay as they were, less anything that's gone); undo brings back the side
+    /// and selection from before.
+    func perform(_ actionName: String, update: DesignUpdate = .content, showing side: SideKind? = nil, selecting ids: [LayerID]? = nil,
+                 _ edit: (inout BadgeDesign) -> Void) {
+        let before = snapshot
+        var design = self.design
+        edit(&design)
+        guard design != before.design else {
+            if let side { showSide(side) }
+            if let ids { select(ids) }
+            return
+        }
+        store(design)
+        if let side, design.sides.contains(side) { currentSide = side }
+        if let ids { selectedLayerIDs = ids }
+        repairSelection()
+        record(before: before, after: snapshot, actionName: actionName, update: update)
+        notify(update.union(.selection))
+    }
+
+    /// Edits the side shown, as one undo step.
+    func editCurrentSide(_ actionName: String, update: DesignUpdate = .content, selecting ids: [LayerID]? = nil,
+                         _ edit: (inout CardSide) -> Void) {
+        let kind = currentSide
+        perform(actionName, update: update, selecting: ids) { design in
+            var side = design[kind]
+            edit(&side)
+            design[kind] = side
+        }
+    }
+
+    /// Edits the layers with these ids on the side shown (in groups too), as one undo step.
+    func editLayers(_ ids: [LayerID], _ actionName: String, update: DesignUpdate = .content, _ edit: (inout Layer) -> Void) {
+        guard !ids.isEmpty else { return }
+        editCurrentSide(actionName, update: update) { side in
+            for id in ids { side.updateLayer(id: id, edit) }
+        }
+    }
+
+    func editSelectedLayers(_ actionName: String, _ edit: (inout Layer) -> Void) {
+        editLayers(selectedLayerIDs, actionName, edit)
+    }
+
+    private func record(before: Snapshot, after: Snapshot, actionName: String, update: DesignUpdate) {
+        undoManager?.registerUndo(withTarget: self) { controller in
+            controller.restore(before, other: after, actionName: actionName, update: update)
+        }
+        undoManager?.setActionName(actionName)
+    }
+
+    private func restore(_ target: Snapshot, other: Snapshot, actionName: String, update: DesignUpdate) {
+        store(target.design)
+        currentSide = target.side
+        selectedLayerIDs = target.selection
+        repairSelection()
+        undoManager?.registerUndo(withTarget: self) { controller in
+            controller.restore(other, other: target, actionName: actionName, update: update)
+        }
+        undoManager?.setActionName(actionName)
+        notify(update.union([.selection, .side]))
+    }
+
+    /// Keeps the side shown and the selection pointing at things that exist.
+    private func repairSelection() {
+        if !design.sides.contains(currentSide) { currentSide = .front }
+        let side = self.side
+        selectedLayerIDs = selectedLayerIDs.filter { side.layer(id: $0) != nil }
+    }
+
+    // MARK: Interactive edits (dragging, sliders)
+
+    /// Starts an edit that updates live (a drag); `endInteractive` records it as one undo step.
+    func beginInteractive() {
+        interactiveStart = snapshot
+    }
+
+    var isInteractive: Bool { interactiveStart != nil }
+
+    func updateInteractive(_ update: DesignUpdate = .content, _ edit: (inout BadgeDesign) -> Void) {
+        guard interactiveStart != nil else { return }
+        var design = self.design
+        edit(&design)
+        store(design)
+        notify(update)
+    }
+
+    /// Changes layers on the side shown during an interactive edit.
+    func updateInteractiveLayers(_ ids: [LayerID], _ edit: (inout Layer) -> Void) {
+        let kind = currentSide
+        updateInteractive { design in
+            var side = design[kind]
+            for id in ids { side.updateLayer(id: id, edit) }
+            design[kind] = side
+        }
+    }
+
+    func endInteractive(actionName: String, update: DesignUpdate = .content) {
+        guard let start = interactiveStart else { return }
+        interactiveStart = nil
+        guard start.design != design else { return }
+        record(before: start, after: snapshot, actionName: actionName, update: update)
+        notify(update)
+    }
+
+    func cancelInteractive() {
+        guard let start = interactiveStart else { return }
+        interactiveStart = nil
+        store(start.design)
+        notify(.content)
+    }
+
+    // MARK: Edits every part of the window uses
+
+    /// Puts layers on top of the side shown and selects them.
+    func insert(_ layers: [Layer], actionName: String) {
+        guard !layers.isEmpty else { return }
+        editCurrentSide(actionName, selecting: layers.map(\.id)) { side in
+            side.layers.append(contentsOf: layers)
+        }
+    }
+
+    /// Takes the selected layers away.
+    func deleteSelection(actionName: String = "Delete") {
+        let ids = Set(selectedLayerIDs)
+        guard !ids.isEmpty else { return }
+        editCurrentSide(actionName, selecting: []) { side in
+            side.removeLayers(ids)
+        }
+    }
+}

@@ -1,0 +1,89 @@
+import AppKit
+import DogTagsKit
+
+/// A badge window's model: the design, the pictures it keeps, and file handling.
+@objc(BadgeDocument)
+final class BadgeDocument: NSDocument {
+    var design = BadgeDesign.blank()
+    var assets = AssetStore()
+
+    /// Called after the contents were replaced from a file (Revert).
+    var onReload: (() -> Void)?
+    /// Asked to finish any text being typed before the badge is saved.
+    var onWillSave: (() -> Void)?
+
+    /// Content read off the main thread, applied once the main actor can take it.
+    nonisolated(unsafe) private var pendingFile: BadgeFileContents?
+
+    override init() {
+        super.init()
+        hasUndoManager = true
+    }
+
+    /// A new badge from a template (or a design made some other way): untitled, with nothing to undo.
+    convenience init(design: BadgeDesign, assets: AssetStore = AssetStore()) {
+        self.init()
+        self.design = design
+        self.assets = assets
+        fileType = BadgeFile.typeIdentifier
+    }
+
+    nonisolated override class var autosavesInPlace: Bool { true }
+
+    override class func canConcurrentlyReadDocuments(ofType typeName: String) -> Bool { false }
+
+    override func makeWindowControllers() {
+        if let file = pendingFile {
+            pendingFile = nil
+            apply(file)
+        }
+        addWindowController(BadgeWindowController(document: self))
+    }
+
+    // MARK: Reading and writing
+
+    nonisolated override func read(from data: Data, ofType typeName: String) throws {
+        let file = try BadgeFile.read(data)
+        if Thread.isMainThread {
+            MainActor.assumeIsolated { apply(file) }
+        } else {
+            pendingFile = file
+        }
+    }
+
+    private func apply(_ file: BadgeFileContents) {
+        design = file.design
+        assets = file.assets
+        undoManager?.removeAllActions()
+        onReload?()
+    }
+
+    /// True while macOS autosaves: text being typed stays in its editor until the person finishes.
+    private var isAutosaving = false
+
+    override func save(to url: URL, ofType typeName: String, for saveOperation: NSDocument.SaveOperationType,
+                       completionHandler: @escaping (Error?) -> Void) {
+        isAutosaving = saveOperation == .autosaveInPlaceOperation || saveOperation == .autosaveElsewhereOperation
+            || saveOperation == .autosaveAsOperation
+        super.save(to: url, ofType: typeName, for: saveOperation) { [weak self] error in
+            self?.isAutosaving = false
+            completionHandler(error)
+        }
+    }
+
+    override func data(ofType typeName: String) throws -> Data {
+        if !isAutosaving { onWillSave?() }
+        return try BadgeFile.write(design, assets: assets.keeping(design.assetIDs))
+    }
+
+    // MARK: Names
+
+    override var displayName: String! {
+        get {
+            let name: String = super.displayName
+            if fileURL == nil, name.hasPrefix("Untitled") { return name.replacingOccurrences(of: "Untitled", with: "Untitled Badge") }
+            return name
+        }
+        set { super.displayName = newValue }
+    }
+}

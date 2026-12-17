@@ -1,0 +1,349 @@
+import AppKit
+import DogTagsKit
+
+/// Actions reached through the responder chain. They're declared here so the menu bar can name them; each part of
+/// the window implements its own, mostly on `BadgeWindowController` (see the extensions beside it).
+@objc protocol BadgeCommands {
+    // File
+    func dtNewFromTemplate(_ sender: Any?)
+    func dtExportPDF(_ sender: Any?)
+    func dtExportPNG(_ sender: Any?)
+    // Edit
+    func dtDeselectAll(_ sender: Any?)
+    func dtDuplicate(_ sender: Any?)
+    // Insert
+    func dtInsertText(_ sender: Any?)
+    func dtInsertImage(_ sender: Any?)
+    /// The menu item's `representedObject` is a `ShapeKind` raw value.
+    func dtInsertShape(_ sender: Any?)
+    func dtInsertGradient(_ sender: Any?)
+    // Arrange
+    func dtBringToFront(_ sender: Any?)
+    func dtBringForward(_ sender: Any?)
+    func dtSendBackward(_ sender: Any?)
+    func dtSendToBack(_ sender: Any?)
+    /// The item's tag is an `AlignEdge` raw value.
+    func dtAlign(_ sender: Any?)
+    /// The item's tag is 0 for across, 1 for down.
+    func dtDistribute(_ sender: Any?)
+    func dtFlipHorizontally(_ sender: Any?)
+    func dtFlipVertically(_ sender: Any?)
+    func dtRotateLeft(_ sender: Any?)
+    func dtRotateRight(_ sender: Any?)
+    func dtGroup(_ sender: Any?)
+    func dtUngroup(_ sender: Any?)
+    func dtLock(_ sender: Any?)
+    func dtUnlockAll(_ sender: Any?)
+    func dtHide(_ sender: Any?)
+    func dtShowAllLayers(_ sender: Any?)
+    // Card
+    func dtShowFront(_ sender: Any?)
+    func dtShowBack(_ sender: Any?)
+    func dtToggleBackSide(_ sender: Any?)
+    /// The item's `representedObject` is a `CardStock` id.
+    func dtSetCardStock(_ sender: Any?)
+    func dtCustomCardSize(_ sender: Any?)
+    /// The item's `representedObject` is an `Orientation` raw value.
+    func dtSetOrientation(_ sender: Any?)
+    /// The item's `representedObject` is a `ZoneKind` raw value.
+    func dtToggleZone(_ sender: Any?)
+    // View
+    func dtZoomIn(_ sender: Any?)
+    func dtZoomOut(_ sender: Any?)
+    func dtActualSize(_ sender: Any?)
+    func dtZoomToFit(_ sender: Any?)
+    func dtToggleRulers(_ sender: Any?)
+    func dtToggleGuides(_ sender: Any?)
+    func dtToggleSnapping(_ sender: Any?)
+    func dtClearGuides(_ sender: Any?)
+    func dtToggleSafeArea(_ sender: Any?)
+    func dtToggleBleed(_ sender: Any?)
+    func dtToggleZones(_ sender: Any?)
+    /// The item's `representedObject` is a `LengthUnit` raw value.
+    func dtSetUnits(_ sender: Any?)
+    // Help
+    func dtShowShortcuts(_ sender: Any?)
+    // DogTags (the app delegate)
+    func showAboutWindow(_ sender: Any?)
+    func checkForUpdates(_ sender: Any?)
+    func showSettings(_ sender: Any?)
+}
+
+/// Which edge or center Arrange ▸ Align lines the selection up on (the menu items' tags).
+enum AlignEdge: Int, CaseIterable {
+    case left, center, right, top, middle, bottom
+
+    var title: String {
+        switch self {
+        case .left: "Left Edges"
+        case .center: "Centers"
+        case .right: "Right Edges"
+        case .top: "Top Edges"
+        case .middle: "Middles"
+        case .bottom: "Bottom Edges"
+        }
+    }
+}
+
+/// The menu bar. Every command lives here (the window has no menus of its own), so every toolbar control has a menu
+/// item too.
+enum MenuBuilder {
+    static func makeMainMenu() -> NSMenu {
+        let main = NSMenu()
+        main.addItem(submenu(appMenu()))
+        main.addItem(submenu(fileMenu()))
+        main.addItem(submenu(editMenu()))
+        main.addItem(submenu(insertMenu()))
+        main.addItem(submenu(arrangeMenu()))
+        main.addItem(submenu(cardMenu()))
+        main.addItem(submenu(viewMenu()))
+        let window = windowMenu()
+        main.addItem(submenu(window))
+        NSApp.windowsMenu = window
+        let help = helpMenu()
+        main.addItem(submenu(help))
+        NSApp.helpMenu = help
+        return main
+    }
+
+    // MARK: Menus
+
+    private static func appMenu() -> NSMenu {
+        let menu = NSMenu(title: "DogTags")
+        menu.addItem(item("About DogTags", #selector(BadgeCommands.showAboutWindow(_:))))
+        menu.addItem(item("Check for Updates…", #selector(BadgeCommands.checkForUpdates(_:))))
+        menu.addItem(.separator())
+        menu.addItem(item("Settings…", #selector(BadgeCommands.showSettings(_:)), ","))
+        menu.addItem(.separator())
+        let services = NSMenu(title: "Services")
+        menu.addItem(submenu(services))
+        NSApp.servicesMenu = services
+        menu.addItem(.separator())
+        menu.addItem(item("Hide DogTags", #selector(NSApplication.hide(_:)), "h"))
+        menu.addItem(item("Hide Others", #selector(NSApplication.hideOtherApplications(_:)), "h", [.command, .option]))
+        menu.addItem(item("Show All", #selector(NSApplication.unhideAllApplications(_:))))
+        menu.addItem(.separator())
+        menu.addItem(item("Quit DogTags", #selector(NSApplication.terminate(_:)), "q"))
+        return menu
+    }
+
+    private static func fileMenu() -> NSMenu {
+        let menu = NSMenu(title: "File")
+        menu.addItem(item("New", #selector(NSDocumentController.newDocument(_:)), "n"))
+        menu.addItem(item("New from Template…", #selector(BadgeCommands.dtNewFromTemplate(_:)), "n", [.command, .shift]))
+        menu.addItem(item("Open…", #selector(NSDocumentController.openDocument(_:)), "o"))
+        let recent = NSMenu(title: "Open Recent")
+        recent.addItem(item("Clear Menu", #selector(NSDocumentController.clearRecentDocuments(_:))))
+        menu.addItem(submenu(recent))
+        menu.addItem(.separator())
+        menu.addItem(item("Close", #selector(NSWindow.performClose(_:)), "w"))
+        menu.addItem(item("Save…", #selector(NSDocument.save(_:)), "s"))
+        menu.addItem(item("Duplicate", #selector(NSDocument.duplicate(_:)), "s", [.command, .shift]))
+        menu.addItem(item("Rename…", #selector(NSDocument.rename(_:))))
+        menu.addItem(item("Move To…", #selector(NSDocument.move(_:))))
+        menu.addItem(item("Revert to Saved", #selector(NSDocument.revertToSaved(_:))))
+        menu.addItem(.separator())
+        menu.addItem(item("Export as PDF…", #selector(BadgeCommands.dtExportPDF(_:)), "e", [.command, .option]))
+        menu.addItem(item("Export as PNG…", #selector(BadgeCommands.dtExportPNG(_:))))
+        menu.addItem(.separator())
+        menu.addItem(item("Print Badges…", #selector(NSDocument.printDocument(_:)), "p"))
+        return menu
+    }
+
+    private static func editMenu() -> NSMenu {
+        let menu = NSMenu(title: "Edit")
+        menu.addItem(item("Undo", Selector(("undo:")), "z"))
+        menu.addItem(item("Redo", Selector(("redo:")), "z", [.command, .shift]))
+        menu.addItem(.separator())
+        menu.addItem(item("Cut", #selector(NSText.cut(_:)), "x"))
+        menu.addItem(item("Copy", #selector(NSText.copy(_:)), "c"))
+        menu.addItem(item("Paste", #selector(NSText.paste(_:)), "v"))
+        menu.addItem(item("Delete", #selector(NSText.delete(_:))))
+        menu.addItem(item("Select All", #selector(NSText.selectAll(_:)), "a"))
+        menu.addItem(item("Deselect All", #selector(BadgeCommands.dtDeselectAll(_:)), "a", [.command, .shift]))
+        menu.addItem(.separator())
+        menu.addItem(item("Duplicate", #selector(BadgeCommands.dtDuplicate(_:)), "d"))
+        menu.addItem(.separator())
+
+        let spelling = NSMenu(title: "Spelling and Grammar")
+        spelling.addItem(item("Show Spelling and Grammar", #selector(NSText.showGuessPanel(_:)), ":"))
+        spelling.addItem(item("Check Document Now", #selector(NSText.checkSpelling(_:)), ";"))
+        spelling.addItem(.separator())
+        spelling.addItem(item("Check Spelling While Typing", #selector(NSTextView.toggleContinuousSpellChecking(_:))))
+        spelling.addItem(item("Check Grammar With Spelling", #selector(NSTextView.toggleGrammarChecking(_:))))
+        spelling.addItem(item("Correct Spelling Automatically", #selector(NSTextView.toggleAutomaticSpellingCorrection(_:))))
+        menu.addItem(submenu(spelling))
+
+        let substitutions = NSMenu(title: "Substitutions")
+        substitutions.addItem(item("Show Substitutions", #selector(NSTextView.orderFrontSubstitutionsPanel(_:))))
+        substitutions.addItem(.separator())
+        substitutions.addItem(item("Smart Copy/Paste", #selector(NSTextView.toggleSmartInsertDelete(_:))))
+        substitutions.addItem(item("Smart Quotes", #selector(NSTextView.toggleAutomaticQuoteSubstitution(_:))))
+        substitutions.addItem(item("Smart Dashes", #selector(NSTextView.toggleAutomaticDashSubstitution(_:))))
+        substitutions.addItem(item("Text Replacement", #selector(NSTextView.toggleAutomaticTextReplacement(_:))))
+        menu.addItem(submenu(substitutions))
+
+        let transformations = NSMenu(title: "Transformations")
+        transformations.addItem(item("Make Upper Case", #selector(NSResponder.uppercaseWord(_:))))
+        transformations.addItem(item("Make Lower Case", #selector(NSResponder.lowercaseWord(_:))))
+        transformations.addItem(item("Capitalize", #selector(NSResponder.capitalizeWord(_:))))
+        menu.addItem(submenu(transformations))
+
+        let speech = NSMenu(title: "Speech")
+        speech.addItem(item("Start Speaking", #selector(NSTextView.startSpeaking(_:))))
+        speech.addItem(item("Stop Speaking", #selector(NSTextView.stopSpeaking(_:))))
+        menu.addItem(submenu(speech))
+        return menu
+    }
+
+    private static func insertMenu() -> NSMenu {
+        let menu = NSMenu(title: "Insert")
+        menu.addItem(item("Text", #selector(BadgeCommands.dtInsertText(_:)), "t", [.command, .shift]))
+        menu.addItem(item("Image…", #selector(BadgeCommands.dtInsertImage(_:)), "i", [.command, .shift]))
+        let shapes = NSMenu(title: "Shape")
+        for kind in ShapeKind.allCases {
+            let shape = item(kind.title, #selector(BadgeCommands.dtInsertShape(_:)))
+            shape.representedObject = kind.rawValue
+            shape.image = NSImage(systemSymbolName: kind.symbolName, accessibilityDescription: nil)
+            shapes.addItem(shape)
+        }
+        menu.addItem(submenu(shapes))
+        menu.addItem(item("Gradient Background", #selector(BadgeCommands.dtInsertGradient(_:))))
+        return menu
+    }
+
+    private static func arrangeMenu() -> NSMenu {
+        let menu = NSMenu(title: "Arrange")
+        menu.addItem(item("Bring to Front", #selector(BadgeCommands.dtBringToFront(_:)), "]", [.command, .shift]))
+        menu.addItem(item("Bring Forward", #selector(BadgeCommands.dtBringForward(_:)), "]", [.command, .option]))
+        menu.addItem(item("Send Backward", #selector(BadgeCommands.dtSendBackward(_:)), "[", [.command, .option]))
+        menu.addItem(item("Send to Back", #selector(BadgeCommands.dtSendToBack(_:)), "[", [.command, .shift]))
+        menu.addItem(.separator())
+        let align = NSMenu(title: "Align")
+        for edge in AlignEdge.allCases {
+            if edge == .top { align.addItem(.separator()) }
+            let entry = item(edge.title, #selector(BadgeCommands.dtAlign(_:)))
+            entry.tag = edge.rawValue
+            align.addItem(entry)
+        }
+        menu.addItem(submenu(align))
+        let distribute = NSMenu(title: "Distribute")
+        let across = item("Horizontally", #selector(BadgeCommands.dtDistribute(_:)))
+        across.tag = 0
+        distribute.addItem(across)
+        let down = item("Vertically", #selector(BadgeCommands.dtDistribute(_:)))
+        down.tag = 1
+        distribute.addItem(down)
+        menu.addItem(submenu(distribute))
+        menu.addItem(.separator())
+        menu.addItem(item("Flip Horizontally", #selector(BadgeCommands.dtFlipHorizontally(_:))))
+        menu.addItem(item("Flip Vertically", #selector(BadgeCommands.dtFlipVertically(_:))))
+        menu.addItem(item("Rotate Left", #selector(BadgeCommands.dtRotateLeft(_:))))
+        menu.addItem(item("Rotate Right", #selector(BadgeCommands.dtRotateRight(_:))))
+        menu.addItem(.separator())
+        menu.addItem(item("Group", #selector(BadgeCommands.dtGroup(_:)), "g", [.command, .option]))
+        menu.addItem(item("Ungroup", #selector(BadgeCommands.dtUngroup(_:)), "g", [.command, .option, .shift]))
+        menu.addItem(.separator())
+        menu.addItem(item("Lock", #selector(BadgeCommands.dtLock(_:)), "l"))
+        menu.addItem(item("Unlock All", #selector(BadgeCommands.dtUnlockAll(_:)), "l", [.command, .option]))
+        menu.addItem(item("Hide", #selector(BadgeCommands.dtHide(_:))))
+        menu.addItem(item("Show All Layers", #selector(BadgeCommands.dtShowAllLayers(_:))))
+        return menu
+    }
+
+    private static func cardMenu() -> NSMenu {
+        let menu = NSMenu(title: "Card")
+        menu.addItem(item("Front", #selector(BadgeCommands.dtShowFront(_:)), "1"))
+        menu.addItem(item("Back", #selector(BadgeCommands.dtShowBack(_:)), "2"))
+        menu.addItem(item("Add Back Side", #selector(BadgeCommands.dtToggleBackSide(_:))))
+        menu.addItem(.separator())
+        let size = NSMenu(title: "Card Size")
+        for stock in CardStock.standard {
+            let entry = item(stock.name, #selector(BadgeCommands.dtSetCardStock(_:)))
+            entry.representedObject = stock.id
+            size.addItem(entry)
+        }
+        size.addItem(.separator())
+        size.addItem(item("Custom Size…", #selector(BadgeCommands.dtCustomCardSize(_:))))
+        menu.addItem(submenu(size))
+        let orientation = NSMenu(title: "Orientation")
+        for value in Orientation.allCases {
+            let entry = item(value.title, #selector(BadgeCommands.dtSetOrientation(_:)))
+            entry.representedObject = value.rawValue
+            orientation.addItem(entry)
+        }
+        menu.addItem(submenu(orientation))
+        menu.addItem(.separator())
+        let zones = NSMenu(title: "Zones")
+        for kind in ZoneKind.allCases {
+            let entry = item(kind.title, #selector(BadgeCommands.dtToggleZone(_:)))
+            entry.representedObject = kind.rawValue
+            zones.addItem(entry)
+        }
+        menu.addItem(submenu(zones))
+        return menu
+    }
+
+    private static func viewMenu() -> NSMenu {
+        let menu = NSMenu(title: "View")
+        menu.addItem(item("Zoom In", #selector(BadgeCommands.dtZoomIn(_:)), "+"))
+        menu.addItem(item("Zoom Out", #selector(BadgeCommands.dtZoomOut(_:)), "-"))
+        menu.addItem(item("Actual Size", #selector(BadgeCommands.dtActualSize(_:)), "0"))
+        menu.addItem(item("Zoom to Fit", #selector(BadgeCommands.dtZoomToFit(_:)), "0", [.command, .option]))
+        menu.addItem(.separator())
+        menu.addItem(item("Show Rulers", #selector(BadgeCommands.dtToggleRulers(_:)), "r"))
+        menu.addItem(item("Show Guides", #selector(BadgeCommands.dtToggleGuides(_:)), ";"))
+        menu.addItem(item("Snap to Guides", #selector(BadgeCommands.dtToggleSnapping(_:)), ";", [.command, .shift]))
+        menu.addItem(item("Clear Guides", #selector(BadgeCommands.dtClearGuides(_:))))
+        menu.addItem(.separator())
+        menu.addItem(item("Show Safe Area", #selector(BadgeCommands.dtToggleSafeArea(_:))))
+        menu.addItem(item("Show Bleed", #selector(BadgeCommands.dtToggleBleed(_:))))
+        menu.addItem(item("Show Zones", #selector(BadgeCommands.dtToggleZones(_:))))
+        let units = NSMenu(title: "Units")
+        for unit in LengthUnit.allCases {
+            let entry = item(unit.title, #selector(BadgeCommands.dtSetUnits(_:)))
+            entry.representedObject = unit.rawValue
+            units.addItem(entry)
+        }
+        menu.addItem(submenu(units))
+        menu.addItem(.separator())
+        menu.addItem(item("Show Sidebar", #selector(NSSplitViewController.toggleSidebar(_:)), "s", [.command, .control]))
+        menu.addItem(item("Show Inspector", #selector(NSSplitViewController.toggleInspector(_:)), "i", [.command, .option]))
+        menu.addItem(.separator())
+        menu.addItem(item("Show Toolbar", #selector(NSWindow.toggleToolbarShown(_:)), "t", [.command, .option]))
+        menu.addItem(item("Customize Toolbar…", #selector(NSWindow.runToolbarCustomizationPalette(_:))))
+        menu.addItem(.separator())
+        menu.addItem(item("Enter Full Screen", #selector(NSWindow.toggleFullScreen(_:)), "f", [.command, .control]))
+        return menu
+    }
+
+    private static func windowMenu() -> NSMenu {
+        let menu = NSMenu(title: "Window")
+        menu.addItem(item("Minimize", #selector(NSWindow.performMiniaturize(_:)), "m"))
+        menu.addItem(item("Zoom", #selector(NSWindow.performZoom(_:))))
+        menu.addItem(.separator())
+        menu.addItem(item("Bring All to Front", #selector(NSApplication.arrangeInFront(_:))))
+        return menu
+    }
+
+    private static func helpMenu() -> NSMenu {
+        let menu = NSMenu(title: "Help")
+        menu.addItem(item("Keyboard Shortcuts", #selector(BadgeCommands.dtShowShortcuts(_:)), "/"))
+        return menu
+    }
+
+    // MARK: Building
+
+    static func item(_ title: String, _ action: Selector?, _ key: String = "",
+                     _ modifiers: NSEvent.ModifierFlags = .command) -> NSMenuItem {
+        let item = NSMenuItem(title: title, action: action, keyEquivalent: key)
+        if !key.isEmpty { item.keyEquivalentModifierMask = modifiers }
+        return item
+    }
+
+    private static func submenu(_ menu: NSMenu) -> NSMenuItem {
+        let item = NSMenuItem(title: menu.title, action: nil, keyEquivalent: "")
+        item.submenu = menu
+        return item
+    }
+}

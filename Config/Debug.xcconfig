@@ -1,0 +1,15 @@
+// Signing for debug builds, the ones run from Xcode.
+//
+// Out of the box a debug build is signed to run on this Mac only. To sign it with your team instead, so its sandbox
+// container keeps the same identity from build to build, put these lines, with the team's ID, in
+// Config/Signing.xcconfig, which Git ignores. DogTags has no entitlements that need a provisioning profile.
+//
+//     DEVELOPMENT_TEAM = ABCDE12345
+//     CODE_SIGN_IDENTITY = Apple Development
+//     CODE_SIGN_STYLE = Manual
+
+CODE_SIGN_STYLE = Automatic
+CODE_SIGN_IDENTITY = -
+CODE_SIGN_ENTITLEMENTS = DogTags/DogTags.entitlements
+
+#include? "Signing.xcconfig"
