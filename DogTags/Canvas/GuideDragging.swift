@@ -74,6 +74,7 @@ extension CardCanvasView {
                                           dequeue: true) {
             if next.type == .leftMouseUp { break }
             moved = true
+            onPointerMove?(cardPoint(fromView: convert(next.locationInWindow, from: nil)))
             drag.guide.position = guideSnapped(guidePointerPosition(next, axis: drag.guide.axis) + offset, axis: drag.guide.axis)
             drag.removes = guideIsDropped(drag.guide, at: next)
             show()

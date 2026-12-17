@@ -23,6 +23,8 @@ final class CanvasScrollView: NSScrollView {
     var onZoomIn: (() -> Void)?
     /// Called after the scroll view lays out its parts, as the window, split, rulers or scrollers change.
     var onTile: (() -> Void)?
+    /// Called after the canvas scrolls or zooms, which moves the card under a pointer that stays still.
+    var onScroll: (() -> Void)?
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
@@ -72,5 +74,6 @@ final class CanvasScrollView: NSScrollView {
         super.reflectScrolledClipView(clipView)
         horizontalRulerView?.needsDisplay = true
         verticalRulerView?.needsDisplay = true
+        onScroll?()
     }
 }

@@ -227,6 +227,16 @@ private final class CanvasInteractionCheck {
         expect(controller.selectedLayerIDs == [name.id], "Shift-click takes a selected layer out")
         canvas.mouseMoved(with: mouse(.mouseMoved, at: photoCenter))
         expect(canvas.interaction.hoveredLayerID == photo.id, "hovering outlines an unselected layer")
+        let rulers = [canvas.enclosingScrollView?.horizontalRulerView, canvas.enclosingScrollView?.verticalRulerView]
+            .compactMap { $0 as? CanvasRulerView }
+        expect(rulers.count == 2 && rulers.allSatisfy { $0.pointer.map { hypot($0.x - photoCenter.x, $0.y - photoCenter.y) < 0.01 } ?? false },
+               "both rulers mark where the pointer is", "\(rulers.map(\.pointer))")
+        if let left = NSEvent.enterExitEvent(with: .mouseExited, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                             windowNumber: canvas.window?.windowNumber ?? 0, context: nil, eventNumber: 0, trackingNumber: 0,
+                                             userData: nil) {
+            canvas.mouseExited(with: left)
+        }
+        expect(rulers.allSatisfy { $0.pointer == nil }, "the marks go as the pointer leaves the canvas")
 
         // Moving.
         click(photoCenter)

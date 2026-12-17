@@ -41,6 +41,8 @@ final class CanvasViewController: NSViewController {
         scrollView.onZoom = { [weak self] factor, point in self?.zoom(by: factor, keeping: point) }
         scrollView.onZoomIn = { [weak self] in self?.zoomIn() }
         scrollView.onTile = { [weak self] in self?.visibleAreaDidChange() }
+        scrollView.onScroll = { [weak self] in self?.followPointerAfterScrolling() }
+        canvas.onPointerMove = { [weak self] point in self?.showPointer(at: point) }
         self.scrollView = scrollView
 
         let zoomControl = ZoomControl()
@@ -180,6 +182,24 @@ final class CanvasViewController: NSViewController {
         zoomControlCenter?.constant = shows ? CanvasRulerView.thickness / 2 : 0
         scrollView.horizontalRulerView?.needsDisplay = true
         scrollView.verticalRulerView?.needsDisplay = true
+    }
+
+    /// The rulers along the top and left.
+    var rulers: [CanvasRulerView] {
+        [scrollView?.horizontalRulerView, scrollView?.verticalRulerView].compactMap { $0 as? CanvasRulerView }
+    }
+
+    /// Marks where the pointer is on the card, in millimeters, on both rulers; nil takes the marks away.
+    private func showPointer(at point: CGPoint?) {
+        for ruler in rulers { ruler.pointer = point }
+    }
+
+    /// Moves the marks after scrolling or zooming, while they're showing: the pointer stays still as the card moves
+    /// under it.
+    private func followPointerAfterScrolling() {
+        guard let canvas, let window = view.window, rulers.contains(where: { $0.pointer != nil }) else { return }
+        let location = canvas.convert(window.mouseLocationOutsideOfEventStream, from: nil)
+        showPointer(at: canvas.visibleRect.contains(location) ? canvas.cardPoint(fromView: location) : nil)
     }
 
     // MARK: Changes

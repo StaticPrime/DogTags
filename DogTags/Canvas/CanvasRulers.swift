@@ -2,7 +2,8 @@ import AppKit
 import DogTagsKit
 
 /// A ruler along the top or left of the canvas, in the window's units (millimeters or inches), counting from the
-/// card's top-left corner and following the zoom and scrolling. Dragging out of it makes a guide.
+/// card's top-left corner and following the zoom and scrolling. A line across it marks where the pointer is. Dragging
+/// out of it makes a guide.
 final class CanvasRulerView: NSRulerView {
     private weak var canvas: CardCanvasView?
 
@@ -42,6 +43,10 @@ final class CanvasRulerView: NSRulerView {
             NSBezierPath(rect: rule).addClip()
             drawHashMarksAndLabels(in: area)
             NSGraphicsContext.restoreGraphicsState()
+        }
+        if let mark = pointerMark(at: pointer)?.intersection(rule).intersection(dirty), !mark.isEmpty {
+            NSColor.controlAccentColor.setFill()
+            mark.fill()
         }
         NSColor.separatorColor.setFill()
         let line = isHorizontal ? NSRect(x: bounds.minX, y: bounds.maxY - 1, width: bounds.width, height: 1)
@@ -162,6 +167,30 @@ final class CanvasRulerView: NSRulerView {
         while text.hasSuffix("0") { text.removeLast() }
         if text.hasSuffix(".") { text.removeLast() }
         return rounded < 0 && text != "0" ? "−" + text : text
+    }
+
+    // MARK: The pointer
+
+    /// Where the pointer is on the card, in millimeters, marked across the ruler; nil when it isn't over the canvas.
+    var pointer: CGPoint? {
+        didSet {
+            guard pointer != oldValue else { return }
+            for mark in [pointerMark(at: oldValue), pointerMark(at: pointer)] {
+                if let mark { setNeedsDisplay(isHorizontal ? mark.insetBy(dx: -1, dy: 0) : mark.insetBy(dx: 0, dy: -1)) }
+            }
+        }
+    }
+
+    /// The line across the ruler that marks a point on the card, in the ruler's coordinates, kept off the line along
+    /// the canvas.
+    private func pointerMark(at point: CGPoint?) -> NSRect? {
+        guard let point, let canvas else { return nil }
+        let at = convert(canvas.viewPoint(fromCard: point), from: canvas)
+        let position = isHorizontal ? at.x : at.y
+        guard position.isFinite, abs(position) < 1e7 else { return nil }
+        let line = isHorizontal ? NSRect(x: position - 0.5, y: bounds.minY, width: 1, height: max(bounds.height - 1, 0))
+            : NSRect(x: bounds.minX, y: position - 0.5, width: max(bounds.width - 1, 0), height: 1)
+        return backingAlignedRect(line, options: .alignAllEdgesNearest)
     }
 
     // MARK: Making guides
