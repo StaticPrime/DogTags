@@ -222,11 +222,54 @@ extension CardCanvasView {
             let positions: [NSCursor.FrameResizePosition] = [.right, .bottomRight, .bottom, .bottomLeft, .left, .topLeft, .top, .topRight]
             return NSCursor.frameResize(position: positions[octant], directions: .all)
         }
+        return Self.legacyResizeCursor(octant: octant)
+    }
+
+    /// The resize cursor for a direction in eighths of a turn clockwise from the right, where macOS 14 has no cursors
+    /// for each handle.
+    static func legacyResizeCursor(octant: Int) -> NSCursor {
         switch octant {
         case 0, 4: return .resizeLeftRight
         case 2, 6: return .resizeUpDown
-        default: return .crosshair
+        case 1, 5: return fallingDiagonalCursor
+        default: return risingDiagonalCursor
         }
+    }
+
+    /// Two-headed arrows along the diagonals, drawn like the system's resize cursors: from the top left to the bottom
+    /// right, and from the bottom left to the top right.
+    static let fallingDiagonalCursor = diagonalResizeCursor(degrees: -45)
+    static let risingDiagonalCursor = diagonalResizeCursor(degrees: 45)
+
+    private static func diagonalResizeCursor(degrees: CGFloat) -> NSCursor {
+        let points = 20, pixels = points * 2
+        guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: pixels, pixelsHigh: pixels, bitsPerSample: 8, samplesPerPixel: 4,
+                                         hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0) else {
+            return .crosshair
+        }
+        rep.size = NSSize(width: points, height: points)
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+        // A two-headed arrow along x, turned onto the diagonal: black with a white edge.
+        let corners: [(CGFloat, CGFloat)] = [(-7.5, 0), (-3.5, 4), (-3.5, 1.5), (3.5, 1.5), (3.5, 4), (7.5, 0), (3.5, -4), (3.5, -1.5),
+                                             (-3.5, -1.5), (-3.5, -4)]
+        let arrow = NSBezierPath()
+        arrow.move(to: NSPoint(x: corners[0].0, y: corners[0].1))
+        for corner in corners.dropFirst() { arrow.line(to: NSPoint(x: corner.0, y: corner.1)) }
+        arrow.close()
+        var transform = AffineTransform(translationByX: CGFloat(points) / 2, byY: CGFloat(points) / 2)
+        transform.rotate(byDegrees: degrees)
+        arrow.transform(using: transform)
+        arrow.lineJoinStyle = .round
+        arrow.lineWidth = 2.5
+        NSColor.white.setStroke()
+        arrow.stroke()
+        NSColor.black.setFill()
+        arrow.fill()
+        NSGraphicsContext.restoreGraphicsState()
+        let image = NSImage(size: rep.size)
+        image.addRepresentation(rep)
+        return NSCursor(image: image, hotSpot: NSPoint(x: points / 2, y: points / 2))
     }
 
     /// A curved arrow with a light outline, for the rotation knob.
