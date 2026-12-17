@@ -199,22 +199,29 @@ final class CanvasViewController: NSViewController {
     /// Launch arguments for snapshots of the canvas's own parts, read as the window is made (`DebugLaunchOptions`
     /// documents the others):
     ///
-    /// - `-DTOverlays all` turns every overlay on (the bleed is off by default); `-DTOverlays none` turns them off.
+    /// - `-DTOverlays all` turns every overlay on (the bleed is off by default); `-DTOverlays none` turns them off. Only
+    ///   for this run: the choices made in the app stay saved as they were.
     /// - `-DTUnits inches` shows the rulers in inches for this run, leaving the saved choice alone.
     /// - `-DTEditText 4` starts typing into the fourth layer from the back, if it's text.
     /// - `-DTDropHighlight YES` lights the card up as if pictures were dragged over it.
     static func applyDebugLaunchOptions(to canvasController: CanvasViewController) {
         let defaults = UserDefaults.standard
         let state = canvasController.state
-        switch defaults.string(forKey: "DTOverlays") {
+        let overlays: CanvasOverlayOptions? = switch defaults.string(forKey: "DTOverlays") {
         case "all":
-            state.overlays = CanvasOverlayOptions(showsRulers: true, showsGuides: true, snapsToGuides: true, showsSafeArea: true,
-                                                  showsBleed: true, showsZones: true)
+            CanvasOverlayOptions(showsRulers: true, showsGuides: true, snapsToGuides: true, showsSafeArea: true, showsBleed: true,
+                                 showsZones: true)
         case "none":
-            state.overlays = CanvasOverlayOptions(showsRulers: false, showsGuides: false, snapsToGuides: true, showsSafeArea: false,
-                                                  showsBleed: false, showsZones: false)
+            CanvasOverlayOptions(showsRulers: false, showsGuides: false, snapsToGuides: true, showsSafeArea: false, showsBleed: false,
+                                 showsZones: false)
         default:
-            break
+            nil
+        }
+        if let overlays {
+            // Only for this run, as with the units.
+            let saved = defaults.object(forKey: CanvasOverlayOptions.defaultsKey)
+            state.overlays = overlays
+            defaults.set(saved, forKey: CanvasOverlayOptions.defaultsKey)
         }
         if let units = defaults.string(forKey: "DTUnits").flatMap(LengthUnit.init(rawValue:)) {
             // Only for this run: the units chosen in the app stay saved as they were.

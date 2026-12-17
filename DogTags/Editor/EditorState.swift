@@ -13,6 +13,29 @@ struct CanvasOverlayOptions: Equatable {
     var showsBleed = false
     /// The magnetic stripe, chip, slot punch and other zones.
     var showsZones = true
+
+    /// Where the choices are kept from one window, and launch, to the next.
+    static let defaultsKey = "CanvasOverlays"
+
+    /// The choices last made (the defaults above for any never made).
+    static var saved: CanvasOverlayOptions {
+        var options = CanvasOverlayOptions()
+        guard let values = UserDefaults.standard.dictionary(forKey: defaultsKey) else { return options }
+        func value(_ key: String, _ fallback: Bool) -> Bool { values[key] as? Bool ?? fallback }
+        options.showsRulers = value("rulers", options.showsRulers)
+        options.showsGuides = value("guides", options.showsGuides)
+        options.snapsToGuides = value("snapping", options.snapsToGuides)
+        options.showsSafeArea = value("safeArea", options.showsSafeArea)
+        options.showsBleed = value("bleed", options.showsBleed)
+        options.showsZones = value("zones", options.showsZones)
+        return options
+    }
+
+    /// Keeps these choices for the next window.
+    func save() {
+        UserDefaults.standard.set(["rulers": showsRulers, "guides": showsGuides, "snapping": snapsToGuides, "safeArea": showsSafeArea,
+                                   "bleed": showsBleed, "zones": showsZones], forKey: Self.defaultsKey)
+    }
 }
 
 /// How the canvas pictures the card. Later previews (black light, a hologram's tilt, a printer's output) join these.
@@ -39,7 +62,10 @@ final class EditorState {
     var units: LengthUnit = LengthUnit(rawValue: UserDefaults.standard.string(forKey: "Units") ?? "") ?? .millimeters {
         didSet { UserDefaults.standard.set(units.rawValue, forKey: "Units") }
     }
-    var overlays = CanvasOverlayOptions()
+    /// Kept for the next window, as the units are.
+    var overlays = CanvasOverlayOptions.saved {
+        didSet { if overlays != oldValue { overlays.save() } }
+    }
     var previewMode = PreviewMode.design
     /// True while text is being typed on the canvas.
     var isEditingText = false
