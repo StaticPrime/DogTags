@@ -248,6 +248,7 @@ extension BadgeWindowController {
         } else {
             check(false, "the toolbar's side switch")
         }
+        check(commandsSubtitleFits(), "the controls in the middle leave the subtitle room at the window's usual size")
         step { dtSetCardStock(item(#selector(BadgeCommands.dtSetCardStock(_:)), value: CardStock.cr79.id)) }
         let cr79 = item(#selector(BadgeCommands.dtSetCardStock(_:)), value: CardStock.cr79.id)
         let cr80 = item(#selector(BadgeCommands.dtSetCardStock(_:)), value: CardStock.cr80.id)
@@ -324,6 +325,18 @@ extension BadgeWindowController {
         }
         if #available(macOS 27.0, *) { check(switcher?.role == .tabs, "the side switch is tabs") }
         return (count, failures)
+    }
+
+    /// Whether the title bar shows the whole subtitle: the field it's shown in is as wide as its text.
+    private func commandsSubtitleFits() -> Bool {
+        guard let window, let frame = window.contentView?.superview else { return false }
+        frame.layoutSubtreeIfNeeded()
+        func field(in view: NSView) -> NSTextField? {
+            if let field = view as? NSTextField, field.stringValue == window.subtitle { return field }
+            return view.subviews.lazy.compactMap(field(in:)).first
+        }
+        guard let field = field(in: frame) else { return false }
+        return field.frame.width >= field.intrinsicContentSize.width
     }
 }
 #endif

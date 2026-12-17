@@ -21,8 +21,9 @@ extension BadgeWindowController: NSToolbarDelegate {
         toolbar.displayMode = .iconOnly
         toolbar.allowsUserCustomization = true
         toolbar.autosavesConfiguration = true
-        // Insert's controls and the side switch sit together in the middle, leaving the title room on the left.
-        toolbar.centeredItemIdentifiers = [.insertText, .insertImage, .insertShape, .cardSide]
+        // Insert's controls sit in the middle and the side switch right after them. With the switch centered too, the
+        // group is wide enough to cut the end off the subtitle at the window's usual size.
+        toolbar.centeredItemIdentifiers = [.insertText, .insertImage, .insertShape]
         commandsFollowUnits()
         #if DEBUG
         commandsCheckIfRequested()
