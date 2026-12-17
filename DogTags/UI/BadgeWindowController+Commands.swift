@@ -88,9 +88,9 @@ extension BadgeWindowController {
 
     // MARK: Shared by the commands
 
-    /// Finishes any typing on the card, keeping the text, before a command changes the badge.
+    /// Finishes any typing on the card, keeping the text as an undo step of its own, before a command changes the badge.
     func commandsFinishTyping() {
-        if canvas.editingTextLayerID != nil { canvas.endTextEditing(commit: true) }
+        if canvas.editingTextLayerID != nil { canvas.endTextEditing(commit: true, closingStep: true) }
     }
 
     /// The string a command's sender carries: a menu item's `representedObject`, or the sender itself when it's a string.

@@ -921,14 +921,14 @@ private final class CanvasInteractionCheck {
                "a picture dropped on the zoom control is placed", "\(String(describing: accepted)) \(side.layers.count - layersBefore)")
         if side.layers.count > layersBefore { undoManager.undo() }
 
-        // A command chosen while typing (its file finishes the typing): noted, not checked here.
+        // A command chosen while typing finishes the typing as a step of its own.
         type("Typed Then Arranged", into: name.id)
         await pause()
         window.dtBringToFront(nil)
         await pause()
         let arranged = undoManager.undoActionName
         undoManager.undo()
-        print("DTCanvasCheck: note \(arranged) chosen while typing, then undone, leaves the typing: \(nameText() == "Typed Then Arranged")")
+        expect(nameText() == "Typed Then Arranged", "a command chosen while typing is undone on its own, leaving the typing", arranged)
         undoTyping()
         expect(nameText() == original && side.layers.map(\.id) == controller.design.front.layers.map(\.id), "the typing checks leave the badge as it was")
         print(String(format: "DTCanvasCheck: note undo grouping checks took %.2f s", ProcessInfo.processInfo.systemUptime - started))
