@@ -4,24 +4,50 @@ import DogTagsKit
 
 /// A check of the canvas's mouse and keyboard handling that drives it with made-up events and prints what they did,
 /// for development: `-DTCanvasCheck YES` with `-DTSample YES` runs it on the sample badge a moment after the window
-/// opens (add `-DTSnapshot` so the app quits afterwards). Every line starts `DTCanvasCheck:`; failures say FAIL. It
-/// undoes what it did, leaving a selection to look at.
+/// opens, and quits the app when it's done. Every line starts `DTCanvasCheck:`; failures say FAIL. It undoes what it
+/// did. With `-DTSnapshot`, which quits the app at a set time, only the steps that run in one go are taken: the ones
+/// that need events to go round between them (undo steps grouped by event, saving, closing a window) are left out.
 ///
 /// `-DTCanvasPose several` (several selected, one of them locked, and a hover outline), `drag` (a move snapped to the
 /// guide, mid-drag) or `inside` (a layer selected inside a group) sets the sample badge up to be pictured instead.
+/// `-DTCanvasPerf YES` times dragging a layer over a side with 150 more on it.
 extension CardCanvasView {
+    /// Set once the first window's canvas has scheduled the check, so windows the check opens don't run it again.
+    private static var interactionCheckScheduled = false
+
     func scheduleInteractionCheckIfRequested() {
         let defaults = UserDefaults.standard
-        guard defaults.bool(forKey: "DTCanvasCheck") || defaults.string(forKey: "DTCanvasPose") != nil else { return }
+        let checks = defaults.bool(forKey: "DTCanvasCheck"), pose = defaults.string(forKey: "DTCanvasPose")
+        let performance = defaults.bool(forKey: "DTCanvasPerf")
+        guard checks || pose != nil || performance, !Self.interactionCheckScheduled else { return }
+        Self.interactionCheckScheduled = true
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.4) { [weak self] in
             guard let self else { return }
-            if defaults.bool(forKey: "DTCanvasCheck") { runInteractionCheck() }
-            if let pose = defaults.string(forKey: "DTCanvasPose") { CanvasInteractionCheck(canvas: self).pose(pose) }
+            if checks { runInteractionCheck() }
+            if let pose { CanvasInteractionCheck(canvas: self).pose(pose) }
+            if performance {
+                let check = CanvasInteractionCheck(canvas: self)
+                Task {
+                    await check.measureDragging()
+                    CanvasInteractionCheck.quitUnlessSnapshotting(failures: 0)
+                }
+            }
         }
     }
 
     func runInteractionCheck() {
-        CanvasInteractionCheck(canvas: self).run()
+        let check = CanvasInteractionCheck(canvas: self)
+        check.run()
+        guard !CanvasInteractionCheck.isSnapshotting else {
+            print("DTCanvasCheck: note the steps that need events to go round (undo by event, saving, closing) run only without -DTSnapshot")
+            check.finish()
+            return
+        }
+        Task {
+            await check.runEventChecks()
+            check.finish()
+            CanvasInteractionCheck.quitUnlessSnapshotting(failures: check.failures)
+        }
     }
 }
 
@@ -29,6 +55,16 @@ extension CardCanvasView {
 private final class CanvasInteractionCheck {
     let canvas: CardCanvasView
     var failures = 0
+
+    static var isSnapshotting: Bool { UserDefaults.standard.string(forKey: "DTSnapshot") != nil }
+
+    /// Quits once a check is done, as `-DTSnapshot` does: directly, since quitting normally would wait on the unsaved
+    /// badges. A snapshot run is left to quit at its own time.
+    static func quitUnlessSnapshotting(failures: Int) {
+        guard !isSnapshotting else { return }
+        fflush(stdout)
+        exit(failures == 0 ? 0 : 1)
+    }
 
     init(canvas: CardCanvasView) {
         self.canvas = canvas
@@ -81,6 +117,14 @@ private final class CanvasInteractionCheck {
     func click(_ point: CGPoint, modifiers: NSEvent.ModifierFlags = [], clicks: Int = 1) {
         canvas.mouseDown(with: mouse(.leftMouseDown, at: point, modifiers: modifiers, clicks: clicks))
         canvas.mouseUp(with: mouse(.leftMouseUp, at: point, modifiers: modifiers, clicks: clicks))
+    }
+
+    /// A press of the mouse as the window delivers it: the typing editor's click monitor sees it first, then the
+    /// canvas.
+    func press(at point: CGPoint, modifiers: NSEvent.ModifierFlags = []) {
+        let event = mouse(.leftMouseDown, at: point, modifiers: modifiers)
+        canvas.chrome.textEditor?.clicked(event)
+        canvas.mouseDown(with: event)
     }
 
     /// Presses at `from`, drags to `to` in a few steps holding `modifiers`, and releases, returning the alignment lines
@@ -407,9 +451,669 @@ private final class CanvasInteractionCheck {
         expect(children.count == side.layers.filter { !$0.isHidden }.count && first?.accessibilityLabel() == "Header"
                && (first?.accessibilityFrame().width ?? 0) > 0, "VoiceOver finds the layers", "\(children.count) \(first?.accessibilityLabel() ?? "-")")
 
-        // Leave a turned layer and a locked one selected, to look at.
+        runReviewChecks(photo: photo, name: name)
+    }
+
+    /// Prints how the check went, once every part of it has run, and leaves a turned layer selected to look at.
+    func finish() {
         if let seal = layer(named: "Seal") { controller.select([seal.id]) }
         print("DTCanvasCheck: done, \(failures == 0 ? "all passed" : "\(failures) failed")")
     }
+
+    // MARK: Review cases
+
+    func runReviewChecks(photo: Layer, name: Layer) {
+        guard let undoManager = controller.undoManager else { return }
+        let photoCenter = CGPoint(x: photo.placement.frame.midX, y: photo.placement.frame.midY)
+        let minimum = CardCanvasView.SelectionMetrics.minimumSide
+
+        // A side dragged past the opposite one stops at the smallest size: nothing goes negative or stops being a number.
+        click(photoCenter)
+        if let edge = handlePoint(.resize(u: 2, v: 1)) {
+            drag(from: edge, to: CGPoint(x: -5, y: edge.y), modifiers: .command)
+            var frame = layer(named: "Photo Frame")?.placement.frame ?? .zero
+            expect(Self.near(frame, CGRect(x: 5, y: 18, width: minimum, height: 30)), "a side dragged past the opposite one stops at the smallest size",
+                   "\(frame)")
+            undo()
+            drag(from: edge, to: CGPoint(x: -5, y: edge.y), modifiers: [.command, .option])
+            frame = layer(named: "Photo Frame")?.placement.frame ?? .zero
+            expect(Self.near(frame, CGRect(x: 17 - minimum / 2, y: 18, width: minimum, height: 30)), "and from the center, about the center", "\(frame)")
+            undo()
+        }
+        if let corner = handlePoint(.resize(u: 2, v: 2)) {
+            drag(from: corner, to: CGPoint(x: -5, y: 10), modifiers: [.command, .shift])
+            let frame = layer(named: "Photo Frame")?.placement.frame ?? .zero
+            let finite = [frame.minX, frame.minY, frame.width, frame.height].allSatisfy(\.isFinite)
+            expect(finite && frame.width > 0 && frame.height > 0 && Self.near(frame.minX, 5) && Self.near(frame.minY, 18),
+                   "a corner dragged past the opposite one, keeping proportions, stays positive", "\(frame)")
+            undo()
+        }
+
+        // Values from a damaged file: a layer turned by an angle too big to count in turns, a ruler or zone reaching
+        // out of all bounds. The pointer over a handle, the rulers and the zones' hatching take them without stopping.
+        let hugeTurn = 1e300
+        step { controller.editLayers([photo.id], "Rotate") { $0.placement.rotation = hugeTurn } }
+        controller.select([photo.id])
+        if let corner = handlePoint(.resize(u: 2, v: 2)) {
+            canvas.mouseMoved(with: mouse(.mouseMoved, at: corner))
+            canvas.cursorUpdate(with: mouse(.mouseMoved, at: corner))
+        }
+        let cursors = [hugeTurn, -hugeTurn, .infinity, .nan].map {
+            canvas.handleCursor(for: .resize(u: 2, v: 0), of: SelectionFrame(rect: photo.placement.frame, rotation: $0))
+        }
+        expect(cursors.count == 4, "the pointer over a handle of a layer turned by any angle gets a cursor")
+        undo()
+        let marks = CanvasRulerView.markIndexes(from: 0, to: 10, tick: 1)
+        expect(marks == -1...11 && CanvasRulerView.markIndexes(from: 1e300, to: 2e300, tick: 1) == nil
+               && CanvasRulerView.markIndexes(from: .nan, to: 5, tick: 1) == nil && CanvasRulerView.markIndexes(from: -.infinity, to: 0, tick: 1) == nil,
+               "the rulers count marks only where there's a sensible number of them", "\(String(describing: marks))")
+        let savedOverlays = UserDefaults.standard.object(forKey: CanvasOverlayOptions.defaultsKey)
+        let showsZones = controller.state.overlays.showsZones
+        controller.state.overlays.showsZones = true
+        step {
+            controller.editCurrentSide("Add Zone") { side in
+                side.zones.append(Zone(kind: .signaturePanel, frame: Rect(CGRect(x: -1e300, y: 10, width: 2e300, height: 8))))
+            }
+        }
+        canvas.display()
+        expect(true, "a zone reaching out of all bounds draws")
+        undo()
+        controller.state.overlays.showsZones = showsZones
+        UserDefaults.standard.set(savedOverlays, forKey: CanvasOverlayOptions.defaultsKey)
+
+        // Undo pressed mid-drag drops the drag and undoes the step before it, leaving that step to redo.
+        step { controller.editLayers([photo.id], "Rename") { $0.name = "Renamed Photo" } }
+        click(photoCenter)
+        canvas.mouseDown(with: mouse(.leftMouseDown, at: photoCenter))
+        for index in 1...3 {
+            canvas.mouseDragged(with: mouse(.leftMouseDragged, at: CGPoint(x: photoCenter.x + Double(index) * 2, y: photoCenter.y), modifiers: .command))
+        }
+        undo()
+        canvas.mouseDragged(with: mouse(.leftMouseDragged, at: CGPoint(x: photoCenter.x + 9, y: photoCenter.y), modifiers: .command))
+        canvas.mouseUp(with: mouse(.leftMouseUp, at: CGPoint(x: photoCenter.x + 9, y: photoCenter.y), modifiers: .command))
+        let afterUndo = side.layer(id: photo.id)
+        expect(afterUndo?.placement == photo.placement && afterUndo?.name == photo.name && !controller.isInteractive
+               && canvas.interaction.drag == nil, "undo mid-drag drops the drag and undoes the step before", "\(String(describing: afterUndo?.placement))")
+        expect(undoManager.canRedo && undoManager.redoActionName == "Rename", "leaving that step to redo", undoManager.redoActionName)
+
+        // Nudges of one layer, then of another picked straight after, are two undo steps.
+        click(photoCenter)
+        step { press(NSRightArrowFunctionKey, keyCode: 124, modifiers: [.function, .numericPad]) }
+        controller.select([name.id])
+        step { press(NSRightArrowFunctionKey, keyCode: 124, modifiers: [.function, .numericPad]) }
+        controller.stopContinuousEdit()
+        undo()
+        let nudgedPhoto = layer(named: "Photo Frame")?.placement.x ?? 0, nudgedName = layer(named: "Name")?.placement.x ?? 0
+        expect(Self.near(nudgedPhoto, photo.placement.x + CardCanvasView.nudgeStep) && Self.near(nudgedName, name.placement.x),
+               "nudging another layer straight after is an undo step of its own", "photo \(nudgedPhoto), name \(nudgedName)")
+        if layer(named: "Photo Frame")?.placement != photo.placement { undo() }
+
+        // A background changed on the front and then, straight after, on the back: two undo steps.
+        let frontFill = controller.design.front.background, backFill = controller.design.back?.background
+        let gray = Fill.solid(RGBAColor(white: 0.5)), darker = Fill.solid(RGBAColor(white: 0.4))
+        controller.showSide(.front)
+        step { controller.setBackground(gray, continuously: true) }
+        controller.showSide(.back)
+        step { controller.setBackground(darker, continuously: true) }
+        controller.stopContinuousEdit()
+        undo()
+        expect(controller.design.front.background == gray && controller.design.back?.background == backFill,
+               "a continuous change on another side is an undo step of its own")
+        if controller.design.front.background != frontFill { undo() }
+        controller.showSide(.front)
+
+        // A picture whose page has no size isn't placed (its layer would have no size either).
+        let empty = Self.pdf(mediaBox: "[0 0 0 0]"), letter = Self.pdf(mediaBox: "[0 0 72 36]")
+        let sizes = "\(String(describing: ImageImport.pixelSize(of: empty, fileExtension: "pdf"))) \(String(describing: ImageImport.pixelSize(of: letter, fileExtension: "pdf")))"
+        let emptyLayer = ImageImport.makeLayer(from: empty, fileExtension: "pdf", name: "Empty", in: controller)
+        let letterLayer = ImageImport.makeLayer(from: letter, fileExtension: "pdf", name: "Letter", in: controller)
+        expect(emptyLayer == nil, "a PDF whose page has no size isn't placed", "\(sizes) \(String(describing: emptyLayer?.placement))")
+        expect(letterLayer.map { Self.near($0.placement.width / $0.placement.height, 2) } ?? false, "a PDF page with a size is", sizes)
+
+        // Overlay choices carry over to new windows (and launches), as the units do. The saved choices are put back
+        // exactly as they were afterwards.
+        let overlays = controller.state.overlays
+        controller.state.overlays.showsBleed.toggle()
+        controller.state.overlays.showsZones.toggle()
+        let fresh = EditorState().overlays
+        controller.state.overlays = overlays
+        let back = EditorState().overlays
+        UserDefaults.standard.set(savedOverlays, forKey: CanvasOverlayOptions.defaultsKey)
+        expect(fresh.showsBleed != overlays.showsBleed && fresh.showsZones != overlays.showsZones && back == overlays,
+               "overlay choices carry over to new windows")
+
+        // Diagonal handles have diagonal cursors on macOS 14 too, one for each diagonal.
+        let diagonal = [1, 3, 5, 7].map { CardCanvasView.legacyResizeCursor(octant: $0) }
+        expect(!diagonal.contains { $0 === NSCursor.crosshair } && diagonal[0] === diagonal[2] && diagonal[1] === diagonal[3]
+               && diagonal[0] !== diagonal[1], "diagonal handles get diagonal cursors without macOS 15")
+
+        runVisualChecks()
+
+        // The text being typed, as VoiceOver and the Edit menu see it.
+        canvas.beginTextEditing(name.id)
+        if let textView = canvas.chrome.textEditor?.textView {
+            textView.insertText("Typed", replacementRange: NSRange(location: 0, length: (textView.string as NSString).length))
+            let children = canvas.accessibilityChildren() ?? []
+            expect(children.contains { ($0 as AnyObject) === textView }, "VoiceOver finds the text being typed",
+                   "\(children.count) children, parent \(String(describing: textView.accessibilityParent()))")
+            let item = NSMenuItem(title: "Undo Move", action: Selector(("undo:")), keyEquivalent: "z")
+            let respondsToMenus = textView.responds(to: #selector(NSMenuItemValidation.validateMenuItem(_:)))
+            let enabled = respondsToMenus ? textView.validateMenuItem(item) : textView.validateUserInterfaceItem(item)
+            expect(enabled && item.title == "Undo Typing", "the Edit menu offers to undo the typing", "\(item.title), menus \(respondsToMenus)")
+            print("DTCanvasCheck: note the text view uses \(textView.textLayoutManager == nil ? "TextKit 1" : "TextKit 2")")
+        } else {
+            expect(false, "typing starts")
+        }
+        canvas.endTextEditing(commit: false)
+
+        measureTextEditor(name: name)
+    }
+
+    /// What a look at the window found: ruler labels cut off by the corner, zone tags hard to read or over the artwork,
+    /// soft overlay lines, zones placed over each other, and the zoom control lost on a pale canvas.
+    func runVisualChecks() {
+        // A ruler label the corner would cut into ("−10" read "10") is left out, as is one the ruler's end would.
+        let span: ClosedRange<CGFloat> = CanvasRulerView.thickness...600
+        expect(!CanvasRulerView.labelFits(from: CanvasRulerView.thickness - 0.5, length: 14, in: span)
+               && CanvasRulerView.labelFits(from: CanvasRulerView.thickness, length: 14, in: span)
+               && !CanvasRulerView.labelFits(from: 590, length: 14, in: span), "ruler labels the corner or the end would cut into are left out")
+
+        // A zone's tag: dark words on the zone's color, at least 4.5:1 in light and dark mode; and only inside a zone
+        // that holds it.
+        for name in [NSAppearance.Name.aqua, .darkAqua] {
+            var ratio = 0.0
+            NSAppearance(named: name)?.performAsCurrentDrawingAppearance {
+                ratio = Self.contrast(of: OverlayColor.tagText, on: OverlayColor.zone)
+            }
+            expect(ratio >= 4.5, "a zone's tag reads in \(name == .aqua ? "light" : "dark") mode", String(format: "%.1f:1", ratio))
+        }
+        let words = CGSize(width: 50, height: 11), roomy = CGRect(x: 10, y: 10, width: 80, height: 30)
+        let tag = CardCanvasView.zoneTagRect(textSize: words, in: roomy)
+        expect(tag.map { roomy.contains($0) } == true && CardCanvasView.zoneTagRect(textSize: words, in: CGRect(x: 10, y: 10, width: 40, height: 30)) == nil
+               && CardCanvasView.zoneTagRect(textSize: words, in: CGRect(x: 10, y: 10, width: 80, height: 12)) == nil,
+               "a zone's tag goes inside the zone, or nowhere when it doesn't fit", "\(String(describing: tag))")
+
+        // The bleed and safe-area lines lie on whole device pixels at any zoom, so they're sharp.
+        if let window = canvas.window?.windowController as? BadgeWindowController {
+            var soft: [String] = []
+            for zoom in [0, 1, 4] as [CGFloat] {
+                if zoom == 0 { window.canvasController.zoomToFit() } else { window.canvasController.setZoom(zoom) }
+                for (label, outset) in [("bleed", controller.design.margins.bleed * canvas.scale), ("safe area", -controller.design.margins.safe * canvas.scale)] {
+                    let band = canvas.convertToBacking(canvas.overlayCardLine(outset: outset).insetBy(dx: -0.5, dy: -0.5))
+                    let edges = [band.minX, band.minY, band.maxX, band.maxY]
+                    if !edges.allSatisfy({ abs($0 - $0.rounded()) < 0.001 }) { soft.append(String(format: "%@ at %.2f: %@", label, canvas.scale, "\(band)")) }
+                }
+            }
+            window.canvasController.zoomToFit()
+            expect(soft.isEmpty, "the bleed and safe-area lines fall on whole device pixels", soft.joined(separator: "; "))
+        }
+
+        // A signature panel and a hologram patch added by hand start clear of each other, on every card.
+        let sizes = CardStock.standard.flatMap { [CGSize(width: $0.width, height: $0.height), CGSize(width: $0.height, height: $0.width)] }
+            + [CGSize(width: 90, height: 60), CGSize(width: 60, height: 90)]
+        let crowded = sizes.filter { size in
+            let panel = DesignController.defaultFrame(for: .signaturePanel, on: size), patch = DesignController.defaultFrame(for: .holoPatch, on: size)
+            let card = CGRect(origin: .zero, size: size)
+            return panel.intersects(patch) || !card.contains(panel) || !card.contains(patch)
+        }
+        expect(crowded.isEmpty, "a signature panel and a hologram patch start clear of each other", crowded.map { "\($0)" }.joined(separator: ", "))
+
+        // Frosted glass's zoom control has an edge and a shadow, to show on a pale canvas.
+        if !GlassLook.isLiquid, let window = canvas.window?.windowController as? BadgeWindowController,
+           let zoom = window.canvasController.view.subviews.first(where: { $0 is ZoomControl }) as? ZoomControl {
+            zoom.layoutSubtreeIfNeeded()
+            zoom.updateLayer()
+            let layer = zoom.layer
+            expect((layer?.borderWidth ?? 0) > 0 && (layer?.shadowOpacity ?? 0) > 0 && layer?.shadowPath != nil,
+                   "frosted glass's zoom control has an edge and a shadow")
+        } else {
+            print("DTCanvasCheck: note the zoom control is on Liquid Glass (-DTFrostedGlass YES checks its frosted edge)")
+        }
+    }
+
+    /// The contrast ratio (as WCAG counts it) of `text` drawn on `fill`, both as the current appearance has them.
+    static func contrast(of text: NSColor, on fill: NSColor) -> Double {
+        guard let words = text.usingColorSpace(.sRGB), let ground = fill.usingColorSpace(.sRGB) else { return 0 }
+        func linear(_ value: CGFloat) -> Double {
+            let value = Double(value)
+            return value <= 0.04045 ? value / 12.92 : pow((value + 0.055) / 1.055, 2.4)
+        }
+        func luminance(_ red: CGFloat, _ green: CGFloat, _ blue: CGFloat) -> Double {
+            0.2126 * linear(red) + 0.7152 * linear(green) + 0.0722 * linear(blue)
+        }
+        // See-through words show the fill through them.
+        let alpha = words.alphaComponent
+        let shown = luminance(words.redComponent * alpha + ground.redComponent * (1 - alpha), words.greenComponent * alpha + ground.greenComponent * (1 - alpha),
+                              words.blueComponent * alpha + ground.blueComponent * (1 - alpha))
+        let under = luminance(ground.redComponent, ground.greenComponent, ground.blueComponent)
+        return (max(shown, under) + 0.05) / (min(shown, under) + 0.05)
+    }
+
+    /// Where typed text sits compared with where the card draws it, for each alignment, spacing and fit, at a few zooms.
+    func measureTextEditor(name: Layer) {
+        guard let window = canvas.window?.windowController as? BadgeWindowController else { return }
+        let configurations: [(String, (inout TextContent) -> Void)] = [
+            ("left top", { $0.alignment = .left; $0.verticalAlignment = .top }),
+            ("center middle", { $0.alignment = .center; $0.verticalAlignment = .middle }),
+            ("right bottom", { $0.alignment = .right; $0.verticalAlignment = .bottom }),
+            ("justified wrapped", { $0.alignment = .justified; $0.verticalAlignment = .top; $0.fit = .none
+                $0.string = "Alexandra Montgomery Smithson of the Northern Office" }),
+            ("letter spacing centered", { $0.alignment = .center; $0.letterSpacing = 2 }),
+            ("letter spacing right", { $0.alignment = .right; $0.letterSpacing = -0.5 }),
+            ("line spacing", { $0.alignment = .left; $0.verticalAlignment = .top; $0.fit = .none; $0.lineSpacing = 1.5
+                $0.string = "First Line\nSecond Line" }),
+            ("line spacing middle", { $0.alignment = .center; $0.verticalAlignment = .middle; $0.fit = .none; $0.lineSpacing = 0.8
+                $0.string = "First Line\nSecond Line" }),
+            ("shrink to fit", { $0.alignment = .left; $0.fit = .shrinkToFit; $0.string = "A Much Longer Name Than Fits The Box" }),
+            ("uppercase", { $0.alignment = .left; $0.textCase = .uppercase }),
+            ("lowercase", { $0.alignment = .center; $0.textCase = .lowercase; $0.string = "FULL Name" }),
+            ("two lines bottom right", { $0.alignment = .right; $0.verticalAlignment = .bottom; $0.fit = .none
+                $0.string = "First Line\nSecond" }),
+            ("right to left", { $0.alignment = .right; $0.string = "שלום עולם" }),
+            ("emoji", { $0.alignment = .center; $0.string = "Full 😀 Name" }),
+            ("other font", { $0.font = FontSpec(name: "Georgia-Italic", family: "Georgia", size: 13) }),
+            ("missing face", { $0.font = FontSpec(name: "Georgia-NoSuchFace", family: "Georgia", size: 13) }),
+        ]
+        // Emoji are known to move (their pictures' widths don't scale with the type size): noted rather than checked. The
+        // words of a justified line can sit a little differently (Core Text spreads letters too, TextKit only spaces);
+        // its ends are checked.
+        let noted: Set<String> = ["emoji"]
+        let closeUp: Set<String> = ["left top", "center middle", "two lines bottom right"]
+        for zoom in [0, 1, 4, 16] as [CGFloat] {
+            if zoom == 0 { window.canvasController.zoomToFit() } else { window.canvasController.setZoom(zoom) }
+            let percent = canvas.scale / Units.pointsPerMillimeter * 100
+            var worst = 0.0
+            for (label, configure) in configurations where zoom < 16 || closeUp.contains(label) {
+                step { controller.editLayers([name.id], "Style") { layer in if var text = layer.text { configure(&text); layer.text = text } } }
+                if let shift = textJump(name.id) {
+                    let jump = shift.most
+                    if noted.contains(label) {
+                        print(String(format: "DTCanvasCheck: note zoom %.0f%% %@: the text moves %.0f px as typing starts (%@)", percent, label,
+                                     jump, shift.description))
+                    } else {
+                        worst = max(worst, jump)
+                        expect(jump <= 1, String(format: "zoom %.0f%% %@: the text stays put as typing starts", percent, label), shift.description)
+                    }
+                } else {
+                    expect(false, "the text can be pictured, typed and not", label)
+                }
+                undo()
+            }
+            print(String(format: "DTCanvasCheck: note at %.0f%% the text moves at most %.0f px as typing starts", percent, worst))
+        }
+        window.canvasController.zoomToFit()
+    }
+
+    /// How far each side of the box around some ink moves, in device pixels.
+    struct InkShift {
+        var left, right, top, bottom: Double
+        var most: Double { max(left, right, top, bottom) }
+        var description: String { String(format: "left %.0f, right %.0f, top %.0f, bottom %.0f px", left, right, top, bottom) }
+    }
+
+    /// How far a text layer's ink moves, in device pixels, between the card drawing it and typing starting on it. Each
+    /// picture is compared with one of the same place without the text, in the same state (typing draws a frame of its
+    /// own).
+    func textJump(_ id: LayerID) -> InkShift? {
+        guard let layer = side.layer(id: id) else { return nil }
+        controller.select([])
+        canvas.setHoveredLayer(nil)
+        let rect = canvas.viewRect(fromCard: layer.placement.frame).insetBy(dx: -10, dy: -10).integral
+        let drawn = capture(rect)
+        step { controller.editLayers([id], "Hide") { $0.isHidden = true } }
+        let drawnBare = capture(rect)
+        undo()
+        canvas.beginTextEditing(id)
+        defer { canvas.endTextEditing(commit: false) }
+        guard let textView = canvas.chrome.textEditor?.textView else { return nil }
+        textView.setSelectedRange(NSRange(location: (textView.string as NSString).length, length: 0))
+        textView.insertionPointColor = .clear
+        let typed = capture(rect)
+        textView.isHidden = true
+        let typedBare = capture(rect)
+        textView.isHidden = false
+        guard let drawn, let drawnBare, let typed, let typedBare, let drawnInk = Self.inkBox(drawn, against: drawnBare),
+              let typedInk = Self.inkBox(typed, against: typedBare) else { return nil }
+        // Bitmap rows count down from the top.
+        return InkShift(left: abs(drawnInk.minX - typedInk.minX), right: abs(drawnInk.maxX - typedInk.maxX),
+                        top: abs(drawnInk.minY - typedInk.minY), bottom: abs(drawnInk.maxY - typedInk.maxY))
+    }
+
+    /// Part of the canvas as it draws now, in device pixels.
+    func capture(_ rect: NSRect) -> NSBitmapImageRep? {
+        guard let rep = canvas.bitmapImageRepForCachingDisplay(in: rect) else { return nil }
+        canvas.cacheDisplay(in: rect, to: rep)
+        return rep
+    }
+
+    /// The box around the pixels where `picture` differs from `background` (a picture of the same place), in device
+    /// pixels.
+    static func inkBox(_ picture: NSBitmapImageRep, against background: NSBitmapImageRep) -> CGRect? {
+        guard let a = picture.bitmapData, let b = background.bitmapData, picture.pixelsWide == background.pixelsWide,
+              picture.pixelsHigh == background.pixelsHigh, picture.bytesPerRow == background.bytesPerRow,
+              picture.bitsPerPixel == background.bitsPerPixel else { return nil }
+        let bytes = picture.bitsPerPixel / 8, rowBytes = picture.bytesPerRow
+        var minX = Int.max, minY = Int.max, maxX = Int.min, maxY = Int.min
+        for y in 0..<picture.pixelsHigh {
+            for x in 0..<picture.pixelsWide {
+                let start = y * rowBytes + x * bytes
+                var difference = 0
+                for k in 0..<bytes { difference += abs(Int(a[start + k]) - Int(b[start + k])) }
+                guard difference > 60 else { continue }
+                minX = min(minX, x); maxX = max(maxX, x); minY = min(minY, y); maxY = max(maxY, y)
+            }
+        }
+        return minX <= maxX ? CGRect(x: minX, y: minY, width: maxX - minX + 1, height: maxY - minY + 1) : nil
+    }
+
+    /// A one-page PDF with the given media box.
+    static func pdf(mediaBox: String) -> Data {
+        let objects = ["<< /Type /Catalog /Pages 2 0 R >>", "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+                       "<< /Type /Page /Parent 2 0 R /MediaBox \(mediaBox) >>"]
+        var text = "%PDF-1.4\n"
+        var offsets: [Int] = []
+        for (index, object) in objects.enumerated() {
+            offsets.append(text.utf8.count)
+            text += "\(index + 1) 0 obj\n\(object)\nendobj\n"
+        }
+        let xref = text.utf8.count
+        text += "xref\n0 \(objects.count + 1)\n0000000000 65535 f \n"
+        for offset in offsets { text += String(format: "%010d 00000 n \n", offset) }
+        text += "trailer\n<< /Size \(objects.count + 1) /Root 1 0 R >>\nstartxref\n\(xref)\n%%EOF\n"
+        return Data(text.utf8)
+    }
+
+    /// A small PNG.
+    static func png() -> Data {
+        let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 8, pixelsHigh: 6, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true,
+                                   isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)
+        return rep?.representation(using: .png, properties: [:]) ?? Data()
+    }
+
+    // MARK: Event checks
+
+    /// Waits, letting the run loop go round as it does between events: undo steps made in one pass close at its end.
+    func pause(_ seconds: Double = 0.03) async {
+        try? await Task.sleep(for: .seconds(seconds))
+    }
+
+    /// Starts typing into a layer on `canvas` and replaces its text, as typing does.
+    @discardableResult
+    func type(_ string: String, into id: LayerID, on canvas: CardCanvasView? = nil) -> NSTextView? {
+        let canvas = canvas ?? self.canvas
+        canvas.beginTextEditing(id)
+        guard let textView = canvas.chrome.textEditor?.textView else { return nil }
+        textView.insertText(string, replacementRange: NSRange(location: 0, length: (textView.string as NSString).length))
+        return textView
+    }
+
+    /// Steps that need the run loop to go round between events, as it does for real: undo steps grouped by event,
+    /// saving and closing.
+    func runEventChecks() async {
+        guard let undoManager = controller.undoManager, let name = layer(named: "Name"), let photo = layer(named: "Photo Frame"),
+              let window = canvas.window?.windowController as? BadgeWindowController else { return }
+        let started = ProcessInfo.processInfo.systemUptime
+        let original = name.text?.string ?? ""
+        let photoCenter = CGPoint(x: photo.placement.frame.midX, y: photo.placement.frame.midY)
+        func nameText() -> String? { side.layer(id: name.id)?.text?.string }
+        func undoTyping() { if nameText() != original { undoManager.undo() } }
+        await pause()
+
+        // Typing ended by something that goes on to change the badge in the same event: two undo steps, so undoing
+        // the change keeps the typing.
+        type("Typed Then Guide", into: name.id)
+        await pause()
+        let guideStart = CGPoint(x: 33, y: 50), guideEnd = CGPoint(x: 40, y: 50)
+        NSApp.postEvent(mouse(.leftMouseDragged, at: guideEnd), atStart: false)
+        NSApp.postEvent(mouse(.leftMouseUp, at: guideEnd), atStart: false)
+        let guidePress = mouse(.leftMouseDown, at: guideStart)
+        canvas.chrome.textEditor?.clicked(guidePress)
+        let levelAfterTyping = undoManager.groupingLevel
+        canvas.mouseDown(with: guidePress)
+        await pause()
+        expect(levelAfterTyping == 0 && undoManager.groupsByEvent, "typing ended by a click is an undo step closed at once",
+               "grouping level \(levelAfterTyping)")
+        expect(undoManager.undoActionName == "Move Guide", "a guide dragged while typing moves", undoManager.undoActionName)
+        undoManager.undo()
+        expect(controller.design.guides.first?.position == 33 && nameText() == "Typed Then Guide",
+               "undoing a guide moved straight after typing keeps the typing", "\(nameText() ?? "-")")
+        undoTyping()
+
+        type("Typed Then Dropped", into: name.id)
+        await pause()
+        let pasteboard = NSPasteboard(name: NSPasteboard.Name("DTCanvasCheck.\(UUID().uuidString)"))
+        pasteboard.clearContents()
+        pasteboard.setData(Self.png(), forType: .png)
+        let dropPoint = canvas.convert(canvas.viewPoint(fromCard: CGPoint(x: 60, y: 45)), to: nil)
+        let count = side.layers.count
+        _ = canvas.performDragOperation(CheckDraggingInfo(pasteboard: pasteboard, location: dropPoint, window: canvas.window))
+        await pause()
+        expect(side.layers.count == count + 1 && undoManager.undoActionName == "Add Image", "a picture dropped while typing is placed",
+               undoManager.undoActionName)
+        undoManager.undo()
+        expect(side.layers.count == count && nameText() == "Typed Then Dropped", "undoing a picture dropped straight after typing keeps the typing",
+               "\(nameText() ?? "-")")
+        undoTyping()
+
+        type("Typed Then Moved", into: name.id)
+        await pause()
+        press(at: photoCenter)
+        await pause()
+        for index in 1...3 {
+            canvas.mouseDragged(with: mouse(.leftMouseDragged, at: CGPoint(x: photoCenter.x + Double(index) * 3, y: photoCenter.y), modifiers: .command))
+            await pause(0.01)
+        }
+        canvas.mouseUp(with: mouse(.leftMouseUp, at: CGPoint(x: photoCenter.x + 9, y: photoCenter.y), modifiers: .command))
+        await pause()
+        expect(undoManager.undoActionName == "Move", "a layer pressed and dragged while typing moves", undoManager.undoActionName)
+        undoManager.undo()
+        expect(side.layer(id: photo.id)?.placement == photo.placement && nameText() == "Typed Then Moved",
+               "undoing a layer moved straight after typing keeps the typing", "\(nameText() ?? "-")")
+        undoTyping()
+
+        // A picture dropped on the zoom control lands on the card under it.
+        let zoomControl = window.canvasController.view.subviews.first { $0 is ZoomControl }
+        let layersBefore = side.layers.count
+        let controlPoint = zoomControl.map { $0.convert(NSPoint(x: $0.bounds.midX, y: $0.bounds.midY), to: nil) } ?? .zero
+        let accepted = zoomControl?.performDragOperation(CheckDraggingInfo(pasteboard: pasteboard, location: controlPoint, window: canvas.window))
+        await pause()
+        expect(zoomControl?.registeredDraggedTypes.contains(.png) == true && accepted == true && side.layers.count == layersBefore + 1,
+               "a picture dropped on the zoom control is placed", "\(String(describing: accepted)) \(side.layers.count - layersBefore)")
+        if side.layers.count > layersBefore { undoManager.undo() }
+
+        // A command chosen while typing (its file finishes the typing): noted, not checked here.
+        type("Typed Then Arranged", into: name.id)
+        await pause()
+        window.dtBringToFront(nil)
+        await pause()
+        let arranged = undoManager.undoActionName
+        undoManager.undo()
+        print("DTCanvasCheck: note \(arranged) chosen while typing, then undone, leaves the typing: \(nameText() == "Typed Then Arranged")")
+        undoTyping()
+        expect(nameText() == original && side.layers.map(\.id) == controller.design.front.layers.map(\.id), "the typing checks leave the badge as it was")
+        print(String(format: "DTCanvasCheck: note undo grouping checks took %.2f s", ProcessInfo.processInfo.systemUptime - started))
+
+        await runDocumentChecks()
+        print(String(format: "DTCanvasCheck: note event checks took %.2f s", ProcessInfo.processInfo.systemUptime - started))
+    }
+
+    /// The parts of a badge's window, held weakly, to see that they go once it's closed.
+    struct WindowParts {
+        weak var document: BadgeDocument?
+        weak var windowController: BadgeWindowController?
+        weak var window: NSWindow?
+        weak var canvasController: CanvasViewController?
+        weak var canvas: CardCanvasView?
+        weak var controller: DesignController?
+
+        var alive: [String] {
+            [("document", document as AnyObject?), ("window controller", windowController), ("window", window),
+             ("canvas controller", canvasController), ("canvas", canvas), ("design controller", controller)]
+                .filter { $0.1 != nil }.map(\.0)
+        }
+    }
+
+    /// Saving and closing a second badge while typing on it, and what closing a badge leaves behind.
+    func runDocumentChecks() async {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("DTCanvasCheck-\(UUID().uuidString).dogtags")
+        let other = FileManager.default.temporaryDirectory.appendingPathComponent("DTCanvasCheck-\(UUID().uuidString).dogtags")
+        defer {
+            try? FileManager.default.removeItem(at: url)
+            try? FileManager.default.removeItem(at: other)
+        }
+        let typedIn = await saveAndCloseWhileTyping(url)
+        let edited = await editAndClose(other)
+        for _ in 1...20 where !edited.alive.isEmpty {
+            await pause(0.1)
+        }
+        expect(edited.alive.isEmpty, "closing a badge frees its window and everything in it", "still alive: \(edited.alive)")
+        print("DTCanvasCheck: note closing a badge while typing leaves alive: \(typedIn.alive)")
+    }
+
+    /// A second badge, saved to `url`, with its window: nil if it didn't open.
+    func openSecondBadge(savedTo url: URL) async -> BadgeWindowController? {
+        let document = BadgeDocument(design: SampleDesign.make())
+        NSDocumentController.shared.addDocument(document)
+        document.makeWindowControllers()
+        document.showWindows()
+        guard let window = document.windowControllers.first as? BadgeWindowController else { return nil }
+        let saved: Bool = await withCheckedContinuation { continuation in
+            document.save(to: url, ofType: BadgeFile.typeIdentifier, for: .saveAsOperation) { error in continuation.resume(returning: error == nil) }
+        }
+        return saved ? window : nil
+    }
+
+    /// Opens a badge, moves a layer and closes it, as anyone might.
+    func editAndClose(_ url: URL) async -> WindowParts {
+        guard let window = await openSecondBadge(savedTo: url), let document = window.document as? BadgeDocument,
+              let photo = window.controller.side.layers.first(where: { $0.name == "Photo Frame" }) else {
+            expect(false, "a third badge opens")
+            return WindowParts()
+        }
+        let parts = WindowParts(document: document, windowController: window, window: window.window, canvasController: window.canvasController,
+                                canvas: window.canvas, controller: window.controller)
+        window.controller.editLayers([photo.id], "Move") { $0.placement.x += 2 }
+        window.controller.select([photo.id])
+        await pause()
+        window.window?.performClose(nil)
+        await pause(0.4)
+        expect(document.windowControllers.isEmpty, "the third badge closes")
+        return parts
+    }
+
+    func saveAndCloseWhileTyping(_ url: URL) async -> WindowParts {
+        guard let window = await openSecondBadge(savedTo: url), let document = window.document as? BadgeDocument,
+              let nameID = window.controller.side.layers.first(where: { $0.name == "Name" })?.id else {
+            expect(false, "a second badge opens and saves")
+            return WindowParts()
+        }
+        let parts = WindowParts(document: document, windowController: window, window: window.window, canvasController: window.canvasController,
+                                canvas: window.canvas, controller: window.controller)
+        expect(!document.isDocumentEdited, "the second badge saves")
+        func savedName() -> String? {
+            guard let data = try? Data(contentsOf: url), let file = try? BadgeFile.read(data) else { return nil }
+            return file.design.front.layers.first { $0.name == "Name" }?.text?.string
+        }
+
+        // ⌘S while typing: the text is saved and the badge, and its window, are unedited afterwards.
+        type("Saved While Typing", into: nameID, on: window.canvas)
+        await pause()
+        expect(document.isDocumentEdited && window.window?.isDocumentEdited == true, "typing marks the badge edited",
+               "document \(document.isDocumentEdited), window \(window.window?.isDocumentEdited == true)")
+        // What File ▸ Save sends (to this badge, whichever window has the keys).
+        document.save(nil)
+        await pause(0.3)
+        expect(savedName() == "Saved While Typing", "⌘S while typing saves the text", savedName() ?? "-")
+        expect(!document.isDocumentEdited && window.window?.isDocumentEdited == false, "and leaves the badge and its window unedited",
+               "document \(document.isDocumentEdited), window \(window.window?.isDocumentEdited == true)")
+
+        // Closing while typing keeps the text.
+        type("Closed While Typing", into: nameID, on: window.canvas)
+        await pause()
+        window.window?.performClose(nil)
+        await pause(0.4)
+        expect(document.windowControllers.isEmpty, "closing while typing closes the window")
+        expect(savedName() == "Closed While Typing", "closing while typing keeps the text", savedName() ?? "-")
+        return parts
+    }
+
+    // MARK: Dragging speed
+
+    /// `-DTCanvasPerf YES`: drags a layer across a side with 150 more layers on it and prints how long each step took,
+    /// the run loop going round after each (the panels following, the canvas drawing), and how long the canvas takes
+    /// to draw all of it.
+    func measureDragging() async {
+        guard let undoManager = controller.undoManager, let photo = layer(named: "Photo Frame") else {
+            print("DTCanvasPerf: needs the sample badge (-DTSample YES)")
+            return
+        }
+        let card = controller.design.size
+        let crowd = (0..<150).map { index -> Layer in
+            let x = Double(index % 15) * card.width / 15, y = Double(index / 15) * card.height / 10
+            let placement = Placement(x: x, y: y, width: card.width / 16, height: card.height / 11)
+            if index % 3 == 0 {
+                return Layer(name: "Text \(index)", content: .text(TextContent(string: "Line \(index)")), placement: placement)
+            }
+            let shape = ShapeContent(kind: index % 2 == 0 ? .ellipse : .roundedRectangle, fill: .solid(RGBAColor(white: Double(index % 10) / 10)))
+            return Layer(name: "Shape \(index)", content: .shape(shape), placement: placement)
+        }
+        controller.insert(crowd, actionName: "Add Layers")
+        await pause(0.3)
+        canvas.display()
+        var started = ProcessInfo.processInfo.systemUptime
+        for _ in 0..<5 { canvas.display() }
+        let fullDraw = (ProcessInfo.processInfo.systemUptime - started) / 5
+
+        controller.select([photo.id])
+        let from = CGPoint(x: photo.placement.frame.midX, y: photo.placement.frame.midY)
+        canvas.mouseDown(with: mouse(.leftMouseDown, at: from))
+        await pause(0.05)
+        var steps: [Double] = []
+        for index in 1...60 {
+            let point = CGPoint(x: from.x + Double(index) * 0.6, y: from.y + sin(Double(index) / 6) * 4)
+            started = ProcessInfo.processInfo.systemUptime
+            canvas.mouseDragged(with: mouse(.leftMouseDragged, at: point, modifiers: .command))
+            // One pass of the run loop: panels, drawing.
+            await pause(0.001)
+            steps.append(ProcessInfo.processInfo.systemUptime - started)
+        }
+        canvas.mouseUp(with: mouse(.leftMouseUp, at: CGPoint(x: from.x + 36, y: from.y), modifiers: .command))
+        await pause(0.05)
+        let sorted = steps.sorted()
+        print(String(format: "DTCanvasPerf: %d layers, the whole canvas draws in %.1f ms", side.allLayers.count, fullDraw * 1000))
+        print(String(format: "DTCanvasPerf: drag steps (event, panels, drawing) median %.1f ms, slowest %.1f ms, mean %.1f ms",
+                     sorted[sorted.count / 2] * 1000, (sorted.last ?? 0) * 1000, steps.reduce(0, +) / Double(steps.count) * 1000))
+        undoManager.undo()
+        undoManager.undo()
+        print("DTCanvasPerf: done, \(side.allLayers.count) layers again")
+    }
+}
+
+/// A drag of pictures for `performDragOperation`, with a pasteboard of its own.
+private final class CheckDraggingInfo: NSObject, NSDraggingInfo {
+    let draggingPasteboard: NSPasteboard
+    let draggingLocation: NSPoint
+    let draggingSequenceNumber = Int.random(in: 1_000_000...2_000_000_000)
+    weak var draggingDestinationWindow: NSWindow?
+    var draggingFormation: NSDraggingFormation = .default
+    var animatesToDestination = false
+    var numberOfValidItemsForDrop = 1
+
+    init(pasteboard: NSPasteboard, location: NSPoint, window: NSWindow?) {
+        draggingPasteboard = pasteboard
+        draggingLocation = location
+        draggingDestinationWindow = window
+    }
+
+    var draggingSourceOperationMask: NSDragOperation { .copy }
+    var draggedImageLocation: NSPoint { draggingLocation }
+    var draggedImage: NSImage? { nil }
+    var draggingSource: Any? { nil }
+    var springLoadingHighlight: NSSpringLoadingHighlight { .none }
+    func slideDraggedImage(to screenPoint: NSPoint) {}
+    func enumerateDraggingItems(options enumOpts: NSDraggingItemEnumerationOptions = [], for view: NSView?, classes classArray: [AnyClass],
+                                searchOptions: [NSPasteboard.ReadingOptionKey: Any] = [:],
+                                using block: (NSDraggingItem, Int, UnsafeMutablePointer<ObjCBool>) -> Void) {}
+    func resetSpringLoading() {}
 }
 #endif
