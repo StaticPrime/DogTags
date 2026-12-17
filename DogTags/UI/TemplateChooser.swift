@@ -251,6 +251,7 @@ struct TemplateChooserView: View {
 private struct TemplateChoiceCell: View {
     let choice: TemplateChooserWindowController.Choice
     let isSelected: Bool
+    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         VStack(spacing: 5) {
@@ -287,12 +288,24 @@ private struct TemplateChoiceCell: View {
             Image(nsImage: picture)
                 .resizable()
                 .aspectRatio(contentMode: .fit)
+                .overlay(edge)
                 .shadow(color: .black.opacity(0.28), radius: 1.5, y: 0.5)
         } else {
             RoundedRectangle(cornerRadius: 4)
                 .fill(Color.white)
                 .aspectRatio(CGSize(width: choice.design.size.width, height: choice.design.size.height), contentMode: .fit)
+                .overlay(edge)
                 .shadow(color: .black.opacity(0.28), radius: 1.5, y: 0.5)
+        }
+    }
+
+    /// A hairline around the card in Dark Mode, where the shadow can't show where a dark card ends.
+    @ViewBuilder private var edge: some View {
+        if colorScheme == .dark {
+            GeometryReader { geometry in
+                RoundedRectangle(cornerRadius: geometry.size.width * choice.design.stock.cornerRadius / max(choice.design.size.width, 1))
+                    .strokeBorder(Color.white.opacity(0.25), lineWidth: 0.5)
+            }
         }
     }
 }
