@@ -209,6 +209,23 @@ extension BadgeWindowController {
         check(controller.selectedLayers.first?.placement.x == name.placement.x + 2, "a second paste is 2 mm along")
         step { commandsPaste(from: pasteboard) }
         check(controller.selectedLayers.first?.placement.x == name.placement.x + 4, "a third, 4 mm")
+        // Layers that would miss the card (copied from a larger one) land in its middle, and still step along.
+        Clipboard.copy([name.translated(dx: 300, dy: 200)], assets: controller.assets, to: pasteboard)
+        let cardBounds = controller.design.bounds
+        step { commandsPaste(from: pasteboard) }
+        check(controller.singleSelectedLayer.map { abs($0.footprint.midX - cardBounds.midX) < 0.01 && abs($0.footprint.midY - cardBounds.midY) < 0.01 } == true,
+              "a paste that would miss the card lands in its middle")
+        step { commandsPaste(from: pasteboard) }
+        check(controller.singleSelectedLayer.map { abs($0.footprint.midX - cardBounds.midX - 2) < 0.01 } == true, "and the next one 2 mm along")
+        undo?.undo()
+        undo?.undo()
+        var wide = header
+        wide.placement.width = 2000
+        if let png = Clipboard.picture(of: [wide], assets: controller.assets), let image = NSBitmapImageRep(data: png) {
+            check(max(image.pixelsWide, image.pixelsHigh) <= Int(Clipboard.pictureMaxPixels), "a huge selection's PNG stays within its size")
+        } else {
+            check(false, "a huge selection's PNG")
+        }
         step { delete(nil) }
         check(controller.selectedLayerIDs.isEmpty && undo?.undoActionName == "Delete", "Delete")
         pasteboard.clearContents()

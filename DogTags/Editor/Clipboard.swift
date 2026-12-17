@@ -54,7 +54,7 @@ enum Clipboard {
     }
 
     /// A PNG of the layers on their own, cropped to the box around them (and a millimeter more, for outlines), at 300
-    /// dots per inch.
+    /// dots per inch, or less when the box is over about 35 cm, so the picture stays within `pictureMaxPixels` a side.
     static func picture(of layers: [Layer], assets: AssetStore) -> Data? {
         let box = layers.map(\.footprint).reduce(CGRect.null) { $0.union($1) }
         guard !box.isNull, !box.isInfinite else { return nil }
@@ -63,9 +63,14 @@ enum Clipboard {
         let moved = layers.map { $0.translated(dx: margin - box.minX, dy: margin - box.minY) }
         let sheet = BadgeDesign(stock: .custom(width: width, height: height), orientation: width >= height ? .landscape : .portrait,
                                 front: CardSide(background: .none, layers: moved))
-        return CardRenderer.pngData(of: .front, in: sheet, assets: assets, dpi: 300,
+        let dpi = min(300, pictureMaxPixels * Units.millimetersPerInch / max(width, height))
+        return CardRenderer.pngData(of: .front, in: sheet, assets: assets, dpi: dpi,
                                     options: RenderOptions(drawsBackground: false, clipsToCard: false))
     }
+
+    /// The most pixels the copied picture has on its longer side. Layers can sit far off the card, and at 300 dpi a
+    /// selection a meter or more across would need a gigabyte or so.
+    static let pictureMaxPixels = 4096.0
 
     // MARK: Pasting
 
@@ -105,7 +110,8 @@ enum Clipboard {
     }
 
     /// The layers copied in DogTags, ready to go into the design `controller` edits: their pictures kept in it, new ids
-    /// throughout, and moved `offset` millimeters right and down.
+    /// throughout, and moved `offset` millimeters right and down. Layers that would then miss the card altogether
+    /// (copied from a larger card, say) go to its middle instead.
     static func layers(from clipboard: LayerClipboard, into controller: DesignController, offset: Double) -> [Layer] {
         var renamed: [AssetID: AssetID] = [:]
         for (key, data) in clipboard.assets {
@@ -113,11 +119,20 @@ enum Clipboard {
             let new = controller.addAsset(data, fileExtension: old.fileExtension)
             if new != old { renamed[old] = new }
         }
-        return clipboard.layers.map { layer in
-            var copy = layer.withNewIDs().translated(dx: offset, dy: offset)
+        let copies = clipboard.layers.map { layer in
+            var copy = layer.withNewIDs()
             if !renamed.isEmpty { copy = copy.withAssets(renamed) }
             return copy
         }
+        // Centered, a repeated paste still steps `offset` from the one before.
+        var dx = offset, dy = offset
+        let box = copies.map(\.footprint).reduce(CGRect.null) { $0.union($1) }
+        let card = controller.design.bounds
+        if !box.isNull, !box.isInfinite, !box.offsetBy(dx: offset, dy: offset).intersects(card) {
+            dx += card.midX - box.midX
+            dy += card.midY - box.midY
+        }
+        return copies.map { $0.translated(dx: dx, dy: dy) }
     }
 
     /// The extension a picture of this pasteboard type is kept with, if it's a kind DogTags can draw.
