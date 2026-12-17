@@ -74,23 +74,14 @@ enum MenuCheck {
 
         // Every action has someone to do it, with the badge window in front: along its responder chain as AppKit walks
         // it, then the app, its delegate and the document controller. Text commands count when the text view typing on
-        // the card does them. Commands whose areas are still being built are listed, not counted.
-        let building: Set<String> = ["dtZoomIn:", "dtZoomOut:", "dtActualSize:", "dtZoomToFit:", "dtToggleRulers:", "dtToggleGuides:",
-                                     "dtToggleSnapping:", "dtClearGuides:", "dtToggleSafeArea:", "dtToggleBleed:", "dtToggleZones:",
-                                     "dtSetUnits:"]
+        // the card does them.
         if let window = NSApp.orderedWindows.first(where: { $0.windowController is BadgeWindowController }) {
             let chain = responders(for: window)
-            var unwired: [String] = []
             for (item, path) in items {
                 guard let action = item.action, item.submenu == nil, item.target == nil else { continue }
                 if chain.contains(where: { $0.responds(to: action) }) || NSTextView.instancesRespond(to: action) { continue }
-                if building.contains(NSStringFromSelector(action)) {
-                    unwired.append(path)
-                } else {
-                    problems.append("\(path) (\(NSStringFromSelector(action))) has no responder")
-                }
+                problems.append("\(path) (\(NSStringFromSelector(action))) has no responder")
             }
-            if !unwired.isEmpty { print("DTMenuCheck: still being built: " + unwired.joined(separator: ", ")) }
         } else {
             problems.append("no badge window to check the actions with")
         }

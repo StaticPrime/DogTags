@@ -108,8 +108,12 @@ enum SidebarDemo {
 
     // MARK: Self-test
 
+    /// How many of the self-test's checks have failed: it quits with 1 if any have.
+    private static var failures = 0
+
     private static func check(_ condition: Bool, _ what: String) {
         print("SidebarDemo: \(condition ? "PASS" : "FAIL") \(what)")
+        if !condition { failures += 1 }
     }
 
     /// Each step runs in a run loop pass of its own, as clicks and keys do, so each edit is an undo step of its own.
@@ -342,7 +346,7 @@ enum SidebarDemo {
                             cardTests(controller)
                             print("SidebarDemo: done")
                             fflush(stdout)
-                            exit(0)
+                            exit(failures == 0 ? 0 : 1)
                         }
                     }
                 }

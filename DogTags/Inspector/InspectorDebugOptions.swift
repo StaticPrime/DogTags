@@ -12,7 +12,8 @@ import UniformTypeIdentifiers
 /// - `-DTInspectorScroll 400` scrolls the inspector down 400 points before the snapshot, to see its lower sections.
 /// - `-DTInspectorShowPanes YES` opens the sidebar and inspector, should an earlier run have left them collapsed.
 /// - `-DTInspectorCheck YES` runs the inspector's edits on the badge shown, prints a line for each check
-///   ("InspectorCheck: PASS …" or "InspectorCheck: FAIL …"), and undoes them. Pair it with `-DTSnapshot`, which quits.
+///   ("InspectorCheck: PASS …" or "InspectorCheck: FAIL …"), undoes them, and quits, with 1 if any check failed. With
+///   `-DTSnapshot` too, the snapshot quits instead.
 enum InspectorDebugOptions {
     private static var hasRun = false
 
@@ -91,8 +92,12 @@ enum InspectorDebugOptions {
 private struct InspectorSelfCheck {
     let controller: DesignController
 
+    /// How many checks have failed: the check quits with 1 if any have.
+    private static var failures = 0
+
     private func check(_ name: String, _ passed: Bool, _ detail: @autoclosure () -> String = "") {
         print("InspectorCheck: \(passed ? "PASS" : "FAIL") \(name)\(passed ? "" : ": " + detail())")
+        if !passed { Self.failures += 1 }
     }
 
     private func close(_ a: Double, _ b: Double, _ tolerance: Double = 1e-6) -> Bool { abs(a - b) <= tolerance }
@@ -106,7 +111,12 @@ private struct InspectorSelfCheck {
         checkEdits()
         checkGroupEdits()
         checkDial()
-        checkDamagedValues { print("InspectorCheck: done") }
+        checkDamagedValues {
+            print("InspectorCheck: done")
+            fflush(stdout)
+            // A snapshot asked for too quits once it's taken.
+            if UserDefaults.standard.string(forKey: "DTSnapshot") == nil { exit(Self.failures == 0 ? 0 : 1) }
+        }
     }
 
     private func checkNumbers() {
