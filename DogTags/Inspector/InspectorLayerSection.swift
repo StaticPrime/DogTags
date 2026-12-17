@@ -54,6 +54,7 @@ struct InspectorLayerSection: View {
                        in: 0...1, onEditingChanged: { _ in target.controller.stopContinuousEdit() })
                     .labelsHidden()
                     .controlSize(.small)
+                    .accessibilityLabel("Opacity")
                 InspectorNumberField(title: "Opacity",
                                      value: Binding(get: { opacity.wrappedValue.map { $0 * 100 } },
                                                     set: { opacity.wrappedValue = $0.map { $0 / 100 } }),
