@@ -21,14 +21,14 @@ func shadow(_ hex: UInt32, _ alpha: CGFloat, blur: CGFloat, y: CGFloat) -> NSSha
     return shadow
 }
 
-/// The light teal body's gradient (top, bottom), its base fill and the shade its shadows take.
-let body = (top: UInt32(0xE2F7F3), bottom: UInt32(0x9BDBD1), base: UInt32(0xBEEAE3), shade: UInt32(0x0B5C55))
-/// The badge's own teal: the lanyard, the header and the photo.
-let teal: UInt32 = 0x149A8E
+/// The light blue body's gradient (top, bottom), its base fill and the shade its shadows take.
+let body = (top: UInt32(0xE8F0FF), bottom: UInt32(0xA6C3F7), base: UInt32(0xC6D9FB), shade: UInt32(0x0A2A6B))
+/// The badge's own blue, the logo's: the lanyard, the header and the photo.
+let blue: UInt32 = 0x0A5ADF
 
 /// Draws the icon in a 1024x1024 design space with a top-left origin.
 func drawIcon() {
-    // Body: a light teal rounded square on the macOS icon grid (824pt body, 100pt margin).
+    // Body: a light blue rounded square on the macOS icon grid (824pt body, 100pt margin).
     let bodyRect = NSRect(x: 100, y: 100, width: 824, height: 824)
     let bodyPath = NSBezierPath(roundedRect: bodyRect, xRadius: 186, yRadius: 186)
     NSGraphicsContext.saveGraphicsState()
@@ -48,11 +48,11 @@ func drawIcon() {
         strap.move(to: top)
         strap.line(to: bottom)
         strap.lineWidth = 56
-        color(teal).setStroke()
+        color(blue).setStroke()
         strap.stroke()
         // A lighter stripe down the middle of each strap.
         strap.lineWidth = 14
-        color(0x3FC0B3).setStroke()
+        color(0x4D8BF0).setStroke()
         strap.stroke()
     }
     NSGraphicsContext.restoreGraphicsState()
@@ -85,14 +85,14 @@ func drawIcon() {
     cardPath.fill()
     NSGraphicsContext.restoreGraphicsState()
 
-    // Its header, in the badge's teal, with the slot punch the clip goes through.
+    // Its header, in the badge's blue, with the slot punch the clip goes through.
     NSGraphicsContext.saveGraphicsState()
     cardPath.addClip()
-    color(teal).setFill()
+    color(blue).setFill()
     NSRect(x: card.minX, y: card.minY, width: card.width, height: 104).fill()
     NSGraphicsContext.restoreGraphicsState()
     let slot = NSBezierPath(roundedRect: NSRect(x: middle - 42, y: card.minY + 24, width: 84, height: 24), xRadius: 12, yRadius: 12)
-    color(0x0B6E66).setFill()
+    color(0x063C9C).setFill()
     slot.fill()
     // The tongue shows in front of the slot down to its middle, as if it went through.
     NSGraphicsContext.saveGraphicsState()
@@ -103,19 +103,19 @@ func drawIcon() {
     // The photo: a head and shoulders in a rounded frame.
     let photo = NSRect(x: middle - 84, y: card.minY + 136, width: 168, height: 168)
     let photoPath = NSBezierPath(roundedRect: photo, xRadius: 24, yRadius: 24)
-    color(0xD3F1EC).setFill()
+    color(0xDCE8FE).setFill()
     photoPath.fill()
     NSGraphicsContext.saveGraphicsState()
     photoPath.addClip()
-    color(teal).setFill()
+    color(blue).setFill()
     NSBezierPath(ovalIn: NSRect(x: middle - 38, y: photo.minY + 30, width: 76, height: 76)).fill()
     NSBezierPath(ovalIn: NSRect(x: middle - 70, y: photo.minY + 116, width: 140, height: 120)).fill()
     NSGraphicsContext.restoreGraphicsState()
 
     // The name and a line under it.
-    color(0x23413E).setFill()
+    color(0x0B1F45).setFill()
     NSBezierPath(roundedRect: NSRect(x: middle - 112, y: photo.maxY + 34, width: 224, height: 30), xRadius: 15, yRadius: 15).fill()
-    color(0x9ED8CF).setFill()
+    color(0xA8C4F6).setFill()
     NSBezierPath(roundedRect: NSRect(x: middle - 76, y: photo.maxY + 84, width: 152, height: 22), xRadius: 11, yRadius: 11).fill()
     NSBezierPath(roundedRect: NSRect(x: middle - 52, y: photo.maxY + 124, width: 104, height: 22), xRadius: 11, yRadius: 11).fill()
 
