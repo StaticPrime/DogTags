@@ -86,11 +86,11 @@ extension Placement: Codable {
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        x = container.decode(.x, or: 0)
-        y = container.decode(.y, or: 0)
-        width = max(container.decode(.width, or: 10), 0)
-        height = max(container.decode(.height, or: 10), 0)
-        rotation = container.decode(.rotation, or: 0)
+        x = container.decode(.x, in: DecodingLimits.position, or: 0)
+        y = container.decode(.y, in: DecodingLimits.position, or: 0)
+        width = container.decode(.width, in: DecodingLimits.length, or: 10)
+        height = container.decode(.height, in: DecodingLimits.length, or: 10)
+        rotation = container.decodeAngle(.rotation, or: 0)
         flipsHorizontally = container.decode(.flipsHorizontally, or: false)
         flipsVertically = container.decode(.flipsVertically, or: false)
     }

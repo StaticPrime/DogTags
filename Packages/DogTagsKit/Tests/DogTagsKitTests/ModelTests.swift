@@ -65,6 +65,78 @@ import Testing
         #expect(design.front.allLayers.count == 5)
     }
 
+    @Test func numbersFromFilesStayInRangesNoBadgeGoesNear() throws {
+        // A damaged file can hold numbers as large as 1e308 anywhere.
+        let json = """
+        {"formatVersion": 1,
+         "stock": {"id": "custom", "width": 1e300, "height": 1e300, "cornerRadius": 1e300},
+         "margins": {"bleed": 1e300, "safe": -1e300},
+         "guides": [{"axis": "vertical", "position": -1e300}],
+         "front": {
+          "zones": [{"kind": "signaturePanel", "frame": {"x": -1e300, "y": 1e300, "width": 1e300, "height": -1e300}}],
+          "layers": [
+           {"name": "Shape", "placement": {"x": 1e300, "y": -1e300, "width": 1e300, "height": -1e300, "rotation": 1e300},
+            "shadow": {"offsetX": 1e300, "offsetY": -1e300, "blur": 1e300},
+            "content": {"type": "shape", "shape": {"kind": "roundedRectangle", "cornerRadius": 1e300, "stroke": {"width": 1e300},
+             "fill": {"type": "radial", "gradient": {"angle": -1e300, "centerX": 1e300, "centerY": -1e300,
+              "stops": [{"color": "#FF0000", "location": -1e300}, {"color": "#0000FF", "location": 1e300}]}}}}},
+           {"name": "Text", "placement": {"x": 0, "y": 0, "width": 10, "height": 10, "rotation": -450},
+            "content": {"type": "text", "text": {"string": "Hi", "font": {"size": 1e300}, "minimumFontSize": -1e300,
+             "lineSpacing": 1e300, "letterSpacing": -1e300, "outline": {"width": -1e300}}}},
+           {"name": "Picture", "placement": {"x": 0, "y": 0, "width": 10, "height": 10, "rotation": 720.5},
+            "content": {"type": "image", "image": {"asset": "0.png", "pixelWidth": 1e300, "pixelHeight": -1e300,
+             "maskCornerRadius": 1e300, "crop": {"x": -1e300, "y": 1e300, "width": 1e300, "height": -1e300}}}}]}}
+        """
+        let design = try JSONDecoder().decode(BadgeDesign.self, from: Data(json.utf8))
+        #expect(design.stock.width == 100_000 && design.stock.height == 100_000 && design.stock.cornerRadius == 100_000)
+        #expect(design.margins == CardMargins(bleed: 100_000, safe: 0))
+        #expect(design.guides.map(\.position) == [-100_000])
+        #expect(design.front.zones.first?.frame == Rect(x: -100_000, y: 100_000, width: 100_000, height: 0))
+
+        let layers = design.front.layers
+        #expect(layers.map(\.name) == ["Shape", "Text", "Picture"])
+        let placement = layers[0].placement
+        #expect(placement.x == 100_000 && placement.y == -100_000 && placement.width == 100_000 && placement.height == 0)
+        // Angles keep where they point, within a turn: what the app counts in eighths of a turn stays small.
+        #expect(abs(placement.rotation) < 360)
+        #expect(layers[1].placement.rotation == -90 && layers[2].placement.rotation == 0.5)
+        let shadow = try #require(layers[0].shadow)
+        #expect(shadow.offsetX == 10_000 && shadow.offsetY == -10_000 && shadow.blur == 10_000)
+        let shape = try #require(layers[0].shape)
+        #expect(shape.cornerRadius == 100_000 && shape.stroke?.width == 10_000)
+        let gradient = try #require(shape.fill.gradient)
+        #expect(abs(gradient.angle) < 360 && gradient.centerX == 1 && gradient.centerY == 0)
+        #expect(gradient.stops.map(\.location) == [0, 1])
+
+        let text = try #require(layers[1].text)
+        #expect(text.font.size == 10_000 && text.minimumFontSize == 1)
+        #expect(text.lineSpacing == 100 && text.letterSpacing == -10_000 && text.outline?.width == 0)
+        let picture = try #require(layers[2].image)
+        #expect(picture.pixelWidth == 1_000_000_000 && picture.pixelHeight == 0 && picture.maskCornerRadius == 100_000)
+        #expect(picture.crop == Rect(x: 0, y: 1, width: 1, height: 0))
+    }
+
+    @Test func numbersInRangeReadBackExactly() throws {
+        // Everything at the ends of its range (or past anything the app lets a person make) reads back as it was.
+        let stops = [GradientStop(color: .white, location: 0), GradientStop(color: .black, location: 0.37), GradientStop(color: .white, location: 1)]
+        let shape = ShapeContent(kind: .star, fill: .radialGradient(Gradient(stops: stops, angle: -359.5, centerX: 0, centerY: 1)),
+                                 stroke: Stroke(color: .black, width: 0), cornerRadius: 100_000)
+        let text = TextContent(string: "Edge", font: .default.withSize(10_000), minimumFontSize: 1, lineSpacing: 100,
+                               letterSpacing: -10_000, outline: Stroke(color: .black, width: 10_000))
+        let picture = ImageContent(asset: AssetID(rawValue: "0.png"), pixelWidth: 1_000_000_000, pixelHeight: 0.5,
+                                   crop: Rect(x: 0.25, y: 0, width: 0.5, height: 1), maskCornerRadius: 0)
+        var design = BadgeDesign(stock: .custom(width: 100_000, height: 1, cornerRadius: 100_000),
+                                 guides: [Guide(axis: .horizontal, position: -100_000)], margins: CardMargins(bleed: 100_000, safe: 0))
+        design.front.zones = [Zone(kind: .holoPatch, frame: Rect(x: 100_000, y: -100_000, width: 0, height: 100_000))]
+        design.front.layers = [
+            Layer(name: "Shape", content: .shape(shape), placement: Placement(x: -100_000, y: 100_000, width: 100_000, height: 0),
+                  shadow: Shadow(offsetX: 10_000, offsetY: -10_000, blur: 0)),
+            Layer(name: "Text", content: .text(text), placement: Placement(x: 0.001, y: -0.001, width: 0.5, height: 7, rotation: -359.999)),
+            Layer(name: "Picture", content: .image(picture), placement: Placement(x: 1, y: 2, width: 3, height: 4, rotation: 359.999)),
+        ]
+        #expect(try roundTrip(design) == design)
+    }
+
     @Test func colorsKeepEightBitsAndPureBlack() {
         #expect(RGBAColor(hex: "#000")?.isPureBlack == true)
         #expect(RGBAColor(red: 0.001, green: 0, blue: 0).isPureBlack)
@@ -87,13 +159,9 @@ import Testing
         let quarter = turned.mapped(from: box, to: wider).placement
         #expect(quarter.width == 20 && quarter.height == 20)
 
-        // A damaged file can hold an angle larger than any whole number.
-        let json = """
-        {"name": "Spun", "content": {"type": "shape", "shape": {"kind": "rectangle"}},
-         "placement": {"x": 10, "y": 10, "width": 20, "height": 10, "rotation": 1e300}}
-        """
-        let spun = try JSONDecoder().decode(Layer.self, from: Data(json.utf8))
-        #expect(spun.placement.rotation == 1e300)
+        // An angle larger than any whole number (reading a file brings angles within a turn, but code can make any).
+        let spun = Layer(name: "Spun", content: .shape(ShapeContent(kind: .rectangle)),
+                         placement: Placement(x: 10, y: 10, width: 20, height: 10, rotation: 1e300))
         let resized = spun.mapped(from: box, to: wider).placement
         #expect(resized.width == 40 && resized.height == 10)
     }

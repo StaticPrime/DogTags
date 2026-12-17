@@ -67,8 +67,9 @@ extension CardStock: Codable {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         let id = container.decode(.id, or: "cr80")
         let known = CardStock.standard(id: id) ?? .cr80
-        self.init(id: id, name: container.decode(.name, or: known.name), width: max(container.decode(.width, or: known.width), 1),
-                  height: max(container.decode(.height, or: known.height), 1),
-                  cornerRadius: max(container.decode(.cornerRadius, or: known.cornerRadius), 0))
+        self.init(id: id, name: container.decode(.name, or: known.name),
+                  width: max(container.decode(.width, in: DecodingLimits.length, or: known.width), 1),
+                  height: max(container.decode(.height, in: DecodingLimits.length, or: known.height), 1),
+                  cornerRadius: container.decode(.cornerRadius, in: DecodingLimits.length, or: known.cornerRadius))
     }
 }

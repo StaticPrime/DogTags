@@ -46,7 +46,7 @@ public struct Gradient: Hashable, Sendable {
     }
 }
 
-public struct GradientStop: Hashable, Codable, Sendable {
+public struct GradientStop: Hashable, Sendable {
     public var color: RGBAColor
     /// From 0 (the start) to 1 (the end).
     public var location: Double
@@ -140,9 +140,20 @@ extension Gradient: Codable {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         stops = container.decodeLossyArray(.stops)
         if stops.isEmpty { stops = [GradientStop(color: .white, location: 0), GradientStop(color: .black, location: 1)] }
-        angle = container.decode(.angle, or: 90)
-        centerX = container.decode(.centerX, or: 0.5)
-        centerY = container.decode(.centerY, or: 0.5)
+        angle = container.decodeAngle(.angle, or: 90)
+        centerX = container.decode(.centerX, in: DecodingLimits.fraction, or: 0.5)
+        centerY = container.decode(.centerY, in: DecodingLimits.fraction, or: 0.5)
+    }
+}
+
+extension GradientStop: Codable {
+    private enum CodingKeys: String, CodingKey { case color, location }
+
+    /// A stop needs both its color and its location; one without either is skipped.
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        color = try container.decode(RGBAColor.self, forKey: .color)
+        location = DecodingLimits.clamp(try container.decode(Double.self, forKey: .location), to: DecodingLimits.fraction)
     }
 }
 
@@ -152,7 +163,7 @@ extension Stroke: Codable {
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         color = container.decode(.color, or: .black)
-        width = container.decode(.width, or: 1)
+        width = container.decode(.width, in: DecodingLimits.thickness, or: 1)
         dash = container.decode(.dash, or: .solid)
     }
 }
@@ -163,8 +174,8 @@ extension Shadow: Codable {
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         color = container.decode(.color, or: RGBAColor(white: 0, alpha: 0.4))
-        offsetX = container.decode(.offsetX, or: 0)
-        offsetY = container.decode(.offsetY, or: 1)
-        blur = container.decode(.blur, or: 3)
+        offsetX = container.decode(.offsetX, in: DecodingLimits.offset, or: 0)
+        offsetY = container.decode(.offsetY, in: DecodingLimits.offset, or: 1)
+        blur = container.decode(.blur, in: DecodingLimits.thickness, or: 3)
     }
 }

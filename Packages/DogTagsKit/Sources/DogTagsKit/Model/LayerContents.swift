@@ -252,7 +252,7 @@ extension FontSpec: Codable {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         name = container.decode(.name, or: FontSpec.default.name)
         family = container.decode(.family, or: FontSpec.default.family)
-        size = max(container.decode(.size, or: 12), 1)
+        size = container.decode(.size, in: DecodingLimits.typeSize, or: 12)
     }
 }
 
@@ -270,9 +270,9 @@ extension TextContent: Codable {
         alignment = container.decode(.alignment, or: .center)
         verticalAlignment = container.decode(.verticalAlignment, or: .middle)
         fit = container.decode(.fit, or: .shrinkToFit)
-        minimumFontSize = container.decode(.minimumFontSize, or: 5)
-        lineSpacing = container.decode(.lineSpacing, or: 1)
-        letterSpacing = container.decode(.letterSpacing, or: 0)
+        minimumFontSize = container.decode(.minimumFontSize, in: DecodingLimits.typeSize, or: 5)
+        lineSpacing = container.decode(.lineSpacing, in: DecodingLimits.lineSpacing, or: 1)
+        letterSpacing = container.decode(.letterSpacing, in: DecodingLimits.offset, or: 0)
         textCase = container.decode(.textCase, or: .asTyped)
         isUnderlined = container.decode(.isUnderlined, or: false)
         outline = container.decode(.outline, or: nil)
@@ -288,11 +288,12 @@ extension ImageContent: Codable {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         asset = try container.decode(AssetID.self, forKey: .asset)
         scaling = container.decode(.scaling, or: .fill)
-        crop = container.decode(.crop, or: .unit)
+        crop = DecodingLimits.clamp(container.decode(.crop, or: .unit), position: DecodingLimits.fraction,
+                                    size: DecodingLimits.fraction)
         mask = container.decode(.mask, or: .none)
-        maskCornerRadius = container.decode(.maskCornerRadius, or: 3)
-        pixelWidth = container.decode(.pixelWidth, or: 1)
-        pixelHeight = container.decode(.pixelHeight, or: 1)
+        maskCornerRadius = container.decode(.maskCornerRadius, in: DecodingLimits.length, or: 3)
+        pixelWidth = container.decode(.pixelWidth, in: DecodingLimits.pixels, or: 1)
+        pixelHeight = container.decode(.pixelHeight, in: DecodingLimits.pixels, or: 1)
         originalName = container.decode(.originalName, or: nil)
     }
 }
@@ -305,7 +306,7 @@ extension ShapeContent: Codable {
         kind = container.decode(.kind, or: .rectangle)
         fill = container.decode(.fill, or: .none)
         stroke = container.decode(.stroke, or: nil)
-        cornerRadius = container.decode(.cornerRadius, or: 2)
+        cornerRadius = container.decode(.cornerRadius, in: DecodingLimits.length, or: 2)
         sides = min(max(container.decode(.sides, or: 5), 3), 64)
     }
 }

@@ -59,9 +59,10 @@ public enum BadgeFileError: Error, LocalizedError, Equatable {
 /// Reading is careful with damaged and hostile files. A file that isn't a ZIP archive, has no `badge.json`, or whose
 /// `badge.json` isn't a JSON object with a `formatVersion`, is `notABadge`; a `badge.json` that can't be read (a wrong
 /// checksum, broken compressed data, past the limits) is `damaged`. A picture that can't be read is left out and listed
-/// in `missingAssets`, and the design still opens. An archive whose central directory is missing or broken (a file cut
-/// short, say) is read from its local headers. `ZipLimits` caps the entry count, each entry's size, the total size and
-/// the compression ratio, against zip bombs; writing keeps to the same limits, so whatever DogTags saves it can open.
+/// in `missingAssets`, and the design still opens. The design's numbers are kept to ranges far past anything a badge
+/// needs (`DecodingLimits`). An archive whose central directory is missing or broken (a file cut short, say) is read
+/// from its local headers. `ZipLimits` caps the entry count, each entry's size, the total size and the compression
+/// ratio, against zip bombs; writing keeps to the same limits, so whatever DogTags saves it can open.
 public enum BadgeFile {
     /// The file name extension, without the dot.
     public static let fileExtension = "dogtags"

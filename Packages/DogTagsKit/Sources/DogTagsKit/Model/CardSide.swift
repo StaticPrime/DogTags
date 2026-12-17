@@ -183,6 +183,7 @@ extension Zone: Codable {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         kind = try container.decode(ZoneKind.self, forKey: .kind)
         id = container.decode(.id, or: UUID())
-        frame = container.decode(.frame, or: nil)
+        let frame: Rect? = container.decode(.frame, or: nil)
+        self.frame = frame.map { DecodingLimits.clamp($0, position: DecodingLimits.position, size: DecodingLimits.length) }
     }
 }

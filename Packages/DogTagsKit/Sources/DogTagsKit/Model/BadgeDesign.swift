@@ -148,7 +148,7 @@ extension Guide: Codable {
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         axis = try container.decode(Axis.self, forKey: .axis)
-        position = try container.decode(Double.self, forKey: .position)
+        position = DecodingLimits.clamp(try container.decode(Double.self, forKey: .position), to: DecodingLimits.position)
         id = container.decode(.id, or: UUID())
     }
 }
@@ -158,7 +158,7 @@ extension CardMargins: Codable {
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        bleed = max(container.decode(.bleed, or: 1), 0)
-        safe = max(container.decode(.safe, or: 3), 0)
+        bleed = container.decode(.bleed, in: DecodingLimits.length, or: 1)
+        safe = container.decode(.safe, in: DecodingLimits.length, or: 3)
     }
 }
