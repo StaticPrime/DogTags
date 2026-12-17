@@ -135,11 +135,13 @@ import Testing
         context.translateBy(x: 0, y: CGFloat(context.height))
         context.scaleBy(x: scale, y: -scale)
         CardRenderer.draw(.front, of: design, assets: assets, in: context)
-        let start = ContinuousClock.now
+        // This thread's processor time rather than the clock's: other tests running at the same time (far slower under a
+        // sanitizer) add to how long the draws take on the clock, but not to the work they do.
+        let start = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
         for _ in 0..<100 {
             CardRenderer.draw(.front, of: design, assets: assets, in: context)
         }
-        let elapsed = ContinuousClock.now - start
-        #expect(elapsed < .seconds(1), "100 draws took \(elapsed)")
+        let seconds = Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - start) / 1e9
+        #expect(seconds < 1, "100 draws took \(seconds) seconds")
     }
 }
