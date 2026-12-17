@@ -1,5 +1,4 @@
 import CoreGraphics
-import CoreText
 import Foundation
 import ImageIO
 
@@ -15,101 +14,78 @@ public struct RenderOptions: Sendable {
     public var omittedLayers: Set<LayerID>
     /// Draw layers marked preview only (on screen, yes; when printing, no).
     public var includesPreviewOnly: Bool
+    /// Draw pictures from copies sized to the destination's pixels, and PDF artwork as bitmaps of that size, so big
+    /// photos and detailed artwork don't slow the canvas down. Off for printing and PDFs, which get pictures at a
+    /// print resolution and artwork as vectors.
+    public var screenSizedPictures: Bool
 
     public init(drawsBackground: Bool = true, clipsToCard: Bool = true, bleed: Double = 0, omittedLayers: Set<LayerID> = [],
-                includesPreviewOnly: Bool = true) {
+                includesPreviewOnly: Bool = true, screenSizedPictures: Bool = false) {
         self.drawsBackground = drawsBackground
         self.clipsToCard = clipsToCard
         self.bleed = bleed
         self.omittedLayers = omittedLayers
         self.includesPreviewOnly = includesPreviewOnly
+        self.screenSizedPictures = screenSizedPictures
     }
 
     /// For the screen.
-    public static let screen = RenderOptions()
+    public static let screen = RenderOptions(screenSizedPictures: true)
     /// For printing and exporting.
     public static let print = RenderOptions(includesPreviewOnly: false)
 }
 
 /// Draws badges: one renderer for the canvas, thumbnails, exported pictures and PDFs, and printing.
 ///
-/// PLACEHOLDER (renderer worker): this draws only solid backgrounds, plain shapes, single-line text and pictures,
-/// enough for the canvas to show something until the real renderer lands. The signatures are the contract.
+/// Layers are drawn back to front, each placed by its transform, then faded, blended and shadowed as a whole (see
+/// `RenderLayers`). Text is laid out by Core Text, pictures come from ImageIO (PDFs as vectors), and decoded pictures,
+/// fonts and text layouts are kept between drawings, so the canvas can redraw the whole card on every mouse drag.
+/// Everything is safe to call from any thread.
 public enum CardRenderer {
     /// Draws a side of the card into `context`, whose user space is in millimeters with the origin at the card's
     /// top-left corner and y running down (the caller sets that up).
     public static func draw(_ side: SideKind, of design: BadgeDesign, assets: AssetStore, in context: CGContext,
                             options: RenderOptions = .screen) {
         let card = design[side]
-        let bounds = design.bounds.insetBy(dx: -options.bleed, dy: -options.bleed)
+        let trim = design.bounds
+        let bleed = options.bleed.isFinite ? max(options.bleed, 0) : 0
         context.saveGState()
         defer { context.restoreGState() }
         if options.clipsToCard {
-            let radius = min(design.stock.cornerRadius, bounds.width / 2, bounds.height / 2)
-            context.addPath(CGPath(roundedRect: bounds, cornerWidth: radius, cornerHeight: radius, transform: nil))
+            context.addPath(RenderShapes.cardOutline(trim, cornerRadius: design.stock.cornerRadius, bleed: bleed))
             context.clip()
         }
-        if options.drawsBackground, case let .solid(color) = card.background {
-            context.setFillColor(color.cgColor)
-            context.fill(bounds)
+        if options.drawsBackground {
+            // A gradient runs across the card itself and carries on into the bleed.
+            let outer = trim.insetBy(dx: -bleed, dy: -bleed)
+            RenderPaint.fill(card.background, path: CGPath(rect: outer, transform: nil), frame: trim, in: context)
         }
-        for layer in card.layers { drawLayer(layer, assets: assets, in: context, options: options) }
+        let pass = RenderPass(context: context, assets: assets, options: options)
+        for layer in card.layers { RenderLayers.draw(layer, pass: pass) }
     }
 
-    private static func drawLayer(_ layer: Layer, assets: AssetStore, in context: CGContext, options: RenderOptions) {
-        guard !layer.isHidden, !options.omittedLayers.contains(layer.id),
-              options.includesPreviewOnly || layer.channel != .previewOnly else { return }
-        context.saveGState()
-        defer { context.restoreGState() }
-        context.setAlpha(layer.opacity)
-        context.setBlendMode(layer.blendMode.cgBlendMode)
-        if let group = layer.group {
-            for child in group.layers { drawLayer(child, assets: assets, in: context, options: options) }
-            return
-        }
-        context.concatenate(layer.placement.transform)
-        let rect = CGRect(x: 0, y: 0, width: layer.placement.width, height: layer.placement.height)
-        switch layer.content {
-        case let .shape(shape):
-            let path = shape.kind == .ellipse ? CGPath(ellipseIn: rect, transform: nil) : CGPath(rect: rect, transform: nil)
-            if case let .solid(color) = shape.fill {
-                context.setFillColor(color.cgColor)
-                context.addPath(path)
-                context.fillPath()
-            }
-        case let .text(text):
-            let font = CTFontCreateWithName(text.font.name as CFString, Units.millimeters(fromPoints: text.font.size), nil)
-            let attributes = [kCTFontAttributeName: font, kCTForegroundColorAttributeName: text.color.cgColor] as CFDictionary
-            let line = CTLineCreateWithAttributedString(CFAttributedStringCreate(nil, text.displayString as CFString, attributes))
-            let width = CTLineGetTypographicBounds(line, nil, nil, nil)
-            context.translateBy(x: (rect.width - width) / 2, y: rect.height / 2 + CTFontGetAscent(font) / 2)
-            context.scaleBy(x: 1, y: -1)
-            context.textPosition = .zero
-            CTLineDraw(line, context)
-        case let .image(image):
-            guard let data = assets[image.asset], let source = CGImageSourceCreateWithData(data as CFData, nil),
-                  let picture = CGImageSourceCreateImageAtIndex(source, 0, nil) else { return }
-            context.translateBy(x: 0, y: rect.height)
-            context.scaleBy(x: 1, y: -1)
-            context.draw(picture, in: rect)
-        case .group:
-            break
-        }
-    }
+    /// The pixel layout of the bitmaps the renderer makes: 8-bit sRGB with premultiplied alpha.
+    static let bitmapInfo = CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue
+
+    /// The most pixels a side's bitmap has along each edge.
+    static let largestImage = 16_384
 
     /// A side as a bitmap at `dpi` dots per inch, the bleed included.
     public static func image(of side: SideKind, in design: BadgeDesign, assets: AssetStore, dpi: Double,
                              options: RenderOptions = .print) -> CGImage? {
-        let size = design.size
-        let width = Int(Units.pixels(fromMillimeters: size.width + options.bleed * 2, dpi: dpi).rounded())
-        let height = Int(Units.pixels(fromMillimeters: size.height + options.bleed * 2, dpi: dpi).rounded())
-        guard width > 0, height > 0, let space = CGColorSpace(name: CGColorSpace.sRGB),
-              let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0, space: space,
-                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
-        let scale = Units.pixels(fromMillimeters: 1, dpi: dpi)
-        context.translateBy(x: 0, y: CGFloat(height))
-        context.scaleBy(x: scale, y: -scale)
-        context.translateBy(x: options.bleed, y: options.bleed)
+        let bleed = options.bleed.isFinite ? max(options.bleed, 0) : 0
+        let width = design.size.width + bleed * 2, height = design.size.height + bleed * 2
+        guard dpi.isFinite, dpi > 0 else { return nil }
+        let pixelsWide = Int(Units.pixels(fromMillimeters: width, dpi: dpi).rounded())
+        let pixelsHigh = Int(Units.pixels(fromMillimeters: height, dpi: dpi).rounded())
+        guard pixelsWide > 0, pixelsHigh > 0, pixelsWide <= largestImage, pixelsHigh <= largestImage,
+              let context = CGContext(data: nil, width: pixelsWide, height: pixelsHigh, bitsPerComponent: 8, bytesPerRow: 0,
+                                      space: RenderPaint.sRGB, bitmapInfo: bitmapInfo) else { return nil }
+        context.interpolationQuality = .high
+        // Whole pixels: the card (and its bleed) fills the bitmap exactly, from its top-left corner down.
+        context.translateBy(x: 0, y: CGFloat(pixelsHigh))
+        context.scaleBy(x: CGFloat(pixelsWide) / width, y: -CGFloat(pixelsHigh) / height)
+        context.translateBy(x: bleed, y: bleed)
         draw(side, of: design, assets: assets, in: context, options: options)
         return context.makeImage()
     }
@@ -120,28 +96,32 @@ public enum CardRenderer {
         guard let image = image(of: side, in: design, assets: assets, dpi: dpi, options: options) else { return nil }
         let data = NSMutableData()
         guard let destination = CGImageDestinationCreateWithData(data, "public.png" as CFString, 1, nil) else { return nil }
-        CGImageDestinationAddImage(destination, image, nil)
+        let properties = [kCGImagePropertyDPIWidth: dpi, kCGImagePropertyDPIHeight: dpi] as CFDictionary
+        CGImageDestinationAddImage(destination, image, properties)
         return CGImageDestinationFinalize(destination) ? data as Data : nil
     }
 
     /// A PDF with a page for each of `sides`, each the size of the card plus the bleed, its text and shapes kept as
-    /// vectors.
+    /// vectors. Each page's trim box is the card; with a bleed, its bleed box is the whole page.
     public static func pdfData(of sides: [SideKind], in design: BadgeDesign, assets: AssetStore,
                                options: RenderOptions = .print) -> Data {
         let data = NSMutableData()
+        let bleed = options.bleed.isFinite ? max(options.bleed, 0) : 0
         let size = design.size
-        let points = CGSize(width: Units.points(fromMillimeters: size.width + options.bleed * 2),
-                            height: Units.points(fromMillimeters: size.height + options.bleed * 2))
-        var box = CGRect(origin: .zero, size: points)
+        let points = Units.pointsPerMillimeter
+        var media = CGRect(x: 0, y: 0, width: (size.width + bleed * 2) * points, height: (size.height + bleed * 2) * points)
+        let trim = CGRect(x: bleed * points, y: bleed * points, width: size.width * points, height: size.height * points)
+        let info = [kCGPDFContextCreator: "DogTags"] as CFDictionary
         guard let consumer = CGDataConsumer(data: data as CFMutableData),
-              let context = CGContext(consumer: consumer, mediaBox: &box, nil) else { return Data() }
+              let context = CGContext(consumer: consumer, mediaBox: &media, info) else { return Data() }
         for side in sides {
-            context.beginPDFPage(nil)
+            var page: [CFString: Any] = [kCGPDFContextMediaBox: boxData(media), kCGPDFContextTrimBox: boxData(trim)]
+            if bleed > 0 { page[kCGPDFContextBleedBox] = boxData(media) }
+            context.beginPDFPage(page as CFDictionary)
             context.saveGState()
-            let scale = Units.pointsPerMillimeter
-            context.translateBy(x: 0, y: points.height)
-            context.scaleBy(x: scale, y: -scale)
-            context.translateBy(x: options.bleed, y: options.bleed)
+            context.translateBy(x: 0, y: media.height)
+            context.scaleBy(x: points, y: -points)
+            context.translateBy(x: bleed, y: bleed)
             draw(side, of: design, assets: assets, in: context, options: options)
             context.restoreGState()
             context.endPDFPage()
@@ -150,9 +130,16 @@ public enum CardRenderer {
         return data as Data
     }
 
+    /// A page box as the PDF context takes it.
+    private static func boxData(_ rect: CGRect) -> CFData {
+        var rect = rect
+        return withUnsafeBytes(of: &rect) { Data($0) } as CFData
+    }
+
     /// A small picture of a side for lists and choosers, at most `maxPixelSize` on its long edge.
     public static func thumbnail(of side: SideKind, in design: BadgeDesign, assets: AssetStore, maxPixelSize: Double) -> CGImage? {
         let longEdge = max(design.size.width, design.size.height)
+        guard longEdge > 0, maxPixelSize.isFinite, maxPixelSize >= 1 else { return nil }
         let dpi = maxPixelSize / (longEdge / Units.millimetersPerInch)
         return image(of: side, in: design, assets: assets, dpi: dpi, options: .screen)
     }
@@ -160,6 +147,8 @@ public enum CardRenderer {
     /// The type size, in points, a text layer is drawn at once it's shrunk to fit its box (its own size when it fits
     /// or doesn't shrink).
     public static func fittedFontSize(for text: TextContent, width: Double, height: Double) -> Double {
-        text.font.size
+        let points = Units.pointsPerMillimeter
+        let width = width.isFinite ? width * points : 0, height = height.isFinite ? height * points : 0
+        return RenderTextCache.shared.fittedSize(text, width: width, height: height)
     }
 }
