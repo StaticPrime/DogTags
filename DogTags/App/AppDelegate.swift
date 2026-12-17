@@ -1,19 +1,39 @@
 import AppKit
 import DogTagsKit
 
-// PLACEHOLDER (family port worker): updates, About and Settings come over from the family.
-
 final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationWillFinishLaunching(_ notification: Notification) {
         // Made first, so it's the shared document controller.
         _ = BadgeDocumentController()
         NSApp.mainMenu = MenuBuilder.makeMainMenu()
         UserDefaults.standard.register(defaults: ["NSFullScreenMenuItemEverywhere": false])
+        // The splash screen and the update check, before any badge opens.
+        UpdateController.shared.start()
+    }
+
+    // MARK: Opening badges, once DogTags has opened (see UpdateController)
+
+    func application(_ application: NSApplication, open urls: [URL]) {
+        UpdateController.shared.whenLaunched(opening: urls)
+    }
+
+    func applicationOpenUntitledFile(_ sender: NSApplication) -> Bool {
+        UpdateController.shared.whenLaunchedOpenUntitled()
+        return true
+    }
+
+    /// Never while macOS's installer is changing the app.
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        UpdateController.shared.isInstalling ? .terminateCancel : .terminateNow
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        // AppKit opens no untitled badge while the splash screen is up, so the update controller does, when this launch
+        // is one that would have.
+        UpdateController.shared.launchIsDefault = notification.userInfo?[NSApplication.launchIsDefaultUserInfoKey] as? Bool ?? false
         #if DEBUG
         DebugLaunchOptions.runIfRequested()
+        AboutWindowController.showIfRequested()
         #endif
     }
 
@@ -21,5 +41,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationSupportsSecureRestorableState(_ app: NSApplication) -> Bool { true }
 
-    @objc func showAboutWindow(_ sender: Any?) { NSApp.orderFrontStandardAboutPanel(sender) }
+    // MARK: The DogTags menu
+
+    @objc func showAboutWindow(_ sender: Any?) { AboutWindowController.show() }
+
+    /// DogTags ▸ Check for Updates…: what it finds shows on the window in front.
+    @objc func checkForUpdates(_ sender: Any?) {
+        UpdateController.shared.checkForUpdates(in: NSApp.mainWindow ?? NSApp.keyWindow)
+    }
+
+    @objc func showSettings(_ sender: Any?) { SettingsWindowController.show() }
 }
