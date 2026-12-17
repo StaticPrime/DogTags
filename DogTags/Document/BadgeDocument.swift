@@ -57,8 +57,33 @@ final class BadgeDocument: NSDocument {
     private func apply(_ file: BadgeFileContents) {
         design = file.design
         assets = file.assets
+        missingAssets = file.missingAssets
         undoManager?.removeAllActions()
         onReload?()
+        // Revert: the window is already up.
+        if !windowControllers.isEmpty { DispatchQueue.main.async { self.warnAboutMissingPictures() } }
+    }
+
+    /// Pictures the file names but couldn't give back, told to the person once the window is up.
+    private var missingAssets: Set<AssetID> = []
+
+    override func showWindows() {
+        super.showWindows()
+        warnAboutMissingPictures()
+    }
+
+    /// Says once that some pictures couldn't be read. The badge still opens, and their layers draw as gray
+    /// placeholders until a picture is chosen again.
+    private func warnAboutMissingPictures() {
+        guard !missingAssets.isEmpty, let window = windowControllers.first?.window else { return }
+        let count = missingAssets.count
+        missingAssets = []
+        let alert = NSAlert()
+        alert.messageText = count == 1 ? "A picture in this badge couldn’t be read."
+            : "\(count) pictures in this badge couldn’t be read."
+        alert.informativeText = "The layers that use them show a gray placeholder. Select one and choose Replace Image "
+            + "in the inspector to pick the picture again."
+        alert.beginSheetModal(for: window)
     }
 
     /// True while macOS autosaves: text being typed stays in its editor until the person finishes.

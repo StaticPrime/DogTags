@@ -165,9 +165,10 @@ enum MenuBuilder {
         menu.addItem(item("Duplicate", #selector(BadgeCommands.dtDuplicate(_:)), "d"))
         menu.addItem(.separator())
 
+        // ⌘; and ⇧⌘; (the same keys as ⌘:) belong to View ▸ Show Guides and Snap to Guides.
         let spelling = NSMenu(title: "Spelling and Grammar")
-        spelling.addItem(item("Show Spelling and Grammar", #selector(NSText.showGuessPanel(_:)), ":"))
-        spelling.addItem(item("Check Document Now", #selector(NSText.checkSpelling(_:)), ";"))
+        spelling.addItem(item("Show Spelling and Grammar", #selector(NSText.showGuessPanel(_:))))
+        spelling.addItem(item("Check Document Now", #selector(NSText.checkSpelling(_:))))
         spelling.addItem(.separator())
         spelling.addItem(item("Check Spelling While Typing", #selector(NSTextView.toggleContinuousSpellChecking(_:))))
         spelling.addItem(item("Check Grammar With Spelling", #selector(NSTextView.toggleGrammarChecking(_:))))
