@@ -19,4 +19,4 @@ rest of DogTags.
 | What | Where | License |
 |---|---|---|
 | The update check, and the service that installs updates (PuggleUpdate), shared with the other PuggleSoft apps | `Packages/DogTagsKit/Sources/PuggleUpdate/`, `UpdateInstaller/`, `DogTags/Updates/` | GNU General Public License, version 3 ([LICENSE](LICENSE)) |
-| ZIP reading and writing, for `.dogtags` files, from PuggleSheets | `Packages/DogTagsKit/Sources/DogTagsKit/Format/` | GNU General Public License, version 3 ([LICENSE](LICENSE)) |
+| ZIP reading and writing, for `.dogtags` files, from PuggleSheets | `Packages/DogTagsKit/Sources/DogTagsKit/Zip/` | GNU General Public License, version 3 ([LICENSE](LICENSE)) |

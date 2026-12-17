@@ -51,7 +51,8 @@ public enum BadgeFileError: Error, LocalizedError, Equatable {
 ///   extension). Pictures that are compressed already (PNG, JPEG, HEIC…) are stored as they are; others are deflated
 ///   when that saves space. A picture whose name isn't the hash of its bytes is read under the name it should have,
 ///   and the layers showing it are changed to match.
-/// - `preview.png`: the front, about 512 pixels on its long edge, for Finder and Quick Look. Optional.
+/// - `preview.png`: the front, about 512 pixels on its long edge, a picture of the badge for anything that looks
+///   inside the file. Optional.
 ///
 /// Entries DogTags doesn't know are ignored, so later versions can add their own (cardholder records will go under
 /// `records/`).
