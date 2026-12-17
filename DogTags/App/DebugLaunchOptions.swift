@@ -29,6 +29,7 @@ enum DebugLaunchOptions {
                 openedWindow = document?.windowControllers.first as? BadgeWindowController
             }
         }
+        if defaults.bool(forKey: "DTSelfTest") { SelfTest.start() }
         guard let name = defaults.string(forKey: "DTSnapshot") else { return }
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
             guard let controller = window else { return }
