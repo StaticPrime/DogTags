@@ -145,7 +145,9 @@ DogTags/                  the app
   Canvas/                 the card canvas: drawing, the mouse and keyboard, typing, overlays
   Sidebar/                the layers list
   Inspector/              the inspector
-  UI/                     the window and its toolbar, the menu bar, glass, About and Settings
+  Printing/               printing on the card's own paper, and the PDF and PNG exports
+  UI/                     the window and its toolbar, the menu bar, the template chooser, the shortcuts panel, glass,
+                          About and Settings
   Updates/                the update check, the splash screen and the update banner
   Resources/              the asset catalog (the app icon)
 Packages/DogTagsKit/      the badge model, the .dogtags format and the renderer, and PuggleUpdate
