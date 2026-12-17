@@ -99,13 +99,18 @@ struct SidebarLayerRow: View, Equatable {
             }
             .opacity(faded ? 0.45 : 1)
             Spacer(minLength: 0)
-            toggle(isOn: info.isLocked, on: "lock.fill", off: "lock.open",
-                   help: info.isLocked ? "Unlock Layer" : "Lock Layer") {
-                model.setLocked(!info.isLocked, [info.id])
+            // Left out rather than made clear while they're off, so they take no room from the name.
+            if info.isLocked || isHovered {
+                toggle(isOn: info.isLocked, on: "lock.fill", off: "lock.open",
+                       help: info.isLocked ? "Unlock Layer" : "Lock Layer") {
+                    model.setLocked(!info.isLocked, [info.id])
+                }
             }
-            toggle(isOn: info.isHidden, on: "eye.slash", off: "eye",
-                   help: info.isHidden ? "Show Layer" : "Hide Layer") {
-                model.setHidden(!info.isHidden, [info.id])
+            if info.isHidden || isHovered {
+                toggle(isOn: info.isHidden, on: "eye.slash", off: "eye",
+                       help: info.isHidden ? "Show Layer" : "Hide Layer") {
+                    model.setHidden(!info.isHidden, [info.id])
+                }
             }
         }
         .contentShape(Rectangle())
@@ -119,18 +124,15 @@ struct SidebarLayerRow: View, Equatable {
         .accessibilityAction(named: "Rename") { model.beginRename(info.id) }
     }
 
-    /// The eye or the lock: shown while the pointer is over the row, or always while it's on.
+    /// The eye or the lock, put in the row while the pointer is over it or while it's on.
     private func toggle(isOn: Bool, on: String, off: String, help: String, action: @escaping () -> Void) -> some View {
-        let shown = isOn || isHovered
-        return Button(action: action) {
+        Button(action: action) {
             Image(systemName: isOn ? on : off)
                 .frame(width: 16)
         }
         .buttonStyle(.borderless)
         .foregroundStyle(.secondary)
         .help(help)
-        .opacity(shown ? 1 : 0)
-        .allowsHitTesting(shown)
         .accessibilityHidden(true)
     }
 

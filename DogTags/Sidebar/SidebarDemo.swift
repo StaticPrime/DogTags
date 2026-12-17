@@ -338,6 +338,7 @@ enum SidebarDemo {
                 inspectorDragTests(controller, window: window) {
                     cardSideTests(controller, window: window) {
                         gestureTests(controller, window: window) {
+                            rowTests(model)
                             cardTests(controller)
                             print("SidebarDemo: done")
                             fflush(stdout)
@@ -536,6 +537,23 @@ enum SidebarDemo {
                 next()
             },
         ])
+    }
+
+    /// A row keeps room for the lock and the eye only while they're on, so a long name isn't cut short for buttons
+    /// that aren't there.
+    private static func rowTests(_ model: SidebarModel) {
+        guard let title = model.controller.side.allLayers.first(where: { $0.name == "Title" }) else {
+            return check(false, "found a layer for the rows")
+        }
+        func width(locked: Bool, hidden: Bool) -> CGFloat {
+            var info = SidebarRowInfo(title)
+            info.isLocked = locked
+            info.isHidden = hidden
+            return NSHostingView(rootView: SidebarLayerRow(info: info, model: model)).fittingSize.width
+        }
+        let plain = width(locked: false, hidden: false), locked = width(locked: true, hidden: false)
+        let both = width(locked: true, hidden: true)
+        check(locked > plain + 12 && both > locked + 12, "a row keeps room only for the buttons that are on")
     }
 
     /// The card inspector's size, zone and margin rules.
