@@ -51,7 +51,8 @@ extension BadgeTemplates {
     static func membershipCard() -> BadgeTemplate {
         typealias P = TemplateParts
         let deep = "#1E1B4B", indigo = "#3730A3", gold = "#E9B949", lavender = P.color("#E0E7FF")
-        let gill = "Gill Sans"
+        // Gill Sans draws 1 like a capital I, so lines with digits use Avenir Next.
+        let gill = "Gill Sans", avenir = "Avenir Next"
         let front = CardSide(background: P.linear(deep, indigo, angle: 30), layers: [
             P.shape("Glow", .ellipse, CGRect(x: 41, y: 6, width: 44.6, height: 44.6), fill: .solid(.white), opacity: 0.06),
             P.shape("Ring", .ellipse, CGRect(x: 51, y: -1, width: 34.6, height: 34.6), fill: .none,
@@ -63,17 +64,17 @@ extension BadgeTemplates {
             P.shape("Emblem", .star, CGRect(x: 73.6, y: 5, width: 8, height: 8), fill: P.linear(gold, "#C99A2E", angle: 90), sides: 5),
             P.text("Name", "Full Name", CGRect(x: 6, y: 28, width: 60, height: 7), font: P.font("GillSans-SemiBold", gill, 14),
                    color: .white),
-            P.text("Member Since", "Member Since 2027", CGRect(x: 6, y: 35.5, width: 40, height: 4.5), font: P.font("GillSans", gill, 7.5),
+            P.text("Member Since", "Member Since 2027", CGRect(x: 6, y: 35.5, width: 40, height: 4.5), font: P.font("AvenirNext-Regular", avenir, 7),
                    color: lavender),
-            P.text("Valid Through", "Valid Through 12/2027", CGRect(x: 6, y: 41, width: 40, height: 4.5), font: P.font("GillSans", gill, 7.5),
+            P.text("Valid Through", "Valid Through 12/2027", CGRect(x: 6, y: 41, width: 40, height: 4.5), font: P.font("AvenirNext-Regular", avenir, 7),
                    color: lavender),
             P.shape("ID Panel", .roundedRectangle, CGRect(x: 53.6, y: 38.5, width: 27, height: 8.5), fill: .solid(.white), cornerRadius: 1.5),
-            P.idNumber(CGRect(x: 54.6, y: 39.75, width: 25, height: 6), font: P.font("GillSans-SemiBold", gill, 9), alignment: .center),
+            P.idNumber(CGRect(x: 54.6, y: 39.75, width: 25, height: 6), font: P.font("AvenirNext-DemiBold", avenir, 8.5), alignment: .center),
         ])
         let signature = P.signaturePanel(CGRect(x: 6, y: 20, width: 48, height: 8.5), caption: "Authorized Signature",
                                          captionColor: "#6B7280", font: P.font("GillSans", gill, 5.5))
         let back = CardSide(background: .solid(P.color("#F5F6FB")), layers: signature.layers + [
-            P.idNumber(CGRect(x: 58, y: 21.25, width: 21.6, height: 6), font: P.font("GillSans-SemiBold", gill, 8), alignment: .right),
+            P.idNumber(CGRect(x: 58, y: 21.25, width: 21.6, height: 6), font: P.font("AvenirNext-DemiBold", avenir, 7.5), alignment: .right),
             P.text("Terms", "This card is the property of Organization Name and must be shown on request. If found, please return it to "
                        + "Street Address, City, Region Postal Code.",
                    CGRect(x: 6, y: 34, width: 73.6, height: 11), font: P.font("GillSans", gill, 6.5), color: P.color("#4B5563"),
