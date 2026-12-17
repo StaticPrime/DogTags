@@ -7,7 +7,7 @@ extension CardCanvasView {
     // MARK: Pressing
 
     override func mouseDown(with event: NSEvent) {
-        if editingTextLayerID != nil { endTextEditing(commit: true) }
+        if editingTextLayerID != nil { endTextEditing(commit: true, closingStep: true) }
         window?.makeFirstResponder(self)
         // A drag whose release never came (a sheet took it, say) ends here.
         if interaction.drag != nil { finishMouseDrag() }
@@ -462,7 +462,7 @@ extension CardCanvasView {
     /// usual commands, which go up the responder chain to the window.
     override func menu(for event: NSEvent) -> NSMenu? {
         if let drag = interaction.drag, drag.isEditing { return nil }
-        if editingTextLayerID != nil { endTextEditing(commit: true) }
+        if editingTextLayerID != nil { endTextEditing(commit: true, closingStep: true) }
         window?.makeFirstResponder(self)
         let point = cardPoint(fromView: convert(event.locationInWindow, from: nil))
         if let target = clickedLayer(at: point) {

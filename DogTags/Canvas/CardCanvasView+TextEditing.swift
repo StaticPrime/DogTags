@@ -22,8 +22,11 @@ extension CardCanvasView {
     }
 
     /// Finishes typing, keeping the text (`commit`) or putting back what was there. Kept text that changed goes into
-    /// the layer as one undo step, Typing.
-    func endTextEditing(commit: Bool) {
+    /// the layer as one undo step, Typing. `closingStep` is for a click, drop or command that goes on to change the
+    /// badge in the same event: the step is closed at once (unless the event has a group open already), so the
+    /// change is an undo step of its own. It's left off when the document asks (saving, closing, printing), which
+    /// closes undo groups in its own time.
+    func endTextEditing(commit: Bool, closingStep: Bool = false) {
         guard let editor = chrome.textEditor else { return }
         chrome.textEditor = nil
         chrome.editingTextLayerID = nil
@@ -34,12 +37,26 @@ extension CardCanvasView {
         if hadKeys { window?.makeFirstResponder(self) }
         needsDisplay = true
         guard commit, text != editor.originalString else { return }
-        writeTypedText(text, into: editor.layerID, on: editor.side)
+        writeTypedText(text, into: editor.layerID, on: editor.side, closingStep: closingStep)
     }
 
     /// Puts typed text into its layer, on the side it was typed on even if another side is shown now.
-    private func writeTypedText(_ text: String, into id: LayerID, on side: SideKind) {
+    private func writeTypedText(_ text: String, into id: LayerID, on side: SideKind, closingStep: Bool = false) {
         guard design.sides.contains(side), let current = design[side].layer(id: id)?.text?.string, current != text else { return }
+        // A group of its own, closed at once, when the event has none open yet. (Beginning one by hand while the undo
+        // manager groups by event would open the event's group around it, left open for later changes to join.)
+        let undoManager = closingStep ? controller.undoManager : nil
+        let grouped = undoManager.map { $0.groupsByEvent && $0.groupingLevel == 0 && !$0.isUndoing && !$0.isRedoing } == true
+        if grouped, let undoManager {
+            undoManager.groupsByEvent = false
+            undoManager.beginUndoGrouping()
+        }
+        defer {
+            if grouped, let undoManager {
+                undoManager.endUndoGrouping()
+                undoManager.groupsByEvent = true
+            }
+        }
         if side == controller.currentSide {
             controller.editLayers([id], "Typing") { $0.text?.string = text }
         } else {

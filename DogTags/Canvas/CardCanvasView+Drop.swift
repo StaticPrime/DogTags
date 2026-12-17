@@ -36,7 +36,7 @@ extension CardCanvasView {
         let target = chrome.dropTarget ?? .card
         showDropTarget(nil)
         guard CanvasDrop.pictureCount(sender) > 0 else { return false }
-        endTextEditing(commit: true)
+        endTextEditing(commit: true, closingStep: true)
         let point = cardPoint(fromView: convert(sender.draggingLocation, from: nil))
         CanvasDrop.receive(sender.draggingPasteboard) { [weak self] pictures in
             self?.placeDroppedPictures(pictures, at: point, target: target)

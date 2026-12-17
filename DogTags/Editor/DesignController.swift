@@ -96,6 +96,9 @@ final class DesignController {
         var seen = Set<LayerID>()
         let valid = ids.filter { side.layer(id: $0) != nil && seen.insert($0).inserted }
         guard valid != selectedLayerIDs else { return }
+        // A continuous change (nudges, a slider) to the layers selected before is finished: a change to these is a
+        // step of its own.
+        stopContinuousEdit()
         selectedLayerIDs = valid
         notify(.selection)
     }
@@ -103,6 +106,7 @@ final class DesignController {
     /// Shows a side of the card; the selection is cleared. A card with no back stays on its front.
     func showSide(_ kind: SideKind) {
         guard design.sides.contains(kind), kind != currentSide else { return }
+        stopContinuousEdit()
         currentSide = kind
         selectedLayerIDs = []
         notify([.side, .selection])

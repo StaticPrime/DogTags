@@ -114,7 +114,9 @@ final class InlineTextEditor: NSObject, NSTextViewDelegate, NSEditor {
         }
     }
 
-    private func clicked(_ event: NSEvent) {
+    /// A click in the window, before it goes where it's going: anywhere but the editor, the zoom control and the
+    /// scroll bars, it finishes typing, as an undo step of its own (the click may go on to change the badge).
+    func clicked(_ event: NSEvent) {
         guard let canvas, let window = canvas.window, event.window === window, window.attachedSheet == nil, box.superview != nil else {
             return
         }
@@ -125,7 +127,7 @@ final class InlineTextEditor: NSObject, NSTextViewDelegate, NSEditor {
            hit is NSScroller || hit.isInside(ZoomControl.self) {
             return
         }
-        canvas.endTextEditing(commit: true)
+        canvas.endTextEditing(commit: true, closingStep: true)
     }
 
     // MARK: Editor
@@ -270,9 +272,21 @@ final class InlineTextView: NSTextView {
     @objc func redo(_ sender: Any?) { typingUndoManager.redo() }
 
     override func validateUserInterfaceItem(_ item: any NSValidatedUserInterfaceItem) -> Bool {
-        if item.action == #selector(undo(_:)) { return typingUndoManager.canUndo }
-        if item.action == #selector(redo(_:)) { return typingUndoManager.canRedo }
+        if item.action == #selector(undo(_:)) {
+            (item as? NSMenuItem)?.title = typingUndoManager.undoMenuItemTitle
+            return typingUndoManager.canUndo
+        }
+        if item.action == #selector(redo(_:)) {
+            (item as? NSMenuItem)?.title = typingUndoManager.redoMenuItemTitle
+            return typingUndoManager.canRedo
+        }
         return super.validateUserInterfaceItem(item)
+    }
+
+    // The Edit menu's Undo and Redo name the typing they'd take back, not the badge's last change.
+    override func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        if item.action == #selector(undo(_:)) || item.action == #selector(redo(_:)) { return validateUserInterfaceItem(item) }
+        return super.validateMenuItem(item)
     }
 
     /// Escape keeps the text.

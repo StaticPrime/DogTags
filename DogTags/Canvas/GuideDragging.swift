@@ -52,7 +52,7 @@ extension CardCanvasView {
     /// Drags a new guide out of a ruler: a horizontal one from the top ruler, a vertical one from the left. Let go over
     /// the card, it's added as one undo step, Add Guide.
     func dragNewGuide(_ axis: Guide.Axis, with event: NSEvent) {
-        endTextEditing(commit: true)
+        endTextEditing(commit: true, closingStep: true)
         let guide = Guide(axis: axis, position: guidePointerPosition(event, axis: axis))
         trackGuide(GuideDrag(guide: guide, isNew: true, removes: true), offset: 0, from: event)
     }
