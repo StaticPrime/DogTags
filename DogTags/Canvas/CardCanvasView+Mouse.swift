@@ -177,8 +177,10 @@ extension CardCanvasView {
     /// The snapping distance, about five points on screen, in millimeters.
     private var snapThreshold: Double { Double(interactionPoints(SelectionMetrics.snapDistance) / max(scale, 0.01)) }
 
+    /// What a move or resize snaps to: the guides only while they show and View ▸ Snap to Guides is on.
     private func snapTargets(moving ids: [LayerID]) -> SnapTargets {
-        SnapTargets(design: design, side: controller.side, moving: Set(ids), includesGuides: controller.state.overlays.snapsToGuides)
+        let overlays = controller.state.overlays
+        return SnapTargets(design: design, side: controller.side, moving: Set(ids), includesGuides: overlays.snapsToGuides && overlays.showsGuides)
     }
 
     // MARK: Moving

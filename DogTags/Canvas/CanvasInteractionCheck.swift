@@ -253,6 +253,22 @@ private final class CanvasInteractionCheck {
         expect(Self.near(frame.minX, 33) && Self.near(frame.minY, 18), "Shift-drag stays level and snaps its edge to the guide", "\(frame)")
         expect(lines.contains { Self.near($0.from.x, 33) && Self.near($0.to.x, 33) }, "an alignment line shows at the guide", "\(lines)")
         undo()
+        // A guide snaps only while it shows: one at 15.5 mm, where nothing else lines up with the photo's edges or middle.
+        let lone = Guide(axis: .vertical, position: 15.5)
+        step { controller.perform("Add Guide", update: .guides) { $0.guides.append(lone) } }
+        let overlaysBefore = controller.state.overlays
+        let shown = drag(from: photoCenter, to: CGPoint(x: photoCenter.x + 10.3, y: photoCenter.y), modifiers: .shift)
+        frame = layer(named: "Photo Frame")?.placement.frame ?? .zero
+        expect(Self.near(frame.minX, 15.5) && shown.contains { Self.near($0.from.x, 15.5) }, "a guide that shows snaps", "\(frame) \(shown)")
+        undo()
+        controller.state.overlays.showsGuides = false
+        let hidden = drag(from: photoCenter, to: CGPoint(x: photoCenter.x + 10.3, y: photoCenter.y), modifiers: .shift)
+        frame = layer(named: "Photo Frame")?.placement.frame ?? .zero
+        expect(Self.near(frame.minX, 15.3) && !hidden.contains { Self.near($0.from.x, 15.5) }, "a hidden guide doesn't", "\(frame) \(hidden)")
+        undo()
+        controller.state.overlays = overlaysBefore
+        undo()
+        expect(controller.design.guides.count == 1, "the check's guide is gone again")
 
         // Escape mid-drag.
         let canUndoBefore = undoManager.undoActionName, escape = key(27, keyCode: 53)
