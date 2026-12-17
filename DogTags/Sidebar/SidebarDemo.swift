@@ -8,8 +8,8 @@ import SwiftUI
 ///
 /// - `groups` puts the front's Name and Title in a group, selects Title and Photo Frame (which opens the group), hides
 ///   Seal and locks Header.
-/// - `many` adds 150 shapes and an image, times changes to a layer like a drag on the card makes them, then selects
-///   the bottom layer, which the list scrolls to.
+/// - `many` adds 150 shapes and an image, selects the bottom layer (which the list scrolls to) and times changes to
+///   it like a drag on the card makes them.
 /// - `rename` starts renaming the topmost layer.
 /// - `card` makes the card a custom size and adds a signature panel and a hologram patch, for the card inspector.
 /// - `selftest` checks restacking (dragged rows too, through the list's own drop handling), renaming, Return, Escape,
@@ -86,22 +86,24 @@ enum SidebarDemo {
         }
     }
 
-    /// Moves a layer 60 times, letting the window catch up after each change, as a drag on the card would.
+    /// Moves a layer 60 times as a drag on the card does, picked first as the card picks what it drags, and lets the
+    /// window catch up after each step. Prints how long a step took, and how much of that the main thread was busy.
     private static func timeDrag(_ controller: DesignController) {
         guard let id = controller.side.layers.first?.id else { return }
-        controller.select([])
+        // Picked, the bottom layer is scrolled into view.
+        controller.select([id])
+        RunLoop.current.run(until: Date())
         controller.beginInteractive()
-        let start = CACurrentMediaTime()
+        let start = CACurrentMediaTime(), busy = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
         for step in 0..<60 {
             controller.updateInteractiveLayers([id]) { $0.placement.x += step.isMultiple(of: 2) ? 0.5 : -0.5 }
             RunLoop.current.run(until: Date())
         }
         let elapsed = CACurrentMediaTime() - start
+        let worked = Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - busy) / 1e9
         controller.endInteractive(actionName: "Move")
-        print(String(format: "SidebarDemo: %d layers, 60 drag steps in %.0f ms (%.1f ms a step)",
-                     controller.side.allLayers.count, elapsed * 1000, elapsed * 1000 / 60))
-        // Picked as on the card, the bottom layer is scrolled into view.
-        controller.select([id])
+        print(String(format: "SidebarDemo: %d layers, 60 drag steps in %.0f ms (%.1f ms a step, the main thread busy %.1f ms of it)",
+                     controller.side.allLayers.count, elapsed * 1000, elapsed * 1000 / 60, worked * 1000 / 60))
     }
 
     // MARK: Self-test
@@ -328,12 +330,77 @@ enum SidebarDemo {
                 let moved = drag(top.id, toChild: 0, of: outline.item(atRow: row + 1))
                 check(!moved && names() == layers, "a row can't be dragged into a group")
             }, {
-                cardTests(controller)
-                print("SidebarDemo: done")
-                fflush(stdout)
-                exit(0)
+                inspectorDragTests(controller, window: window) {
+                    cardTests(controller)
+                    print("SidebarDemo: done")
+                    fflush(stdout)
+                    exit(0)
+                }
             },
         ])
+    }
+
+    /// The inspector holds still while a layer is dragged on the card, and catches up when the drag ends. Read from the
+    /// inspector's own fields.
+    private static func inspectorDragTests(_ controller: DesignController, window: NSWindow, then next: @escaping () -> Void) {
+        guard let badge = window.windowController as? BadgeWindowController,
+              let number = controller.side.allLayers.first(where: { $0.name == "ID Number" }),
+              let title = controller.side.allLayers.first(where: { $0.name == "Title" }) else {
+            check(false, "found the inspector and the layers to drag")
+            return next()
+        }
+        let units = controller.state.units
+        /// The X field's text for a layer at `x` millimeters.
+        func shows(_ x: Double) -> Bool {
+            let text = InspectorNumbers.format(units.value(fromMillimeters: x), decimals: units == .millimeters ? 2 : 3) + " " + units.symbol
+            return textFields(in: badge.inspectorItem.viewController.view).contains { $0.stringValue == text }
+        }
+        let x = number.placement.x
+        var drawn = 0
+        run([
+            {
+                controller.select([number.id])
+            }, {
+                check(shows(x), "the inspector shows where the layer is")
+                drawn = InspectorDebugOptions.panelDrawCount
+                controller.beginInteractive()
+                controller.updateInteractiveLayers([number.id]) { $0.placement.x += 3 }
+            }, {
+                controller.updateInteractiveLayers([number.id]) { $0.placement.x += 1 }
+            }, {
+                check(InspectorDebugOptions.panelDrawCount == drawn && shows(x) && !shows(x + 4),
+                      "the inspector holds still while a layer is dragged on the card")
+                controller.endInteractive(actionName: "Move")
+            }, {
+                check(InspectorDebugOptions.panelDrawCount > drawn && shows(x + 4), "the inspector catches up when the drag ends")
+                controller.undoManager?.undo()
+            }, {
+                check(shows(x), "and after undo")
+                drawn = InspectorDebugOptions.panelDrawCount
+                controller.beginInteractive()
+                controller.updateInteractiveLayers([number.id]) { $0.placement.x += 2 }
+            }, {
+                controller.updateInteractiveLayers([number.id]) { $0.placement.x -= 2 }
+                controller.endInteractive(actionName: "Move")
+            }, {
+                check(InspectorDebugOptions.panelDrawCount == drawn && shows(x), "a drag back to where it began leaves the inspector right")
+                controller.beginInteractive()
+                controller.updateInteractiveLayers([number.id]) { $0.placement.x += 2 }
+            }, {
+                controller.select([title.id])
+            }, {
+                check(shows(title.placement.x), "a new selection during a drag is shown")
+                controller.cancelInteractive()
+            }, {
+                check(controller.side.layer(id: number.id)?.placement.x == x, "the drag is taken back")
+                controller.select([])
+                next()
+            },
+        ])
+    }
+
+    private static func textFields(in view: NSView) -> [NSTextField] {
+        (view as? NSTextField).map { [$0] } ?? view.subviews.flatMap(textFields(in:))
     }
 
     /// The card inspector's size, zone and margin rules.

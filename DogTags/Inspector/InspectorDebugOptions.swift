@@ -54,6 +54,11 @@ enum InspectorDebugOptions {
         }
     }
 
+    /// How many times the inspector's contents have been drawn, for checking when it's drawn again.
+    private(set) static var panelDrawCount = 0
+
+    static func notePanelDrawn() { panelDrawCount += 1 }
+
     private static var badgeWindow: BadgeWindowController? {
         NSApp.windows.compactMap { $0.windowController as? BadgeWindowController }.first
     }

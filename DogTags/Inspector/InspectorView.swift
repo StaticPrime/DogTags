@@ -6,36 +6,96 @@ import SwiftUI
 /// Arrange and Layer show for any selection; Text, Shape and Image show when every selected layer is of that kind.
 /// Settings the selected layers don't share show as mixed (an empty field, "Mixed", a dash) until a value is chosen
 /// for all of them.
+///
+/// It's drawn again only when what it shows changes (see `InspectorShown`), and it holds still while a layer is
+/// dragged on the card: drawing it takes several times longer than a step of the drag, which would make the drag
+/// stutter. It catches up when the drag ends.
 struct InspectorView: View {
     let controller: DesignController
     /// Whether the width and height change together. Kept while the selection changes.
     @State private var constrainsProportions = false
+    @State private var held = InspectorHeld()
 
     var body: some View {
-        content
+        let _ = controller.state.revision
+        InspectorPanel(controller: controller, shown: held.shown(for: controller), constrainsProportions: $constrainsProportions)
+            .equatable()
             #if DEBUG
             .onAppear { InspectorDebugOptions.runIfRequested(controller) }
             #endif
     }
+}
 
-    @ViewBuilder private var content: some View {
-        let _ = controller.state.revision
-        let target = InspectorTarget(controller: controller)
+/// What the inspector shows: the selected layers, or with nothing selected, the card.
+nonisolated struct InspectorShown: Equatable, Sendable {
+    let side: SideKind
+    /// The selected layers, as they are.
+    let layers: [Layer]
+    let units: LengthUnit
+    /// The design less its layers and guides: the card's size, sides, backgrounds, zones and margins.
+    let card: BadgeDesign
+
+    @MainActor init(_ controller: DesignController) {
+        side = controller.currentSide
+        layers = controller.selectedLayers
+        units = controller.state.units
+        var card = controller.design
+        card.front.layers = []
+        card.back?.layers = []
+        card.guides = []
+        self.card = card
+    }
+
+    /// Whether `other` shows the same layers (wherever they are now) on the same card, in the same units.
+    func isSameSelection(as other: InspectorShown) -> Bool {
+        side == other.side && units == other.units && card == other.card && layers.map(\.id) == other.layers.map(\.id)
+    }
+}
+
+/// Holds the inspector still while a layer is dragged on the card: as long as the drag goes on and the selection stays
+/// the same, the inspector goes on showing the layers as they were when it began. Kept by reference, so that keeping
+/// it doesn't draw the inspector again.
+final class InspectorHeld {
+    private var settled: InspectorShown?
+
+    /// What the inspector is to show now.
+    func shown(for controller: DesignController) -> InspectorShown {
+        let now = InspectorShown(controller)
+        if controller.isInteractive, let settled, settled.isSameSelection(as: now) { return settled }
+        settled = now
+        return now
+    }
+}
+
+/// The inspector's contents, drawn again only when what they show changes.
+private struct InspectorPanel: View, Equatable {
+    let controller: DesignController
+    let shown: InspectorShown
+    @Binding var constrainsProportions: Bool
+
+    nonisolated static func == (lhs: InspectorPanel, rhs: InspectorPanel) -> Bool {
+        lhs.shown == rhs.shown
+    }
+
+    var body: some View {
+        #if DEBUG
+        let _ = InspectorDebugOptions.notePanelDrawn()
+        #endif
+        let target = InspectorTarget(controller: controller, side: shown.side, layers: shown.layers)
         if target.layers.isEmpty {
-            CardInspector(controller: controller)
+            CardInspector(controller: controller, shown: shown)
         } else {
             Form {
-                InspectorArrangeSection(target: target, units: controller.state.units,
-                                        constrainsProportions: $constrainsProportions)
+                InspectorArrangeSection(target: target, units: shown.units, constrainsProportions: $constrainsProportions)
                 InspectorLayerSection(target: target)
                 if let texts = target.all(\.text) {
                     InspectorTextSection(target: target, texts: texts)
                 }
                 if let shapes = target.all(\.shape) {
-                    InspectorShapeSection(target: target, shapes: shapes, units: controller.state.units)
+                    InspectorShapeSection(target: target, shapes: shapes, units: shown.units)
                 }
                 if let images = target.all(\.image) {
-                    InspectorImageSection(target: target, images: images, units: controller.state.units)
+                    InspectorImageSection(target: target, images: images, units: shown.units)
                 }
             }
             .formStyle(.grouped)
@@ -54,9 +114,13 @@ struct InspectorTarget {
     let layers: [Layer]
 
     init(controller: DesignController) {
+        self.init(controller: controller, side: controller.currentSide, layers: controller.selectedLayers)
+    }
+
+    init(controller: DesignController, side: SideKind, layers: [Layer]) {
         self.controller = controller
-        side = controller.currentSide
-        layers = controller.selectedLayers
+        self.side = side
+        self.layers = layers
     }
 
     var ids: [LayerID] { layers.map(\.id) }

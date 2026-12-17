@@ -5,10 +5,11 @@ import SwiftUI
 /// the margins printing works to. Lengths are shown in the window's units.
 struct CardInspector: View {
     let controller: DesignController
+    /// What the inspector shows; the card inspector is drawn again when it changes.
+    let shown: InspectorShown
 
     var body: some View {
-        let _ = controller.state.revision
-        let units = controller.state.units
+        let units = shown.units
         Form {
             cardSection(units: units)
             backgroundSection
