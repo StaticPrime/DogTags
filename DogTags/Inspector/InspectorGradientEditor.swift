@@ -181,7 +181,7 @@ struct InspectorGradientBar: View {
             .shadow(color: .black.opacity(0.2), radius: 1, y: 0.5)
             .accessibilityElement()
             .accessibilityLabel("Stop \(index + 1)")
-            .accessibilityValue("\(Int((stop.location * 100).rounded()))%")
+            .accessibilityValue("\(InspectorNumbers.whole(stop.location * 100))%")
             .accessibilityAddTraits(isSelected ? .isSelected : [])
             .accessibilityAction { selection = index }
             .accessibilityAdjustableAction { direction in

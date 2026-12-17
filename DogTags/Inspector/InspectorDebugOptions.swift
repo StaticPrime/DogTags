@@ -104,7 +104,7 @@ private struct InspectorSelfCheck {
         checkFonts()
         checkEdits()
         checkGroupEdits()
-        print("InspectorCheck: done")
+        checkDamagedValues { print("InspectorCheck: done") }
     }
 
     private func checkNumbers() {
@@ -308,6 +308,45 @@ private struct InspectorSelfCheck {
         undo.undo()
         check("group edits undone", controller.design == before)
         controller.select([])
+    }
+}
+
+extension InspectorSelfCheck {
+    /// Layers with numbers only a damaged file holds, each shown in the inspector in turn: a picture said to be 1e20
+    /// pixels across, a picture in a frame far too small to measure its resolution by, and a gradient stop far off its
+    /// bar. The inspector shows a dash for a number it can't show as a whole one, rather than stopping. Then `next`.
+    fileprivate func checkDamagedValues(then next: @escaping @MainActor () -> Void) {
+        check("whole numbers", InspectorNumbers.whole(299.6) == "300" && InspectorNumbers.whole(-0.2) == "0")
+        check("numbers too large to show", InspectorNumbers.whole(1e20) == "—" && InspectorNumbers.whole(.infinity) == "—"
+              && InspectorNumbers.whole(-.infinity) == "—" && InspectorNumbers.whole(.nan) == "—")
+        guard let data = InspectorDebugOptions.picture(width: 32, height: 32),
+              var huge = ImageImport.makeLayer(from: data, fileExtension: "png", name: "Huge.png", in: controller),
+              var narrow = ImageImport.makeLayer(from: data, fileExtension: "png", name: "Narrow.png", in: controller) else {
+            check("damaged values", false, "couldn't make the pictures")
+            return next()
+        }
+        huge.image?.pixelWidth = 1e20
+        narrow.placement.width = 1e-20
+        narrow.placement.height = 1e-20
+        var far = Layer(name: "Far Stop", content: .shape(ShapeContent(kind: .rectangle)), placement: Placement(x: 5, y: 5, width: 20, height: 10))
+        far.shape?.fill = .linearGradient(DogTagsKit.Gradient(stops: [GradientStop(color: .white, location: 0),
+                                                                      GradientStop(color: .black, location: 1e300)]))
+        let before = controller.design
+        controller.insert([huge, narrow, far], actionName: "Insert")
+        show([huge.id, narrow.id, far.id]) {
+            check("the inspector shows damaged numbers", controller.selectedLayerIDs == [far.id])
+            controller.undoManager?.undo()
+            check("damaged layers undone", controller.design == before)
+            controller.select([])
+            next()
+        }
+    }
+
+    /// Selects each layer in turn, giving the inspector a moment to show it, then `next`.
+    private func show(_ ids: [LayerID], then next: @escaping @MainActor () -> Void) {
+        guard let id = ids.first else { return next() }
+        controller.select([id])
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { show(Array(ids.dropFirst()), then: next) }
     }
 }
 

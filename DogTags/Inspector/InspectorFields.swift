@@ -201,6 +201,12 @@ enum InspectorNumbers {
         return text == "-0" ? "0" : text
     }
 
+    /// A whole number as text ("300"), or a dash for a value that isn't a number or is too large to show as one, as a
+    /// damaged file can hold.
+    static func whole(_ value: Double) -> String {
+        Int(exactly: value.rounded()).map(String.init) ?? "—"
+    }
+
     static func rounded(_ value: Double, decimals: Int) -> Double {
         let scale = pow(10, Double(decimals))
         return (value * scale).rounded() / scale

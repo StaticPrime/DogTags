@@ -56,11 +56,11 @@ struct InspectorImageSection: View {
     @ViewBuilder private func details(_ image: ImageContent, frame: CGSize) -> some View {
         let isVector = image.asset.fileExtension == "pdf"
         LabeledContent("Picture",
-                       value: "\(Int(image.pixelWidth.rounded())) × \(Int(image.pixelHeight.rounded())) \(isVector ? "pt" : "px")")
+                       value: "\(InspectorNumbers.whole(image.pixelWidth)) × \(InspectorNumbers.whole(image.pixelHeight)) \(isVector ? "pt" : "px")")
         if let dpi = InspectorImageInfo.resolution(of: image, in: frame) {
             LabeledContent("Resolution") {
                 VStack(alignment: .trailing, spacing: 2) {
-                    Text("\(Int(dpi.rounded())) dpi")
+                    Text("\(InspectorNumbers.whole(dpi)) dpi")
                         .monospacedDigit()
                     if dpi < InspectorImageInfo.softResolution {
                         Label("May print soft", systemImage: "exclamationmark.triangle.fill")
