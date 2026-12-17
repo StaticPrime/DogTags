@@ -108,6 +108,26 @@ extension BadgeDesign: Codable {
         back = container.decode(.back, or: nil)
         guides = container.decodeLossyArray(.guides)
         margins = container.decode(.margins, or: CardMargins())
+        // Layers are found by their ids, so layers that share one (in a damaged file) each get their own.
+        var seen = Set<LayerID>()
+        Self.giveEachLayerItsOwnID(&front.layers, seen: &seen)
+        if var side = back {
+            Self.giveEachLayerItsOwnID(&side.layers, seen: &seen)
+            back = side
+        }
+    }
+
+    /// Gives each layer (and each in a group) whose id is in `seen` a new one, and adds the ids to `seen`.
+    private static func giveEachLayerItsOwnID(_ layers: inout [Layer], seen: inout Set<LayerID>) {
+        for index in layers.indices {
+            if !seen.insert(layers[index].id).inserted {
+                layers[index].id = UUID()
+                seen.insert(layers[index].id)
+            }
+            guard var group = layers[index].group else { continue }
+            giveEachLayerItsOwnID(&group.layers, seen: &seen)
+            layers[index].group = group
+        }
     }
 
     public func encode(to encoder: Encoder) throws {

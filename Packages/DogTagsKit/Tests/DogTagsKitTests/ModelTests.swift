@@ -40,6 +40,31 @@ import Testing
         #expect(design.stock == .cr80)
     }
 
+    @Test func layersSharingAnIDGetTheirOwn() throws {
+        // A damaged file can give layers on either side, and in groups, the same id.
+        let id = UUID()
+        func layer(_ name: String, x: Int) -> String {
+            #"{"id": "\#(id.uuidString)", "name": "\#(name)", "content": {"type": "shape", "shape": {"kind": "rectangle"}}, "#
+                + #""placement": {"x": \#(x), "y": 0, "width": 10, "height": 10}}"#
+        }
+        let json = """
+        {"formatVersion": 1, "front": {"layers": [\(layer("First", x: 0)), \(layer("Second", x: 40)),
+            {"name": "Group", "content": {"type": "group", "group": {"layers": [\(layer("Third", x: 20))]}},
+             "placement": {"x": 20, "y": 0, "width": 10, "height": 10}}]},
+         "back": {"layers": [\(layer("Fourth", x: 60))]}}
+        """
+        var design = try JSONDecoder().decode(BadgeDesign.self, from: Data(json.utf8))
+        let all = design.front.allLayers + design.back!.allLayers
+        #expect(all.map(\.name) == ["First", "Second", "Group", "Third", "Fourth"])
+        #expect(Set(all.map(\.id)).count == 5)
+        #expect(design.front.layers[0].id == id)
+
+        // So grouping two of them keeps both.
+        let group = design.front.groupLayers([design.front.layers[0].id, design.front.layers[1].id])
+        #expect(design.front.layer(id: try #require(group))?.children.map(\.name) == ["First", "Second"])
+        #expect(design.front.allLayers.count == 5)
+    }
+
     @Test func colorsKeepEightBitsAndPureBlack() {
         #expect(RGBAColor(hex: "#000")?.isPureBlack == true)
         #expect(RGBAColor(red: 0.001, green: 0, blue: 0).isPureBlack)
