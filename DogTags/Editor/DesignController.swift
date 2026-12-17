@@ -42,7 +42,16 @@ final class DesignController {
         var selection: [LayerID]
     }
 
+    /// The state an undo step leads to, kept by reference so a continuous edit can move it on.
+    private final class SnapshotRef {
+        var value: Snapshot
+        init(_ value: Snapshot) { self.value = value }
+    }
+
     private var interactiveStart: Snapshot?
+    /// A continuous edit in progress (see `editContinuously`): its control, and where its undo step's redo leads.
+    private var continuous: (key: String, after: SnapshotRef)?
+    private var continuousTimer: Timer?
 
     init(document: BadgeDocument, state: EditorState) {
         self.document = document
@@ -124,6 +133,7 @@ final class DesignController {
     /// and selection from before.
     func perform(_ actionName: String, update: DesignUpdate = .content, showing side: SideKind? = nil, selecting ids: [LayerID]? = nil,
                  _ edit: (inout BadgeDesign) -> Void) {
+        stopContinuousEdit()
         let before = snapshot
         var design = self.design
         edit(&design)
@@ -136,7 +146,7 @@ final class DesignController {
         if let side, design.sides.contains(side) { currentSide = side }
         if let ids { selectedLayerIDs = ids }
         repairSelection()
-        record(before: before, after: snapshot, actionName: actionName, update: update)
+        record(before: before, after: SnapshotRef(snapshot), actionName: actionName, update: update)
         notify(update.union(.selection))
     }
 
@@ -163,20 +173,23 @@ final class DesignController {
         editLayers(selectedLayerIDs, actionName, edit)
     }
 
-    private func record(before: Snapshot, after: Snapshot, actionName: String, update: DesignUpdate) {
+    private func record(before: Snapshot, after: SnapshotRef, actionName: String, update: DesignUpdate) {
         undoManager?.registerUndo(withTarget: self) { controller in
             controller.restore(before, other: after, actionName: actionName, update: update)
         }
         undoManager?.setActionName(actionName)
     }
 
-    private func restore(_ target: Snapshot, other: Snapshot, actionName: String, update: DesignUpdate) {
+    private func restore(_ target: Snapshot, other: SnapshotRef, actionName: String, update: DesignUpdate) {
+        stopContinuousEdit()
+        interactiveStart = nil
         store(target.design)
         currentSide = target.side
         selectedLayerIDs = target.selection
         repairSelection()
+        let reverse = SnapshotRef(target)
         undoManager?.registerUndo(withTarget: self) { controller in
-            controller.restore(other, other: target, actionName: actionName, update: update)
+            controller.restore(other.value, other: reverse, actionName: actionName, update: update)
         }
         undoManager?.setActionName(actionName)
         notify(update.union([.selection, .side]))
@@ -193,6 +206,7 @@ final class DesignController {
 
     /// Starts an edit that updates live (a drag); `endInteractive` records it as one undo step.
     func beginInteractive() {
+        stopContinuousEdit()
         interactiveStart = snapshot
     }
 
@@ -220,7 +234,7 @@ final class DesignController {
         guard let start = interactiveStart else { return }
         interactiveStart = nil
         guard start.design != design else { return }
-        record(before: start, after: snapshot, actionName: actionName, update: update)
+        record(before: start, after: SnapshotRef(snapshot), actionName: actionName, update: update)
         notify(update)
     }
 
@@ -229,6 +243,56 @@ final class DesignController {
         interactiveStart = nil
         store(start.design)
         notify(.content)
+    }
+
+    // MARK: Continuous edits (sliders, color wells, steppers held down)
+
+    /// For a control that changes a value many times in a row. The first change is recorded as an undo step at once;
+    /// later changes with the same `key`, until the changes stop for a moment or anything else is edited, move that
+    /// step on instead of adding steps of their own. So undo takes the whole change back, whenever it's chosen.
+    func editContinuously(_ actionName: String, key: String, update: DesignUpdate = .content, _ edit: (inout BadgeDesign) -> Void) {
+        if let pending = continuous, pending.key == key {
+            var design = self.design
+            edit(&design)
+            store(design)
+            repairSelection()
+            pending.after.value = snapshot
+            notify(update)
+        } else {
+            stopContinuousEdit()
+            let before = snapshot
+            var design = self.design
+            edit(&design)
+            guard design != before.design else { return }
+            store(design)
+            repairSelection()
+            let after = SnapshotRef(snapshot)
+            record(before: before, after: after, actionName: actionName, update: update)
+            continuous = (key, after)
+            notify(update.union(.selection))
+        }
+        continuousTimer?.invalidate()
+        continuousTimer = Timer.scheduledTimer(withTimeInterval: 0.8, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated { self?.stopContinuousEdit() }
+        }
+    }
+
+    /// Changes the selected layers continuously (see `editContinuously`).
+    func editSelectedLayersContinuously(_ actionName: String, key: String, _ edit: (inout Layer) -> Void) {
+        let ids = selectedLayerIDs, kind = currentSide
+        guard !ids.isEmpty else { return }
+        editContinuously(actionName, key: key) { design in
+            var side = design[kind]
+            for id in ids { side.updateLayer(id: id, edit) }
+            design[kind] = side
+        }
+    }
+
+    /// Ends a continuous edit: the next change makes an undo step of its own.
+    func stopContinuousEdit() {
+        continuousTimer?.invalidate()
+        continuousTimer = nil
+        continuous = nil
     }
 
     // MARK: Edits every part of the window uses

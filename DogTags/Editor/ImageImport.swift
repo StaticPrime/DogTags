@@ -1,0 +1,53 @@
+import AppKit
+import DogTagsKit
+import ImageIO
+import UniformTypeIdentifiers
+
+/// Pictures coming into a design, from a dropped file, Insert ▸ Image…, a paste or a replacement.
+enum ImageImport {
+    /// The kinds of file that can be placed as pictures.
+    static let readableTypes: [UTType] = [.png, .jpeg, .heic, .heif, .tiff, .gif, .bmp, .webP, .pdf]
+
+    /// The picture's own size: in pixels, or for a PDF its first page in points. Nil if it isn't a picture DogTags can
+    /// draw.
+    static func pixelSize(of data: Data, fileExtension: String) -> CGSize? {
+        if fileExtension.lowercased() == "pdf" {
+            guard let provider = CGDataProvider(data: data as CFData), let document = CGPDFDocument(provider),
+                  let page = document.page(at: 1) else { return nil }
+            let box = page.getBoxRect(.cropBox)
+            let turned = page.rotationAngle % 180 != 0
+            return turned ? CGSize(width: box.height, height: box.width) : box.size
+        }
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil), CGImageSourceGetCount(source) > 0,
+              let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+              let width = properties[kCGImagePropertyPixelWidth] as? Double,
+              let height = properties[kCGImagePropertyPixelHeight] as? Double, width > 0, height > 0 else { return nil }
+        // Photos taken on their side say so; their width and height swap when drawn upright.
+        let orientation = properties[kCGImagePropertyOrientation] as? Int ?? 1
+        return orientation >= 5 ? CGSize(width: height, height: width) : CGSize(width: width, height: height)
+    }
+
+    /// An image layer for a picture, its bytes kept in the design, sized to sit well on the card (at most about two
+    /// thirds of it, keeping its proportions) and centered on `center` (the card's middle by default). Nil if the bytes
+    /// aren't a picture DogTags can draw. The layer isn't added: pass it to `DesignController.insert`.
+    static func makeLayer(from data: Data, fileExtension: String, name: String, in controller: DesignController,
+                          center: CGPoint? = nil) -> Layer? {
+        guard let size = pixelSize(of: data, fileExtension: fileExtension) else { return nil }
+        let asset = controller.addAsset(data, fileExtension: fileExtension)
+        let card = controller.design.size
+        let scale = min(card.width * 0.66 / size.width, card.height * 0.66 / size.height)
+        let width = size.width * scale, height = size.height * scale
+        let middle = center ?? CGPoint(x: card.width / 2, y: card.height / 2)
+        let content = ImageContent(asset: asset, pixelWidth: size.width, pixelHeight: size.height, originalName: name)
+        return Layer(name: name, content: .image(content),
+                     placement: Placement(x: middle.x - width / 2, y: middle.y - height / 2, width: width, height: height))
+    }
+
+    /// The bytes and extension of a picture file, if it's one DogTags can draw.
+    static func read(_ url: URL) -> (data: Data, fileExtension: String)? {
+        guard let data = try? Data(contentsOf: url) else { return nil }
+        let ext = url.pathExtension.isEmpty ? "png" : url.pathExtension.lowercased()
+        guard pixelSize(of: data, fileExtension: ext) != nil else { return nil }
+        return (data, ext)
+    }
+}
