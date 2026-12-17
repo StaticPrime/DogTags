@@ -52,6 +52,26 @@ import Testing
         #expect(line.width <= 5.01)
     }
 
+    @Test(.timeLimit(.minutes(1))) func shrinkingStopsWhenSizesCantGetAnyCloser() {
+        // Ordinary sizes narrow to a twentieth of a point.
+        let ordinary = RenderTextCache.largestFitting(from: 1, to: 100) { $0 <= 12.34 }
+        #expect(ordinary <= 12.34 && 12.34 - ordinary < 0.05)
+
+        // Sizes far past any card's are more than a twentieth of a point apart, so the gap stops shrinking before then.
+        var tries = 0
+        let found = RenderTextCache.largestFitting(from: 5, to: 1e25) { size in
+            tries += 1
+            return size < 3e20
+        }
+        #expect(found < 3e20 && found > 3e20 * 0.999_999)
+        #expect(tries < 200)
+
+        // A damaged file's text, far larger than any card, in a box nearly as large.
+        let huge = TextContent(string: "Hello", font: .default.withSize(1e25), fit: .shrinkToFit, minimumFontSize: 5)
+        let size = CardRenderer.fittedFontSize(for: huge, width: 1e20, height: 1e20)
+        #expect(size >= 5 && size < 1e25)
+    }
+
     @Test func textDrawsInItsBox() throws {
         let text = TextContent(string: "Full Name", font: .bold.withSize(14), alignment: .left)
         let bitmap = try #require(RenderProbe.render(RenderProbe.design([textLayer(text)])))

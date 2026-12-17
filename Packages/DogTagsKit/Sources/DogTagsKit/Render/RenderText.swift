@@ -271,13 +271,23 @@ final class RenderTextCache: @unchecked Sendable {
         func fits(_ candidate: Double) -> Bool { RenderTextLayout(text, fontSize: candidate, width: width).fits(height: height) }
         if fits(size) { return size }
         if minimum >= size || !fits(minimum) { return minimum }
-        var low = minimum, high = size
-        while high - low > 0.05 {
-            let middle = (low + high) / 2
-            if fits(middle) { low = middle } else { high = middle }
-        }
+        let low = largestFitting(from: minimum, to: size, fits: fits)
         // Hundredths of a point, rounded down so it still fits.
         return max(minimum, (low * 100).rounded(.down) / 100)
+    }
+
+    /// The largest size found between `low`, which fits, and `high`, which doesn't, by halving the gap between them
+    /// until it's under a twentieth of a point, or until there's no size left between them.
+    static func largestFitting(from low: Double, to high: Double, fits: (Double) -> Bool) -> Double {
+        var low = low, high = high
+        while high - low > 0.05 {
+            let middle = (low + high) / 2
+            // Numbers as large as a damaged file's sizes can be are more than a twentieth apart, so the gap can stop
+            // shrinking before it's that small.
+            guard middle > low, middle < high else { break }
+            if fits(middle) { low = middle } else { high = middle }
+        }
+        return low
     }
 }
 
