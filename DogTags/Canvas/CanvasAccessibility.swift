@@ -84,12 +84,15 @@ extension CardCanvasView {
     override func accessibilityRoleDescription() -> String? { "card" }
     override func accessibilityLabel() -> String? { "\(controller.currentSide.title) of the card" }
 
-    /// The side's visible layers, back to front (the order Tab moves through them).
+    /// The side's visible layers, back to front (the order Tab moves through them), and the text being typed on the
+    /// card, if any.
     override func accessibilityChildren() -> [Any]? {
         let side = controller.side
         let kept = Set(side.allLayers.map(\.id))
         interaction.accessibilityElements = interaction.accessibilityElements.filter { kept.contains($0.key) }
-        return accessibilityElements(for: side.layers)
+        var children = accessibilityElements(for: side.layers)
+        if let textView = chrome.textEditor?.textView { children.append(textView) }
+        return children
     }
 
     override func accessibilitySelectedChildren() -> [Any]? {
