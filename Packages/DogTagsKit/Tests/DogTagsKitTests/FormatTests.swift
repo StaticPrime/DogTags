@@ -96,6 +96,21 @@ struct FormatTests {
         #expect(object["formatVersion"] as? Int == BadgeDesign.formatVersion)
     }
 
+    @Test func colorsReadBackAsTheyWereMade() throws {
+        // A new shape's gray, a gradient of colors between the 8-bit steps, a stop mixed from them, and a shadow.
+        let gradient = Gradient(from: RGBAColor(red: 0.78, green: 0.86, blue: 0.95), to: .white, angle: 90)
+        var shape = Layer(name: "Rectangle", content: .shape(ShapeContent(kind: .rectangle)),
+                          placement: Placement(x: 5, y: 5, width: 20, height: 10))
+        shape.shadow = Shadow(color: RGBAColor(red: 0.1, green: 0.2, blue: 0.3, alpha: 0.45))
+        let background = Layer(name: "Background", content: .shape(ShapeContent(kind: .rectangle, fill: .linearGradient(gradient))),
+                               placement: Placement(x: 0, y: 0, width: 85.6, height: 53.98))
+        let text = Layer(name: "Text", content: .text(TextContent(string: "Jane Doe", color: RGBAColor(red: 0.123, green: 0.456, blue: 0.789))),
+                         placement: Placement(x: 5, y: 30, width: 60, height: 9))
+        let design = BadgeDesign(front: CardSide(background: .solid(RGBAColor(white: 0.97)), layers: [background, shape, text]))
+        let contents = try BadgeFile.read(try BadgeFile.write(design, assets: AssetStore(), includesPreview: false))
+        #expect(contents.design == design)
+    }
+
     @Test func previewIsTheFrontAt512Pixels() throws {
         let (design, assets) = FormatTestFile.sample()
         let archive = try ZipReader(data: try BadgeFile.write(design, assets: assets))

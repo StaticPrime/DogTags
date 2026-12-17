@@ -156,6 +156,20 @@ import Testing
         #expect(RGBAColor(red: 0.001, green: 0, blue: 0).isPureBlack)
         #expect(RGBAColor(red: 0.01, green: 0, blue: 0).isPureBlack == false)
         #expect(RGBAColor(hex: "12345680")?.hex == "#12345680")
+        // Kept to 8 bits a channel as it's made or changed, so it reads back from a file unchanged.
+        for white in stride(from: 0.0, through: 1.0, by: 0.01) {
+            let color = RGBAColor(white: white, alpha: 1 - white)
+            #expect(RGBAColor(hex: color.hex) == color, "\(white)")
+        }
+        #expect(RGBAColor(white: 0.85).red == 217.0 / 255)
+        var changed = RGBAColor.white
+        changed.green = 1.0 / 3
+        changed.alpha = 0.333
+        #expect(changed.green == 85.0 / 255 && changed.alpha == 85.0 / 255)
+        #expect(RGBAColor(hex: changed.hex) == changed)
+        // Past either end it's held there; a NaN reads as 0 rather than stopping the app when it's saved.
+        let wild = RGBAColor(red: 2, green: -1, blue: .nan, alpha: .infinity)
+        #expect(wild == RGBAColor(red: 1, green: 0, blue: 0) && wild.hex == "#FF0000")
     }
 
     @Test func rotatedPlacementHitTesting() {

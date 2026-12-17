@@ -2,18 +2,25 @@ import CoreGraphics
 import Foundation
 
 /// A color in sRGB, with its components from 0 to 1. Designs store colors as hex ("#1F6FEBFF"), so a color is kept to
-/// 8 bits a channel: what card printers take. Pure black (0, 0, 0) matters: printers put it on the resin black panel.
+/// 8 bits a channel from the moment it's made: a badge reads back from its file exactly as it was saved, and that's
+/// what card printers take anyway. Pure black (0, 0, 0) matters: printers put it on the resin black panel.
 public struct RGBAColor: Hashable, Sendable {
-    public var red: Double
-    public var green: Double
-    public var blue: Double
-    public var alpha: Double
+    public var red: Double { didSet { red = Self.channel(red) } }
+    public var green: Double { didSet { green = Self.channel(green) } }
+    public var blue: Double { didSet { blue = Self.channel(blue) } }
+    public var alpha: Double { didSet { alpha = Self.channel(alpha) } }
 
     public init(red: Double, green: Double, blue: Double, alpha: Double = 1) {
-        self.red = red
-        self.green = green
-        self.blue = blue
-        self.alpha = alpha
+        self.red = Self.channel(red)
+        self.green = Self.channel(green)
+        self.blue = Self.channel(blue)
+        self.alpha = Self.channel(alpha)
+    }
+
+    /// A component as a file keeps it: the nearest of 256 steps from 0 to 1, with anything past either end held
+    /// there and a NaN read as 0.
+    public static func channel(_ value: Double) -> Double {
+        value.isNaN ? 0 : (min(max(value, 0), 1) * 255).rounded() / 255
     }
 
     public init(white: Double, alpha: Double = 1) {
@@ -33,13 +40,10 @@ public struct RGBAColor: Hashable, Sendable {
 
     /// "#RRGGBB" when opaque, otherwise "#RRGGBBAA".
     public var hex: String {
-        func byte(_ component: Double) -> Int { Int((min(max(component, 0), 1) * 255).rounded()) }
+        func byte(_ component: Double) -> Int { Int((Self.channel(component) * 255).rounded()) }
         let rgb = String(format: "#%02X%02X%02X", byte(red), byte(green), byte(blue))
         return byte(alpha) == 255 ? rgb : rgb + String(format: "%02X", byte(alpha))
     }
-
-    /// The same color kept to 8 bits a channel, as it reads back from a file.
-    public var quantized: RGBAColor { RGBAColor(hex: hex) ?? self }
 
     public var cgColor: CGColor {
         CGColor(colorSpace: CGColorSpace(name: CGColorSpace.sRGB)!, components: [red, green, blue, alpha])

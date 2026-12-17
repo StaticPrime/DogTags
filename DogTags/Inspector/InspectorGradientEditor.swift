@@ -325,7 +325,7 @@ enum InspectorGradients {
     static func mix(_ start: RGBAColor, _ end: RGBAColor, _ amount: Double) -> RGBAColor {
         func between(_ a: Double, _ b: Double) -> Double { a + (b - a) * amount }
         return RGBAColor(red: between(start.red, end.red), green: between(start.green, end.green),
-                         blue: between(start.blue, end.blue), alpha: between(start.alpha, end.alpha)).quantized
+                         blue: between(start.blue, end.blue), alpha: between(start.alpha, end.alpha))
     }
 
     /// The stops in order of location; `index` follows the stop it named there.

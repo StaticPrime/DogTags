@@ -14,7 +14,7 @@ extension RGBAColor {
     init?(_ color: Color) {
         guard let converted = NSColor(color).usingColorSpace(.sRGB) else { return nil }
         self = RGBAColor(red: converted.redComponent, green: converted.greenComponent, blue: converted.blueComponent,
-                         alpha: converted.alphaComponent).quantized
+                         alpha: converted.alphaComponent)
     }
 }
 
