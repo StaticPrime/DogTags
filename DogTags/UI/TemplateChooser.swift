@@ -187,6 +187,10 @@ struct TemplateChooserView: View {
                                             .id(choice.id)
                                             .onTapGesture(count: 2) { choose(choice) }
                                             .simultaneousGesture(TapGesture().onEnded { selection = choice.id })
+                                            // The taps aren't actions VoiceOver can press: pressing selects, and
+                                            // Choose opens.
+                                            .accessibilityAction { selection = choice.id }
+                                            .accessibilityAction(named: "Choose") { choose(choice) }
                                     }
                                 }
                             }
