@@ -32,14 +32,29 @@ extension CardCanvasView {
         return CGPath(roundedRect: rect, cornerWidth: radius, cornerHeight: radius, transform: nil)
     }
 
+    /// The card's outline grown by `outset` view points (or shrunk), moved to where a line a point wide along it covers
+    /// whole device pixels: sharp, where it would otherwise be smeared over two.
+    func overlayCardLine(outset: CGFloat) -> CGRect {
+        let rect = cardRect.insetBy(dx: -outset, dy: -outset)
+        return backingAlignedRect(rect.insetBy(dx: -0.5, dy: -0.5), options: .alignAllEdgesNearest).insetBy(dx: 0.5, dy: 0.5)
+    }
+
+    /// `line` (from `overlayCardLine`) with the card's corners, rounded as its stock's are, grown by `outset`.
+    private func overlayCardLinePath(_ line: CGRect, outset: CGFloat) -> CGPath {
+        let radius = max(min(design.stock.cornerRadius * scale + outset, line.width / 2, line.height / 2), 0)
+        return CGPath(roundedRect: line, cornerWidth: radius, cornerHeight: radius, transform: nil)
+    }
+
     // MARK: Safe area and bleed
 
     /// A dashed line `margins.safe` inside the card's edge.
     private func drawSafeArea(in context: CGContext) {
         let inset = design.margins.safe * scale
         guard inset > 0, cardRect.width > inset * 2, cardRect.height > inset * 2 else { return }
+        let line = overlayCardLine(outset: -inset)
+        guard line.width > 0, line.height > 0 else { return }
         context.saveGState()
-        context.addPath(overlayCardOutline(outset: -inset))
+        context.addPath(overlayCardLinePath(line, outset: -inset))
         context.setStrokeColor(OverlayColor.safeArea.cgColor)
         context.setLineWidth(1)
         context.setLineDash(phase: 0, lengths: [4, 3])
@@ -51,8 +66,10 @@ extension CardCanvasView {
     private func drawBleed(in context: CGContext) {
         let outset = design.margins.bleed * scale
         guard outset > 0 else { return }
+        let line = overlayCardLine(outset: outset)
+        guard line.width > 0, line.height > 0 else { return }
         context.saveGState()
-        context.addPath(overlayCardOutline(outset: outset))
+        context.addPath(overlayCardLinePath(line, outset: outset))
         context.setStrokeColor(OverlayColor.bleed.cgColor)
         context.setLineWidth(1)
         context.strokePath()
