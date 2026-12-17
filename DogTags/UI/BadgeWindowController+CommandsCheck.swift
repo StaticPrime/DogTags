@@ -43,15 +43,18 @@ extension BadgeWindowController {
         }
         func layer(_ name: String) -> Layer? { controller.side.allLayers.first { $0.name == name } }
         let undo = controller.undoManager
-        // Everything here happens in one turn of the run loop, which would make one undo step of it all: each command
-        // gets a group of its own instead.
+        // Everything here happens within one turn of the run loop, which would make one undo step of it all: each
+        // command gets a group of its own instead.
         let groupedByEvent = undo?.groupsByEvent ?? true
         undo?.groupsByEvent = false
         defer { undo?.groupsByEvent = groupedByEvent }
+        // Each command is followed by a pass of the run loop, as each click or key press is, so the window's panels catch
+        // up with it rather than with dozens of changes at once.
         func step(_ command: () -> Void) {
             undo?.beginUndoGrouping()
             command()
             undo?.endUndoGrouping()
+            RunLoop.main.run(until: Date())
         }
         let card = controller.design.bounds
         func close(_ a: Double, _ b: Double) -> Bool { abs(a - b) < 1e-6 }
@@ -296,6 +299,9 @@ extension BadgeWindowController {
             return responder
         }
         let typing = NSTextView(frame: NSRect(x: 0, y: 0, width: 100, height: 20))
+        // Without its own ruler: a text view with the keyboard takes over the canvas's rulers for its text otherwise.
+        typing.usesRuler = false
+        let ruler = canvas.enclosingScrollView?.horizontalRulerView
         canvas.addSubview(typing)
         window?.makeFirstResponder(typing)
         for action in [#selector(cut(_:)), #selector(copy(_:)), #selector(paste(_:)), #selector(delete(_:)), #selector(selectAll(_:))] {
@@ -305,6 +311,7 @@ extension BadgeWindowController {
         window?.makeFirstResponder(canvas)
         typing.removeFromSuperview()
         check(handler(for: #selector(copy(_:))) === self, "Copy comes to the window from the canvas")
+        check(ruler.map { $0.clientView !== typing && $0.accessoryView == nil } ?? true, "the canvas keeps its own ruler")
 
         // The toolbar
         let identifiers = window?.toolbar?.items.map(\.itemIdentifier.rawValue) ?? []
