@@ -3,8 +3,9 @@ import DogTagsKit
 import SwiftUI
 
 /// A small dial for an angle in degrees, turning clockwise from pointing right, as angles run on the card (y down):
-/// 90° points down. Dragging turns it in whole degrees, or in steps of 15° with Shift held. While it's dragged it
-/// shows the angle it's dragged to, even if the layers it turns don't share one.
+/// 90° points down. A knob at its rim points at the angle, as on the Mac's own round sliders; there's none while the
+/// layers it turns don't share an angle. Dragging turns it in whole degrees, or in steps of 15° with Shift held. While
+/// it's dragged it shows the angle it's dragged to, even if the layers don't share one.
 struct InspectorAngleDial: View {
     let title: String
     /// Nil when the angles differ.
@@ -16,6 +17,9 @@ struct InspectorAngleDial: View {
     @State private var dragged: Double?
 
     private static let size: CGFloat = 24
+    private static let knob: CGFloat = 6
+    /// How far the knob's middle is from the dial's: just inside the rim.
+    static let knobReach = size / 2 - knob / 2 - 2
 
     var body: some View {
         let shown = dragged ?? degrees
@@ -23,16 +27,12 @@ struct InspectorAngleDial: View {
             Circle().fill(Color(nsColor: .controlBackgroundColor))
             Circle().strokeBorder(Color(nsColor: .separatorColor))
             if let shown {
-                Path { path in
-                    let radians = shown * .pi / 180, middle = Self.size / 2, reach = Self.size / 2 - 4
-                    path.move(to: CGPoint(x: middle, y: middle))
-                    path.addLine(to: CGPoint(x: middle + cos(radians) * reach, y: middle + sin(radians) * reach))
-                }
-                .stroke(Color.accentColor, style: StrokeStyle(lineWidth: 2, lineCap: .round))
+                let radians = shown * .pi / 180
+                Circle()
+                    .fill(Color.accentColor)
+                    .frame(width: Self.knob, height: Self.knob)
+                    .offset(x: cos(radians) * Self.knobReach, y: sin(radians) * Self.knobReach)
             }
-            Circle()
-                .fill(shown == nil ? Color.secondary : Color.accentColor)
-                .frame(width: 4, height: 4)
         }
         .frame(width: Self.size, height: Self.size)
         .contentShape(Circle())

@@ -2,6 +2,7 @@
 import AppKit
 import DogTagsKit
 import ImageIO
+import SwiftUI
 import UniformTypeIdentifiers
 
 /// Launch arguments for checking the inspector, alongside those in `DebugLaunchOptions`:
@@ -104,6 +105,7 @@ private struct InspectorSelfCheck {
         checkFonts()
         checkEdits()
         checkGroupEdits()
+        checkDial()
         checkDamagedValues { print("InspectorCheck: done") }
     }
 
@@ -197,6 +199,35 @@ private struct InspectorSelfCheck {
         let regular = InspectorFonts.member(of: "Helvetica", like: "HelveticaNeue")
         check("family change keeps regular", regular == "Helvetica", regular ?? "nil")
         check("missing family", InspectorFonts.member(of: "No Such Family", like: "Helvetica") == nil)
+    }
+
+    /// The angle dial marks its angle with a knob at its rim, and has nothing in its middle.
+    private func checkDial() {
+        let scale = 2.0
+        /// The color `distance` points from the dial's middle, `degrees` round from pointing right (y down).
+        func color(in image: CGImage, at degrees: Double, distance: Double) -> [Int] {
+            let middle = Double(image.width) / 2, radians = degrees * .pi / 180
+            let x = Int(middle + cos(radians) * distance * scale), y = Int(middle + sin(radians) * distance * scale)
+            var pixel = [UInt8](repeating: 0, count: 4)
+            pixel.withUnsafeMutableBytes { bytes in
+                guard let space = CGColorSpace(name: CGColorSpace.sRGB),
+                      let context = CGContext(data: bytes.baseAddress, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+                                              space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return }
+                context.draw(image, in: CGRect(x: -x, y: y - image.height + 1, width: image.width, height: image.height))
+            }
+            return pixel.map(Int.init)
+        }
+        func difference(_ a: [Int], _ b: [Int]) -> Int { zip(a.prefix(3), b.prefix(3)).map { abs($0 - $1) }.reduce(0, +) }
+        for degrees in [0.0, 90.0, 225.0] {
+            let renderer = ImageRenderer(content: InspectorAngleDial(title: "Angle", degrees: degrees, onChange: { _ in }))
+            renderer.scale = scale
+            guard let image = renderer.cgImage else { return check("angle dial", false, "couldn't draw it") }
+            let reach = InspectorAngleDial.knobReach
+            let knob = color(in: image, at: degrees, distance: reach), across = color(in: image, at: degrees + 180, distance: reach)
+            let middle = color(in: image, at: 0, distance: 0)
+            check("the angle dial's knob at \(Int(degrees))°", difference(knob, across) > 60 && difference(middle, across) < 12,
+                  "knob \(knob), middle \(middle), across \(across)")
+        }
     }
 
     /// Edits through `InspectorTarget` on the badge shown, each undone afterwards.
