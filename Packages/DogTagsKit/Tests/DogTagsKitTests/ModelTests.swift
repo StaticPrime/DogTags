@@ -137,6 +137,20 @@ import Testing
         #expect(try roundTrip(design) == design)
     }
 
+    @Test func standardStocksGoByTheirCurrentNames() throws {
+        // A badge saved when the ID-3 size had another name shows the one it has now.
+        let saved = #"{"id": "id3", "name": "ID-3 (Passport Page)", "width": 125, "height": 88, "cornerRadius": 3.18}"#
+        let stock = try JSONDecoder().decode(CardStock.self, from: Data(saved.utf8))
+        #expect(stock == .id3 && stock.name == "ID-3 (125 × 88 mm)")
+        // A size someone typed in keeps the name it was saved with.
+        let typed = #"{"id": "custom", "name": "Raffle Ticket", "width": 60, "height": 30, "cornerRadius": 0}"#
+        #expect(try JSONDecoder().decode(CardStock.self, from: Data(typed.utf8)).name == "Raffle Ticket")
+        // No stock is named for an official document.
+        for stock in CardStock.standard {
+            #expect(!["passport", "driver", "licen", "visa", "government"].contains { stock.name.lowercased().contains($0) }, "\(stock.name)")
+        }
+    }
+
     @Test func colorsKeepEightBitsAndPureBlack() {
         #expect(RGBAColor(hex: "#000")?.isPureBlack == true)
         #expect(RGBAColor(red: 0.001, green: 0, blue: 0).isPureBlack)

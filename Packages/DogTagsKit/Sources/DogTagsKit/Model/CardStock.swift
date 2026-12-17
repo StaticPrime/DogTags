@@ -42,7 +42,7 @@ public struct CardStock: Hashable, Identifiable, Sendable {
     public static let cr100 = CardStock(id: "cr100", name: "CR100 (Oversized)", width: 98.5, height: 67, cornerRadius: 3.18)
     public static let cr50 = CardStock(id: "cr50", name: "CR50 (Key Tag Strip)", width: 88.9, height: 44.5, cornerRadius: 3.18)
     public static let id2 = CardStock(id: "id2", name: "ID-2 (A7)", width: 105, height: 74, cornerRadius: 3.18)
-    public static let id3 = CardStock(id: "id3", name: "ID-3 (Passport Page)", width: 125, height: 88, cornerRadius: 3.18)
+    public static let id3 = CardStock(id: "id3", name: "ID-3 (125 × 88 mm)", width: 125, height: 88, cornerRadius: 3.18)
     /// Event and conference badges, printed on sheets or paper badge stock.
     public static let eventBadge = CardStock(id: "badge4x3", name: "Event Badge (4 × 3 in)", width: 101.6, height: 76.2, cornerRadius: 0)
     public static let largeEventBadge = CardStock(id: "badge4x6", name: "Large Event Badge (4 × 6 in)", width: 152.4, height: 101.6, cornerRadius: 0)
@@ -66,8 +66,9 @@ extension CardStock: Codable {
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         let id = container.decode(.id, or: "cr80")
-        let known = CardStock.standard(id: id) ?? .cr80
-        self.init(id: id, name: container.decode(.name, or: known.name),
+        let standard = CardStock.standard(id: id), known = standard ?? .cr80
+        // A standard stock goes by the name this version gives it, so one that's been renamed shows its new name.
+        self.init(id: id, name: standard?.name ?? container.decode(.name, or: known.name),
                   width: max(container.decode(.width, in: DecodingLimits.length, or: known.width), 1),
                   height: max(container.decode(.height, in: DecodingLimits.length, or: known.height), 1),
                   cornerRadius: container.decode(.cornerRadius, in: DecodingLimits.length, or: known.cornerRadius))
