@@ -64,7 +64,7 @@ extension BadgeWindowController: NSToolbarDelegate {
     // MARK: NSToolbarDelegate
 
     func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        [.toggleSidebar, .sidebarTrackingSeparator, .insertText, .insertImage, .insertShape, .flexibleSpace, .cardSide,
+        [.toggleSidebar, .sidebarTrackingSeparator, .insertText, .insertImage, .insertShape, .cardSide,
          .flexibleSpace, .inspectorTrackingSeparator, .flexibleSpace, .printBadges, .toggleInspector]
     }
 

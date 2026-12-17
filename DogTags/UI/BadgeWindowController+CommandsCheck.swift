@@ -310,6 +310,8 @@ extension BadgeWindowController {
         let identifiers = window?.toolbar?.items.map(\.itemIdentifier.rawValue) ?? []
         check(identifiers.contains("InsertText") && identifiers.contains("InsertShape") && identifiers.contains("PrintBadges"),
               "the toolbar's items")
+        let shapeItem = identifiers.firstIndex(of: "InsertShape"), sideItem = identifiers.firstIndex(of: "CardSide")
+        check(shapeItem != nil && sideItem == shapeItem.map { $0 + 1 }, "the side switch sits beside Insert's controls")
         if #available(macOS 26.0, *) {
             check(window?.toolbar?.items.first { $0.itemIdentifier.rawValue == "PrintBadges" }?.style == .prominent, "Print stands out")
         }
