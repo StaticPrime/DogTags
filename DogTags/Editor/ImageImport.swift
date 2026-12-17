@@ -46,8 +46,22 @@ enum ImageImport {
     /// The bytes and extension of a picture file, if it's one DogTags can draw.
     static func read(_ url: URL) -> (data: Data, fileExtension: String)? {
         guard let data = try? Data(contentsOf: url) else { return nil }
-        let ext = url.pathExtension.isEmpty ? "png" : url.pathExtension.lowercased()
+        let ext = fileExtension(for: data, named: url.pathExtension)
         guard pixelSize(of: data, fileExtension: ext) != nil else { return nil }
         return (data, ext)
+    }
+
+    /// The extension a picture's bytes are kept under: the file's own when it names a kind of picture DogTags reads,
+    /// and otherwise what the bytes turn out to be (a file promised by another app may have no extension, or a
+    /// misleading one).
+    private static func fileExtension(for data: Data, named name: String) -> String {
+        let named = name.lowercased()
+        if let type = UTType(filenameExtension: named), readableTypes.contains(where: { type.conforms(to: $0) }) { return named }
+        if data.starts(with: Array("%PDF".utf8)) { return "pdf" }
+        if let source = CGImageSourceCreateWithData(data as CFData, nil), let identifier = CGImageSourceGetType(source),
+           let found = UTType(identifier as String)?.preferredFilenameExtension {
+            return found
+        }
+        return named.isEmpty ? "png" : named
     }
 }

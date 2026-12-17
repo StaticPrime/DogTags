@@ -1,13 +1,23 @@
 import AppKit
 import DogTagsKit
 
-/// The middle of the window: the canvas in its scroll view, and the controls floating over it.
-///
-/// PLACEHOLDER (canvas chrome worker): zoom controls, rulers, the floating zoom control.
+/// The middle of the window: the canvas in its scroll view, with rulers along the top and left, and the zoom control
+/// floating over the bottom.
 final class CanvasViewController: NSViewController {
     let controller: DesignController
     private(set) var scrollView: CanvasScrollView!
     private(set) var canvas: CardCanvasView!
+    private var zoomControl: ZoomControl!
+    private var zoomControlCenter: NSLayoutConstraint!
+    /// The size of what's visible when the canvas was last sized to it.
+    private var sizedForVisible = NSSize.zero
+
+    /// The zooms Zoom In and Zoom Out step through, from 25% to 1600%.
+    static let zoomSteps: [CGFloat] = [0.25, 0.33, 0.5, 0.67, 0.75, 1, 1.25, 1.5, 2, 3, 4, 6, 8, 12, 16]
+    static let minimumZoom: CGFloat = 0.25
+    static let maximumZoom: CGFloat = 16
+    /// Room kept under the zoom control, in points: the control's inset from the bottom.
+    private static let zoomControlInset: CGFloat = 12
 
     init(controller: DesignController) {
         self.controller = controller
@@ -17,50 +27,230 @@ final class CanvasViewController: NSViewController {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
+    private var state: EditorState { controller.state }
+
     override func loadView() {
         canvas = CardCanvasView(controller: controller)
         let scrollView = CanvasScrollView()
         scrollView.documentView = canvas
-        scrollView.hasHorizontalScroller = true
-        scrollView.hasVerticalScroller = true
-        scrollView.autohidesScrollers = true
-        scrollView.backgroundColor = .underPageBackgroundColor
+        scrollView.horizontalRulerView = CanvasRulerView(scrollView: scrollView, orientation: .horizontalRuler, canvas: canvas)
+        scrollView.verticalRulerView = CanvasRulerView(scrollView: scrollView, orientation: .verticalRuler, canvas: canvas)
+        scrollView.hasHorizontalRuler = true
+        scrollView.hasVerticalRuler = true
+        scrollView.rulersVisible = state.overlays.showsRulers
+        scrollView.onZoom = { [weak self] factor, point in self?.zoom(by: factor, keeping: point) }
+        scrollView.onZoomIn = { [weak self] in self?.zoomIn() }
+        scrollView.onTile = { [weak self] in self?.visibleAreaDidChange() }
         self.scrollView = scrollView
-        view = scrollView
+
+        let zoomControl = ZoomControl()
+        zoomControl.scrollTarget = scrollView
+        zoomControl.onZoomOut = { [weak self] in self?.zoomOut() }
+        zoomControl.onZoomIn = { [weak self] in self?.zoomIn() }
+        zoomControl.onFit = { [weak self] in self?.zoomToFit() }
+        self.zoomControl = zoomControl
+
+        let area = CanvasAreaView()
+        scrollView.translatesAutoresizingMaskIntoConstraints = false
+        area.addSubview(scrollView)
+        area.addSubview(zoomControl)
+        zoomControlCenter = zoomControl.centerXAnchor.constraint(equalTo: scrollView.centerXAnchor)
+        NSLayoutConstraint.activate([
+            // Below the toolbar, so the rulers are too.
+            scrollView.topAnchor.constraint(equalTo: area.safeAreaLayoutGuide.topAnchor),
+            scrollView.leadingAnchor.constraint(equalTo: area.leadingAnchor),
+            scrollView.trailingAnchor.constraint(equalTo: area.trailingAnchor),
+            scrollView.bottomAnchor.constraint(equalTo: area.bottomAnchor),
+            zoomControlCenter,
+            zoomControl.bottomAnchor.constraint(equalTo: scrollView.bottomAnchor, constant: -Self.zoomControlInset),
+        ])
+        view = area
+        updateRulers()
+        updateZoomControl()
+        #if DEBUG
+        Self.applyDebugLaunchOptions(to: self)
+        #endif
     }
 
     override func viewDidLayout() {
         super.viewDidLayout()
-        if controller.state.zoomIsFit { zoomToFit() } else { sizeCanvas() }
+        visibleAreaDidChange()
     }
 
-    /// The zoom that shows the whole card with its margin.
+    /// Refits or resizes the canvas when the visible area changes size: the window, the split, the rulers or the
+    /// scrollers.
+    private func visibleAreaDidChange() {
+        guard canvas != nil, visibleSize != sizedForVisible else { return }
+        if state.zoomIsFit { zoomToFit() } else { sizeCanvas() }
+    }
+
+    // MARK: Zoom
+
+    /// The size of the canvas area that shows: the clip view less the rulers, which float over its edges.
+    private var visibleSize: NSSize {
+        let clip = scrollView.contentView, insets = clip.contentInsets
+        return NSSize(width: max(clip.frame.width - insets.left - insets.right, 0),
+                      height: max(clip.frame.height - insets.top - insets.bottom, 0))
+    }
+
+    /// The zoom that shows the whole card with its margin, kept clear of the zoom control.
     func zoomToFit() {
-        let visible = scrollView.contentSize
+        let visible = visibleSize
         let size = controller.design.size
-        guard size.width > 0, size.height > 0, visible.width > 0 else { return }
-        let margin = CardCanvasView.margin * 2
-        let points = min((visible.width - margin) / size.width, (visible.height - margin) / size.height)
-        setZoom(max(points / Units.pointsPerMillimeter, 0.25), fit: true)
+        guard size.width > 0, size.height > 0, visible.width > 0, visible.height > 0 else { return }
+        let across = CardCanvasView.margin * 2
+        // The card is centered, so the room under it is half what's left: at least the control and its inset.
+        let down = max(CardCanvasView.margin, ZoomControl.height + Self.zoomControlInset + 8) * 2
+        let points = min((visible.width - across) / size.width, (visible.height - down) / size.height)
+        applyZoom(min(max(points / Units.pointsPerMillimeter, Self.minimumZoom), Self.maximumZoom), fit: true, keeping: nil)
     }
 
+    /// Zooms to `zoom` (1 is the card's real size), keeping the middle of what's visible where it is.
     func setZoom(_ zoom: CGFloat, fit: Bool = false) {
-        controller.state.zoom = zoom
-        controller.state.zoomIsFit = fit
+        applyZoom(zoom, fit: fit, keeping: nil)
+    }
+
+    /// Zooms by a factor about a point on the canvas (pinching, ⌘-scrolling), which stays under the pointer.
+    func zoom(by factor: CGFloat, keeping point: NSPoint) {
+        guard factor.isFinite, factor > 0 else { return }
+        applyZoom(state.zoom * factor, fit: false, keeping: point)
+    }
+
+    func zoomIn() {
+        guard canZoomIn else { return }
+        setZoom(Self.zoomSteps.first { $0 > state.zoom * 1.01 } ?? Self.maximumZoom)
+    }
+
+    func zoomOut() {
+        guard canZoomOut else { return }
+        setZoom(Self.zoomSteps.last { $0 < state.zoom / 1.01 } ?? Self.minimumZoom)
+    }
+
+    var canZoomIn: Bool { state.zoom < Self.maximumZoom * 0.999 }
+    var canZoomOut: Bool { state.zoom > Self.minimumZoom * 1.001 }
+
+    /// Sets the zoom and resizes the canvas, then scrolls so that `point` (on the canvas, before the zoom; nil for the
+    /// middle of what's visible) is where it was on screen.
+    private func applyZoom(_ zoom: CGFloat, fit: Bool, keeping point: NSPoint?) {
+        guard canvas != nil, zoom.isFinite else { return }
+        let clip = scrollView.contentView
+        let visible = clip.bounds, insets = clip.contentInsets
+        let anchor = point ?? NSPoint(x: visible.minX + insets.left + (visible.width - insets.left - insets.right) / 2,
+                                      y: visible.minY + insets.top + (visible.height - insets.top - insets.bottom) / 2)
+        let onCard = canvas.cardPoint(fromView: anchor)
+        let onScreen = NSPoint(x: anchor.x - visible.minX, y: anchor.y - visible.minY)
+        let zoom = min(max(zoom, Self.minimumZoom), Self.maximumZoom)
+        if state.zoom != zoom { state.zoom = zoom }
+        if state.zoomIsFit != fit { state.zoomIsFit = fit }
         canvas.scale = zoom * Units.pointsPerMillimeter
         sizeCanvas()
+        let moved = canvas.viewPoint(fromCard: onCard)
+        let scale = view.window?.backingScaleFactor ?? 2
+        let origin = NSPoint(x: ((moved.x - onScreen.x) * scale).rounded() / scale, y: ((moved.y - onScreen.y) * scale).rounded() / scale)
+        // Scrolling to a point doesn't keep it in range by itself.
+        clip.scroll(to: clip.constrainBoundsRect(NSRect(origin: origin, size: clip.bounds.size)).origin)
+        scrollView.reflectScrolledClipView(clip)
+        updateZoomControl()
     }
 
     /// Makes the canvas the size its card needs, and at least as big as what's visible.
     func sizeCanvas() {
-        let visible = scrollView.contentSize, preferred = canvas.preferredSize
-        canvas.setFrameSize(NSSize(width: max(visible.width, preferred.width), height: max(visible.height, preferred.height)))
+        let visible = visibleSize, preferred = canvas.preferredSize
+        sizedForVisible = visible
+        let size = NSSize(width: max(visible.width, preferred.width), height: max(visible.height, preferred.height))
+        if canvas.frame.size != size { canvas.setFrameSize(size) }
         canvas.needsDisplay = true
+        canvas.layoutTextEditor()
+        scrollView.horizontalRulerView?.needsDisplay = true
+        scrollView.verticalRulerView?.needsDisplay = true
     }
+
+    private func updateZoomControl() {
+        zoomControl?.update(zoom: state.zoom, canZoomIn: canZoomIn, canZoomOut: canZoomOut)
+    }
+
+    // MARK: Rulers
+
+    /// Shows or hides the rulers as View ▸ Show Rulers says, and redraws them (after the units change, say).
+    func updateRulers() {
+        let shows = state.overlays.showsRulers
+        if scrollView.rulersVisible != shows { scrollView.rulersVisible = shows }
+        // The zoom control sits in the middle of the canvas, not of the canvas and the left ruler.
+        zoomControlCenter?.constant = shows ? CanvasRulerView.thickness / 2 : 0
+        scrollView.horizontalRulerView?.needsDisplay = true
+        scrollView.verticalRulerView?.needsDisplay = true
+    }
+
+    // MARK: Changes
 
     /// Called by the window after every change to the design.
     func designDidUpdate(_ update: DesignUpdate) {
-        guard isViewLoaded, update.contains(.card) else { return }
-        if controller.state.zoomIsFit { zoomToFit() } else { sizeCanvas() }
+        guard isViewLoaded else { return }
+        if update.contains(.card) {
+            if state.zoomIsFit { zoomToFit() } else { sizeCanvas() }
+            updateRulers()
+        }
+        canvas.textEditingDidUpdate(update)
+    }
+
+    // MARK: Checking by eye
+
+    #if DEBUG
+    /// Launch arguments for snapshots of the canvas's own parts, read as the window is made (`DebugLaunchOptions`
+    /// documents the others):
+    ///
+    /// - `-DTOverlays all` turns every overlay on (the bleed is off by default); `-DTOverlays none` turns them off.
+    /// - `-DTUnits inches` shows the rulers in inches for this run, leaving the saved choice alone.
+    /// - `-DTEditText 4` starts typing into the fourth layer from the back, if it's text.
+    /// - `-DTDropHighlight YES` lights the card up as if pictures were dragged over it.
+    static func applyDebugLaunchOptions(to canvasController: CanvasViewController) {
+        let defaults = UserDefaults.standard
+        let state = canvasController.state
+        switch defaults.string(forKey: "DTOverlays") {
+        case "all":
+            state.overlays = CanvasOverlayOptions(showsRulers: true, showsGuides: true, snapsToGuides: true, showsSafeArea: true,
+                                                  showsBleed: true, showsZones: true)
+        case "none":
+            state.overlays = CanvasOverlayOptions(showsRulers: false, showsGuides: false, snapsToGuides: true, showsSafeArea: false,
+                                                  showsBleed: false, showsZones: false)
+        default:
+            break
+        }
+        if let units = defaults.string(forKey: "DTUnits").flatMap(LengthUnit.init(rawValue:)) {
+            // Only for this run: the units chosen in the app stay saved as they were.
+            let saved = defaults.string(forKey: "Units")
+            state.units = units
+            defaults.set(saved, forKey: "Units")
+        }
+        canvasController.updateRulers()
+        // After `DebugLaunchOptions` has sized, zoomed and selected.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak canvasController] in
+            guard let canvasController, let canvas = canvasController.canvas else { return }
+            let index = defaults.integer(forKey: "DTEditText")
+            let layers = canvasController.controller.side.layers
+            if index > 0, layers.indices.contains(index - 1) { canvas.beginTextEditing(layers[index - 1].id) }
+            if defaults.bool(forKey: "DTDropHighlight") {
+                canvas.chrome.dropTarget = .card
+                canvas.needsDisplay = true
+            }
+        }
+    }
+    #endif
+}
+
+/// What the canvas area is drawn on: the color around the card, also under the toolbar.
+private final class CanvasAreaView: NSView {
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        wantsLayer = true
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+
+    override var wantsUpdateLayer: Bool { true }
+
+    override func updateLayer() {
+        layer?.backgroundColor = NSColor.underPageBackgroundColor.cgColor
     }
 }
