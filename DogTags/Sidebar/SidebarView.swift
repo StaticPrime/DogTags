@@ -68,6 +68,13 @@ private struct SidebarList: View, Equatable {
                 DispatchQueue.main.async { proxy.scrollTo(target) }
             }
             .onChange(of: side) { model.renamingID = nil }
+            // A name typed before Revert isn't given to the layer read back from the file, and the list takes the
+            // keyboard back, as it does when Escape ends the rename.
+            .onChange(of: controller.state.reloads) {
+                guard model.renamingID != nil else { return }
+                model.renamingID = nil
+                model.listFocusRequest += 1
+            }
             .onChange(of: model.listFocusRequest) { listIsFocused = true }
             .overlay {
                 if nodes.isEmpty { emptyState }

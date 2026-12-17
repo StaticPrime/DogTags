@@ -202,7 +202,16 @@ enum SidebarDemo {
                 send(.escape, to: window)
             }, {
                 check(model.renamingID == nil && controller.side.layer(id: top.id)?.name == "Typed Name", "Escape cancels renaming")
-                window.makeFirstResponder(table)
+                model.beginRename(top.id)
+            }, {
+                (window.firstResponder as? NSTextView)?.insertText("Before Revert", replacementRange: NSRange(location: 0, length: 0))
+                controller.reloadFromDocument()
+            }, {
+                check(model.renamingID == nil && controller.side.layer(id: top.id)?.name == "Typed Name",
+                      "a rename under way when the badge is reverted ends without renaming")
+                check(window.firstResponder === table, "and the list has the keyboard again")
+                controller.select([top.id])
+            }, {
                 send(.delete, to: window)
             }, {
                 check(controller.side.layers.count == count - 1 && controller.side.layer(id: top.id) == nil,
