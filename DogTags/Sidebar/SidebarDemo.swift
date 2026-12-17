@@ -350,11 +350,12 @@ enum SidebarDemo {
             return next()
         }
         let units = controller.state.units
-        /// The X field's text for a layer at `x` millimeters.
-        func shows(_ x: Double) -> Bool {
+        /// The X field, when it shows a layer at `x` millimeters.
+        func field(showing x: Double) -> NSTextField? {
             let text = InspectorNumbers.format(units.value(fromMillimeters: x), decimals: units == .millimeters ? 2 : 3) + " " + units.symbol
-            return textFields(in: badge.inspectorItem.viewController.view).contains { $0.stringValue == text }
+            return textFields(in: badge.inspectorItem.viewController.view).first { $0.stringValue == text }
         }
+        func shows(_ x: Double) -> Bool { field(showing: x) != nil }
         let x = number.placement.x
         var drawn = 0
         run([
@@ -393,6 +394,15 @@ enum SidebarDemo {
                 controller.cancelInteractive()
             }, {
                 check(controller.side.layer(id: number.id)?.placement.x == x, "the drag is taken back")
+                controller.select([title.id])
+            }, {
+                check(field(showing: title.placement.x)?.isEnabled == true, "the inspector can move a layer in a group")
+                if let group = controller.side.parent(of: title.id) { controller.editLayers([group.id], "Lock") { $0.isLocked = true } }
+            }, {
+                check(field(showing: title.placement.x)?.isEnabled == false, "but not once the group is locked")
+                controller.undoManager?.undo()
+            }, {
+                check(field(showing: title.placement.x)?.isEnabled == true, "and can again after undo")
                 controller.select([])
                 next()
             },

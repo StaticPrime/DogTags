@@ -103,6 +103,7 @@ private struct InspectorSelfCheck {
         checkResolution()
         checkFonts()
         checkEdits()
+        checkGroupEdits()
         print("InspectorCheck: done")
     }
 
@@ -252,6 +253,60 @@ private struct InspectorSelfCheck {
             }
             try? FileManager.default.removeItem(at: url)
         }
+        controller.select([])
+    }
+
+    /// Moving, flipping and turning a group selected along with a layer in it, as the layers list can select them:
+    /// the layer goes along with its group, once. Each change is taken back, and all of it undone at the end.
+    private func checkGroupEdits() {
+        let side = controller.side
+        guard let undo = controller.undoManager, let name = side.layers.first(where: { $0.name == "Name" }),
+              let title = side.layers.first(where: { $0.name == "Title" }) else {
+            check("group edits", false, "no Name and Title layers or undo manager")
+            return
+        }
+        let before = controller.design
+        var grouped = side
+        guard let groupID = grouped.groupLayers([name.id, title.id]) else {
+            check("group edits", false, "couldn't group Name and Title")
+            return
+        }
+        controller.editCurrentSide("Group", selecting: [groupID, name.id]) { $0 = grouped }
+        let start = controller.design
+        guard let group = controller.side.layer(id: groupID) else { return check("group edits", false, "no group") }
+        let target = InspectorTarget(controller: controller)
+        func nameNow() -> Placement? { controller.side.layer(id: name.id)?.placement }
+
+        let box = InspectorArrange.box(of: target.layers)
+        target.setBox(\.origin.x, to: box.minX + 10, constrained: false, actionName: "Move", key: "x")
+        check("a layer selected with its group moves once", nameNow().map { close($0.x, name.placement.x + 10) } == true,
+              "x \(nameNow()?.x ?? -1), not \(name.placement.x + 10)")
+        target.setBox(\.origin.x, to: box.minX, constrained: false, actionName: "Move", key: "x")
+        check("and moves back", controller.design == start)
+
+        target.flip(horizontally: true)
+        check("a layer selected with its group flips with it", nameNow().map {
+            $0.flipsHorizontally && close($0.center.x, 2 * group.placement.center.x - name.placement.center.x)
+        } == true, "\(String(describing: nameNow()))")
+        target.flip(horizontally: true)
+        check("and flips back", controller.design == start)
+
+        let turnStart = Dictionary(target.current.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        target.turn(to: 30, from: turnStart)
+        let turnedAlone = InspectorArrange.layer(group, turnedTo: 30).children.first { $0.id == name.id }?.placement
+        check("a layer selected with its group turns with it", nameNow() == turnedAlone,
+              "\(String(describing: nameNow())), not \(String(describing: turnedAlone))")
+        target.turn(to: 0, from: turnStart)
+        check("and turns back", controller.design == start)
+
+        controller.editLayers([groupID], "Lock") { $0.isLocked = true }
+        controller.select([name.id])
+        check("a layer in a locked group can't be moved", InspectorTarget(controller: controller).isLocked)
+        controller.editLayers([groupID], "Unlock") { $0.isLocked = false }
+        check("and can once the group is unlocked", !InspectorTarget(controller: controller).isLocked)
+
+        undo.undo()
+        check("group edits undone", controller.design == before)
         controller.select([])
     }
 }

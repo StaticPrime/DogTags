@@ -34,6 +34,8 @@ nonisolated struct InspectorShown: Equatable, Sendable {
     let units: LengthUnit
     /// The design less its layers and guides: the card's size, sides, backgrounds, zones and margins.
     let card: BadgeDesign
+    /// Whether a selected layer is inside a locked group, which keeps it where it is.
+    let isInLockedGroup: Bool
 
     @MainActor init(_ controller: DesignController) {
         side = controller.currentSide
@@ -44,11 +46,14 @@ nonisolated struct InspectorShown: Equatable, Sendable {
         card.back?.layers = []
         card.guides = []
         self.card = card
+        let inLocked = InspectorArrange.idsInLockedGroups(controller.side.layers)
+        isInLockedGroup = layers.contains { inLocked.contains($0.id) }
     }
 
     /// Whether `other` shows the same layers (wherever they are now) on the same card, in the same units.
     func isSameSelection(as other: InspectorShown) -> Bool {
-        side == other.side && units == other.units && card == other.card && layers.map(\.id) == other.layers.map(\.id)
+        side == other.side && units == other.units && card == other.card && isInLockedGroup == other.isInLockedGroup
+            && layers.map(\.id) == other.layers.map(\.id)
     }
 }
 
@@ -112,6 +117,8 @@ struct InspectorTarget {
     let controller: DesignController
     let side: SideKind
     let layers: [Layer]
+    /// Whether any of the layers is inside a locked group, which keeps it where it is.
+    let isInLockedGroup: Bool
 
     init(controller: DesignController) {
         self.init(controller: controller, side: controller.currentSide, layers: controller.selectedLayers)
@@ -121,6 +128,8 @@ struct InspectorTarget {
         self.controller = controller
         self.side = side
         self.layers = layers
+        let inLocked = InspectorArrange.idsInLockedGroups(controller.design[side].layers)
+        isInLockedGroup = layers.contains { inLocked.contains($0.id) }
     }
 
     var ids: [LayerID] { layers.map(\.id) }

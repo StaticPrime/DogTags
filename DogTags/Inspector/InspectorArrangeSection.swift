@@ -15,7 +15,7 @@ struct InspectorArrangeSection: View {
     @State private var turnStart: [LayerID: Layer]?
 
     var body: some View {
-        let isLocked = target.layers.contains(where: \.isLocked)
+        let isLocked = target.isLocked
         Section {
             Group {
                 HStack(alignment: .top, spacing: 10) {
@@ -56,16 +56,7 @@ struct InspectorArrangeSection: View {
     private func box(_ actionName: String, key: String, _ measure: WritableKeyPath<CGRect, CGFloat>) -> Binding<Double> {
         let target = target, constrains = constrainsProportions
         return Binding(get: { InspectorArrange.box(of: target.current)[keyPath: measure] },
-                       set: { value in
-                           let layers = target.current
-                           guard !layers.isEmpty else { return }
-                           let old = InspectorArrange.box(of: layers)
-                           let new = InspectorArrange.box(old, setting: measure, to: value, constrained: constrains)
-                           guard new != old else { return }
-                           target.editContinuously(actionName, key: key) { layer in
-                               layer = InspectorArrange.layer(layer, movedFrom: old, to: new, alone: layers.count == 1)
-                           }
-                       })
+                       set: { value in target.setBox(measure, to: value, constrained: constrains, actionName: actionName, key: key) })
     }
 
     // MARK: Rotation
@@ -77,20 +68,13 @@ struct InspectorArrangeSection: View {
             HStack(spacing: 6) {
                 InspectorAngleDial(title: "Rotation", degrees: rotation,
                                    onBegin: { turnStart = Dictionary(target.current.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first }) },
-                                   onChange: { degrees in
-                                       let start = turnStart ?? [:]
-                                       target.editContinuously("Rotate", key: "rotation") { layer in
-                                           layer = InspectorArrange.layer(start[layer.id] ?? layer, turnedTo: degrees)
-                                       }
-                                   },
+                                   onChange: { degrees in target.turn(to: degrees, from: turnStart ?? [:]) },
                                    onEnd: { turnStart = nil })
                 InspectorNumberField(title: "Rotation",
                                      value: Binding(get: { InspectorArrange.rotation(of: target.current) },
                                                     set: { degrees in
                                                         guard let degrees else { return }
-                                                        target.editContinuously("Rotate", key: "rotation") { layer in
-                                                            layer = InspectorArrange.layer(layer, turnedTo: degrees)
-                                                        }
+                                                        target.turn(to: degrees)
                                                     }),
                                      suffix: "°", step: 1, range: -360...360, decimals: 1, fieldWidth: 54)
             }
@@ -103,7 +87,7 @@ struct InspectorArrangeSection: View {
         let target = target
         let title = horizontally ? "Flip Horizontally" : "Flip Vertically"
         return Button {
-            target.edit(title) { $0 = $0.inspectorMirrored(horizontally: horizontally) }
+            target.flip(horizontally: horizontally)
         } label: {
             Image(systemName: horizontally ? "arrow.left.and.right.righttriangle.left.righttriangle.right"
                                            : "arrow.up.and.down.righttriangle.up.righttriangle.down")
@@ -111,6 +95,48 @@ struct InspectorArrangeSection: View {
         }
         .help(title)
         .accessibilityLabel(title)
+    }
+}
+
+extension InspectorTarget {
+    /// Whether any of the layers is locked, or inside a locked group, which keeps it where it is.
+    var isLocked: Bool {
+        isInLockedGroup || layers.contains(where: \.isLocked)
+    }
+
+    /// The layers a move, resize, turn or flip changes: those selected, less any inside another selected layer, which
+    /// carries them along.
+    var arranged: InspectorTarget {
+        let carried = Set(layers.flatMap(InspectorArrange.descendants(of:)).map(\.id))
+        guard !carried.isEmpty else { return self }
+        return InspectorTarget(controller: controller, side: side, layers: layers.filter { !carried.contains($0.id) })
+    }
+
+    /// Sets one measure of the box the Arrange fields show (see `InspectorArrange.box(of:)`), moving and scaling the
+    /// layers with it. With `constrained`, the width and height change together.
+    func setBox(_ measure: WritableKeyPath<CGRect, CGFloat>, to value: Double, constrained: Bool, actionName: String, key: String) {
+        let target = arranged
+        let layers = target.current
+        guard !layers.isEmpty else { return }
+        let old = InspectorArrange.box(of: layers)
+        let new = InspectorArrange.box(old, setting: measure, to: value, constrained: constrained)
+        guard new != old else { return }
+        target.editContinuously(actionName, key: key) { layer in
+            layer = InspectorArrange.layer(layer, movedFrom: old, to: new, alone: layers.count == 1)
+        }
+    }
+
+    /// Turns the layers to `degrees`, each from where `start` has it (where it was when the dial began turning), or
+    /// else from where it is.
+    func turn(to degrees: Double, from start: [LayerID: Layer] = [:]) {
+        arranged.editContinuously("Rotate", key: "rotation") { layer in
+            layer = InspectorArrange.layer(start[layer.id] ?? layer, turnedTo: degrees)
+        }
+    }
+
+    /// Flips the layers, each across its own middle.
+    func flip(horizontally: Bool) {
+        arranged.edit(horizontally ? "Flip Horizontally" : "Flip Vertically") { $0 = $0.inspectorMirrored(horizontally: horizontally) }
     }
 }
 
@@ -180,6 +206,19 @@ enum InspectorArrange {
         let delta = degrees - (rotation(of: layer) ?? 0)
         guard abs(delta) > 1e-9 else { return layer }
         return layer.rotated(by: delta, about: layer.placement.center)
+    }
+
+    /// The ids of the layers inside locked groups, and inside the groups those hold.
+    static func idsInLockedGroups(_ layers: [Layer], inLocked: Bool = false) -> Set<LayerID> {
+        layers.reduce(into: []) { found, layer in
+            if inLocked { found.insert(layer.id) }
+            found.formUnion(idsInLockedGroups(layer.children, inLocked: inLocked || layer.isLocked))
+        }
+    }
+
+    /// The layers inside a group, and inside the groups it holds, groups too.
+    static func descendants(of layer: Layer) -> [Layer] {
+        layer.children.flatMap { [$0] + descendants(of: $0) }
     }
 
     /// The layers a group holds, and the layers in the groups it holds, without the groups; a layer that isn't a group
