@@ -53,15 +53,20 @@ extension DesignController {
         }
     }
 
-    /// Where a hand-placed zone starts: a signature panel across the lower part, a hologram patch at the lower right.
+    /// Where a hand-placed zone starts: a hologram patch at the lower right, and a signature panel along the bottom
+    /// from the left, clear of where the patch starts (on a card too small for both, across the middle).
     static func defaultFrame(for kind: ZoneKind, on size: CGSize) -> CGRect {
+        let side = min(size.width, size.height) * 0.25
+        let patch = CGRect(x: size.width - side - 5, y: size.height - side - 5, width: side, height: side)
         switch kind {
         case .signaturePanel:
             let width = min(size.width * 0.6, 55)
+            // Enough room to sign in, 2 mm short of the patch.
+            let room = patch.minX - 2 - 5
+            if room >= 20 { return CGRect(x: 5, y: size.height - 14, width: min(width, room), height: 9) }
             return CGRect(x: (size.width - width) / 2, y: size.height - 14, width: width, height: 9)
         default:
-            let side = min(size.width, size.height) * 0.25
-            return CGRect(x: size.width - side - 5, y: size.height - side - 5, width: side, height: side)
+            return patch
         }
     }
 }
