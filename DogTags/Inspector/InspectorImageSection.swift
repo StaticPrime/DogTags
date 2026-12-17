@@ -21,7 +21,7 @@ struct InspectorImageSection: View {
                 target.edit("Change Mask") { $0.image?.mask = mask }
             }
             if images.contains(where: { $0.mask == .roundedRectangle }) {
-                LengthField(title: "Corner Radius", commonMillimeters: maskCornerRadius, unit: units, range: 0...500)
+                LengthField(title: "Corner radius", commonMillimeters: maskCornerRadius, unit: units, range: 0...500)
             }
             HStack {
                 if images.contains(where: { $0.crop != .unit }) {

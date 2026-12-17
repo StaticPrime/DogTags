@@ -29,7 +29,7 @@ struct InspectorTextSection: View {
                 typefacePicker(family)
             }
             LabeledContent("Size") {
-                InspectorNumberField(title: "Font Size",
+                InspectorNumberField(title: "Font size",
                                      value: target.number("Change Font Size", key: "fontSize", read: { $0.text?.font.size },
                                                           write: { layer, size in layer.text?.font.size = size }),
                                      suffix: " pt", step: 1, range: 1...999, decimals: 1)
@@ -95,12 +95,12 @@ struct InspectorTextSection: View {
 
     @ViewBuilder private var fitRows: some View {
         let target = target
-        InspectorToggle(title: "Shrink to Fit", values: texts.map { $0.fit == .shrinkToFit }) { on in
+        InspectorToggle(title: "Shrink to fit", values: texts.map { $0.fit == .shrinkToFit }) { on in
             target.edit("Change Text Fit") { $0.text?.fit = on ? .shrinkToFit : .none }
         }
         if texts.contains(where: { $0.fit == .shrinkToFit }) {
-            LabeledContent("Minimum Size") {
-                InspectorNumberField(title: "Minimum Size",
+            LabeledContent("Minimum size") {
+                InspectorNumberField(title: "Minimum size",
                                      value: target.number("Change Minimum Size", key: "minimumFontSize",
                                                           read: { $0.text?.fit == .shrinkToFit ? $0.text?.minimumFontSize : nil },
                                                           write: { layer, size in
@@ -113,14 +113,14 @@ struct InspectorTextSection: View {
 
     @ViewBuilder private var spacingRows: some View {
         let target = target
-        LabeledContent("Line Spacing") {
-            InspectorNumberField(title: "Line Spacing",
+        LabeledContent("Line spacing") {
+            InspectorNumberField(title: "Line spacing",
                                  value: target.number("Change Line Spacing", key: "lineSpacing", read: { $0.text?.lineSpacing },
                                                       write: { layer, spacing in layer.text?.lineSpacing = spacing }),
                                  suffix: "×", step: 0.1, range: 0.5...5, decimals: 2)
         }
-        LabeledContent("Letter Spacing") {
-            InspectorNumberField(title: "Letter Spacing",
+        LabeledContent("Letter spacing") {
+            InspectorNumberField(title: "Letter spacing",
                                  value: target.number("Change Letter Spacing", key: "letterSpacing", read: { $0.text?.letterSpacing },
                                                       write: { layer, spacing in layer.text?.letterSpacing = spacing }),
                                  suffix: " pt", step: 0.1, range: -20...100, decimals: 2)
@@ -137,12 +137,12 @@ struct InspectorTextSection: View {
             }
         }
         if texts.contains(where: { $0.outline != nil }) {
-            ColorPicker("Outline Color",
+            ColorPicker("Outline color",
                         selection: target.color("Change Outline", key: "outlineColor", read: { $0.text?.outline?.color },
                                                 write: { layer, color in layer.text?.outline?.color = color }),
                         supportsOpacity: true)
-            LabeledContent("Outline Width") {
-                InspectorNumberField(title: "Outline Width",
+            LabeledContent("Outline width") {
+                InspectorNumberField(title: "Outline width",
                                      value: target.number("Change Outline", key: "outlineWidth", read: { $0.text?.outline?.width },
                                                           write: { layer, width in layer.text?.outline?.width = width }),
                                      suffix: " pt", step: 0.25, range: 0...50, decimals: 2)

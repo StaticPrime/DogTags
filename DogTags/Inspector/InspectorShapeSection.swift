@@ -24,7 +24,7 @@ struct InspectorShapeSection: View {
                 }
             }
             if kinds.contains(.roundedRectangle) {
-                LengthField(title: "Corner Radius", commonMillimeters: cornerRadius, unit: units, range: 0...500)
+                LengthField(title: "Corner radius", commonMillimeters: cornerRadius, unit: units, range: 0...500)
             }
             if kinds.contains(.star) {
                 LabeledContent("Points") { sidesField(of: .star, title: "Points") }
@@ -81,12 +81,12 @@ struct InspectorShapeSection: View {
             }
         }
         if shapes.contains(where: { $0.stroke != nil }) {
-            ColorPicker("Stroke Color",
+            ColorPicker("Stroke color",
                         selection: target.color("Change Stroke", key: "strokeColor", read: { $0.shape?.stroke?.color },
                                                 write: { layer, color in layer.shape?.stroke?.color = color }),
                         supportsOpacity: true)
-            LabeledContent("Stroke Width") {
-                InspectorNumberField(title: "Stroke Width",
+            LabeledContent("Stroke width") {
+                InspectorNumberField(title: "Stroke width",
                                      value: target.number("Change Stroke", key: "strokeWidth", read: { $0.shape?.stroke?.width },
                                                           write: { layer, width in layer.shape?.stroke?.width = width }),
                                      suffix: " pt", step: 0.25, range: 0...100, decimals: 2)

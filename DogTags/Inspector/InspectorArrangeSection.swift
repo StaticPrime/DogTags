@@ -28,7 +28,7 @@ struct InspectorArrangeSection: View {
                     LengthField(title: "Height", millimeters: box("Resize", key: "height", \.size.height), unit: units).captioned()
                 }
                 .frame(maxWidth: .infinity)
-                Toggle("Constrain Proportions", isOn: $constrainsProportions)
+                Toggle("Constrain proportions", isOn: $constrainsProportions)
                 rotationRow
                 LabeledContent("Flip") {
                     HStack(spacing: 4) {

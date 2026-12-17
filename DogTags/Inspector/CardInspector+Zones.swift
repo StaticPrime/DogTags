@@ -22,7 +22,7 @@ extension CardInspector {
         } header: {
             sideHeader("Zones")
         } footer: {
-            Text("Zones mark where a card's stripe, chip, slot or patch goes, so artwork can keep clear of them.")
+            Text("Zones mark where a card’s stripe, chip, slot or patch goes, so artwork can keep clear of them.")
                 .foregroundStyle(.secondary)
                 .font(.callout)
                 .fixedSize(horizontal: false, vertical: true)

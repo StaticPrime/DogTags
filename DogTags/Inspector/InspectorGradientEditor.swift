@@ -69,9 +69,9 @@ struct InspectorGradientEditor: View {
         if stops.indices.contains(index) {
             LabeledContent("Stop") {
                 HStack(spacing: 6) {
-                    ColorPicker("Stop Color", selection: stopColor(index), supportsOpacity: true)
+                    ColorPicker("Stop color", selection: stopColor(index), supportsOpacity: true)
                         .labelsHidden()
-                    InspectorNumberField(title: "Stop Location", value: stopLocation(index), suffix: "%", step: 1, range: 0...100,
+                    InspectorNumberField(title: "Stop location", value: stopLocation(index), suffix: "%", step: 1, range: 0...100,
                                          decimals: 0, fieldWidth: 48)
                 }
             }
@@ -94,7 +94,7 @@ struct InspectorGradientEditor: View {
             let binding = $gradient
             LabeledContent("Angle") {
                 HStack(spacing: 6) {
-                    InspectorAngleDial(title: "Gradient Angle", degrees: gradient.angle, onBegin: endEdit,
+                    InspectorAngleDial(title: "Gradient angle", degrees: gradient.angle, onBegin: endEdit,
                                        onChange: { binding.wrappedValue.angle = $0 }, onEnd: endEdit)
                     InspectorNumberField(title: "Angle",
                                          value: Binding(get: { binding.wrappedValue.angle },
@@ -177,7 +177,7 @@ struct InspectorGradientBar: View {
         }
         .frame(height: Self.barHeight + Self.knob + 1)
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("Gradient Stops")
+        .accessibilityLabel("Gradient stops")
     }
 
     private func knob(_ index: Int) -> some View {
@@ -283,7 +283,7 @@ struct InspectorRadialCenterPad: View {
                 endEdit()
             })
         .help("Drag to move the gradient’s center")
-        .accessibilityLabel("Gradient Center")
+        .accessibilityLabel("Gradient center")
     }
 }
 

@@ -18,7 +18,7 @@ struct InspectorLayerSection: View {
                 LabeledContent("Selected", value: "\(layers.count) layers")
             }
             opacityRow
-            InspectorPopUp(title: "Blend Mode", value: target.shared { $0.blendMode }, choices: DogTagsKit.BlendMode.allCases,
+            InspectorPopUp(title: "Blend mode", value: target.shared { $0.blendMode }, choices: DogTagsKit.BlendMode.allCases,
                            label: \.title) { mode in
                 target.edit("Change Blend Mode") { $0.blendMode = mode }
             }
@@ -65,7 +65,7 @@ struct InspectorLayerSection: View {
     /// The shadow's color, offset and blur, for the layers that have one.
     @ViewBuilder private var shadowRows: some View {
         let target = target
-        ColorPicker("Shadow Color",
+        ColorPicker("Shadow color",
                     selection: target.color("Change Shadow", key: "shadowColor", read: { $0.shadow?.color },
                                             write: { layer, color in layer.shadow?.color = color }),
                     supportsOpacity: true)
@@ -74,20 +74,20 @@ struct InspectorLayerSection: View {
             Text("Offset")
             Spacer(minLength: 0)
             InspectorCaptioned("X") {
-                InspectorNumberField(title: "Shadow X Offset",
+                InspectorNumberField(title: "Shadow X offset",
                                      value: target.number("Change Shadow", key: "shadowX", read: { $0.shadow?.offsetX },
                                                           write: { layer, value in layer.shadow?.offsetX = value }),
                                      suffix: " pt", step: 0.5, range: -100...100, decimals: 1, fieldWidth: 50)
             }
             InspectorCaptioned("Y") {
-                InspectorNumberField(title: "Shadow Y Offset",
+                InspectorNumberField(title: "Shadow Y offset",
                                      value: target.number("Change Shadow", key: "shadowY", read: { $0.shadow?.offsetY },
                                                           write: { layer, value in layer.shadow?.offsetY = value }),
                                      suffix: " pt", step: 0.5, range: -100...100, decimals: 1, fieldWidth: 50)
             }
         }
         LabeledContent("Blur") {
-            InspectorNumberField(title: "Shadow Blur",
+            InspectorNumberField(title: "Shadow blur",
                                  value: target.number("Change Shadow", key: "shadowBlur", read: { $0.shadow?.blur },
                                                       write: { layer, value in layer.shadow?.blur = value }),
                                  suffix: " pt", step: 0.5, range: 0...100, decimals: 1)
