@@ -233,6 +233,22 @@ private struct InspectorSelfCheck {
         undo.undo()
         check("toggle is one undo step", controller.design == before)
 
+        // Colors the layers don't share show as mixed, and a color chosen in the well goes to all of them.
+        if others.count >= 2 {
+            let pair = Array(others.prefix(2)), blue = RGBAColor(red: 0, green: 0, blue: 1)
+            controller.editLayers([pair[0]], "Color") { $0.text?.color = .black }
+            controller.editLayers([pair[1]], "Color") { $0.text?.color = RGBAColor(red: 1, green: 0, blue: 0) }
+            let target = InspectorTarget(controller: controller, side: controller.currentSide,
+                                         layers: pair.compactMap { controller.side.layer(id: $0) })
+            check("mixed colors", target.colorsDiffer { $0.text?.color })
+            target.color("Change Text Color", key: "textColor", read: { $0.text?.color },
+                         write: { layer, color in layer.text?.color = color }).wrappedValue = blue.swiftUIColor
+            check("a color chosen for mixed colors reaches every layer",
+                  pair.allSatisfy { controller.side.layer(id: $0)?.text?.color == blue } && !target.colorsDiffer { $0.text?.color })
+            undo.undo()
+            check("mixed colors undone", controller.design == before)
+        }
+
         if let data = InspectorDebugOptions.picture(width: 64, height: 48) {
             let url = FileManager.default.temporaryDirectory.appendingPathComponent("InspectorCheck.png")
             try? data.write(to: url)

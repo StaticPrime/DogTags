@@ -65,10 +65,8 @@ struct InspectorLayerSection: View {
     /// The shadow's color, offset and blur, for the layers that have one.
     @ViewBuilder private var shadowRows: some View {
         let target = target
-        ColorPicker("Shadow color",
-                    selection: target.color("Change Shadow", key: "shadowColor", read: { $0.shadow?.color },
-                                            write: { layer, color in layer.shadow?.color = color }),
-                    supportsOpacity: true)
+        target.colorWell("Shadow color", actionName: "Change Shadow", key: "shadowColor", read: { $0.shadow?.color },
+                         write: { layer, color in layer.shadow?.color = color })
         // A plain row rather than `LabeledContent`, which would put the fields on a line of their own.
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             Text("Offset")

@@ -81,10 +81,8 @@ struct InspectorShapeSection: View {
             }
         }
         if shapes.contains(where: { $0.stroke != nil }) {
-            ColorPicker("Stroke color",
-                        selection: target.color("Change Stroke", key: "strokeColor", read: { $0.shape?.stroke?.color },
-                                                write: { layer, color in layer.shape?.stroke?.color = color }),
-                        supportsOpacity: true)
+            target.colorWell("Stroke color", actionName: "Change Stroke", key: "strokeColor", read: { $0.shape?.stroke?.color },
+                             write: { layer, color in layer.shape?.stroke?.color = color })
             LabeledContent("Stroke width") {
                 InspectorNumberField(title: "Stroke width",
                                      value: target.number("Change Stroke", key: "strokeWidth", read: { $0.shape?.stroke?.width },

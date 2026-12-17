@@ -34,9 +34,8 @@ struct InspectorTextSection: View {
                                                           write: { layer, size in layer.text?.font.size = size }),
                                      suffix: " pt", step: 1, range: 1...999, decimals: 1)
             }
-            ColorPicker("Color", selection: target.color("Change Text Color", key: "textColor", read: { $0.text?.color },
-                                                         write: { layer, color in layer.text?.color = color }),
-                        supportsOpacity: true)
+            target.colorWell("Color", actionName: "Change Text Color", key: "textColor", read: { $0.text?.color },
+                             write: { layer, color in layer.text?.color = color })
             alignmentPickers
             fitRows
             spacingRows
@@ -137,10 +136,8 @@ struct InspectorTextSection: View {
             }
         }
         if texts.contains(where: { $0.outline != nil }) {
-            ColorPicker("Outline color",
-                        selection: target.color("Change Outline", key: "outlineColor", read: { $0.text?.outline?.color },
-                                                write: { layer, color in layer.text?.outline?.color = color }),
-                        supportsOpacity: true)
+            target.colorWell("Outline color", actionName: "Change Outline", key: "outlineColor", read: { $0.text?.outline?.color },
+                             write: { layer, color in layer.text?.outline?.color = color })
             LabeledContent("Outline width") {
                 InspectorNumberField(title: "Outline width",
                                      value: target.number("Change Outline", key: "outlineWidth", read: { $0.text?.outline?.width },

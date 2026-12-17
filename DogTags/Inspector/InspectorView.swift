@@ -202,6 +202,19 @@ struct InspectorTarget {
                        })
     }
 
+    /// Whether the layers' colors differ, passing over layers without one.
+    func colorsDiffer(_ read: @MainActor (Layer) -> RGBAColor?) -> Bool {
+        let colors = current.compactMap { read($0) }
+        return colors.contains { $0 != colors[0] }
+    }
+
+    /// A color well for a color the layers may not share, showing "Mixed" when they differ (see `color`).
+    func colorWell(_ title: String, actionName: String, key: String, read: @escaping @MainActor (Layer) -> RGBAColor?,
+                   write: @escaping @MainActor (inout Layer, RGBAColor) -> Void) -> InspectorColorWell {
+        InspectorColorWell(title: title, selection: color(actionName, key: key, read: read, write: write),
+                           isMixed: colorsDiffer(read))
+    }
+
     /// A color the layers share (the first one's when they differ), changed continuously from a color well.
     func color(_ actionName: String, key: String, read: @escaping @MainActor (Layer) -> RGBAColor?,
                write: @escaping @MainActor (inout Layer, RGBAColor) -> Void) -> Binding<Color> {

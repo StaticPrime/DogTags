@@ -94,6 +94,29 @@ struct FillEditor: View {
     }
 }
 
+/// A color well for a color the selected layers may not share. When they differ, "Mixed" shows beside it and the well
+/// shows the first layer's color as a place to start from; a color chosen in it goes to all of them. A form row.
+struct InspectorColorWell: View {
+    let title: String
+    let selection: Binding<Color>
+    let isMixed: Bool
+
+    var body: some View {
+        LabeledContent(title) {
+            HStack(spacing: 6) {
+                if isMixed {
+                    Text("Mixed")
+                        .foregroundStyle(.secondary)
+                }
+                // In the same place whether "Mixed" shows or not, so the color panel it opened stays tied to it once
+                // the colors match.
+                ColorPicker(title, selection: selection, supportsOpacity: true)
+                    .labelsHidden()
+            }
+        }
+    }
+}
+
 /// A length in the window's units (millimeters or inches), stored in millimeters: a number field showing the unit's
 /// symbol, with a stepper that moves to the next half millimeter or thirty-second of an inch. A typed length is
 /// applied on Return or when the field loses focus, and may name its own unit ("1 in", "25 mm", "2 cm", "72 pt"); the
