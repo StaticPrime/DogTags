@@ -132,9 +132,7 @@ enum MenuBuilder {
         menu.addItem(item("New", #selector(NSDocumentController.newDocument(_:)), "n"))
         menu.addItem(item("New from Template…", #selector(BadgeCommands.dtNewFromTemplate(_:)), "n", [.command, .shift]))
         menu.addItem(item("Open…", #selector(NSDocumentController.openDocument(_:)), "o"))
-        let recent = NSMenu(title: "Open Recent")
-        recent.addItem(item("Clear Menu", #selector(NSDocumentController.clearRecentDocuments(_:))))
-        menu.addItem(submenu(recent))
+        // AppKit puts Open Recent after Open… itself, so one built here would make two.
         menu.addItem(.separator())
         menu.addItem(item("Close", #selector(NSWindow.performClose(_:)), "w"))
         menu.addItem(item("Save…", #selector(NSDocument.save(_:)), "s"))

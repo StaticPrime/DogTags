@@ -21,6 +21,9 @@ import DogTagsKit
 ///   Shortcuts. Either is pictured to the temporary folder (and, with `-DTSnapshotPrint YES`, printed as base64 after
 ///   `DTSnapshotData: `). `-DTTemplateKeys right,down,return` presses keys in the chooser (arrows, return, escape)
 ///   before it's pictured, and `-DTTemplateChoose 3` then opens its third choice; the newest badge is described.
+/// - `-DTMenuCheck YES` (with `-DTSample YES`) types every menu shortcut on a copy of the menu bar and checks for clashes,
+///   a second Open Recent, missing standard items, actions with no responder and titles out of Title Case (see
+///   `MenuCheck`), exiting 1 if anything's wrong.
 /// - `-DTDocumentCheck YES` checks saving, reading, Revert, damaged files and the missing-picture warning through
 ///   AppKit's document code (see `DocumentCheck`), exiting 1 if anything's wrong.
 enum OutputDebug {
@@ -97,6 +100,11 @@ enum OutputDebug {
         if defaults.bool(forKey: "DTExportCheck") {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
                 checkExports() ? quit() : quit("DTExportCheck: FAILED")
+            }
+        }
+        if defaults.bool(forKey: "DTMenuCheck") {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                MenuCheck.run() ? quit() : quit("DTMenuCheck: FAILED")
             }
         }
         if defaults.bool(forKey: "DTDocumentCheck") {
