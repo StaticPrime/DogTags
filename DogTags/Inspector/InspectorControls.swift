@@ -2,10 +2,9 @@ import AppKit
 import DogTagsKit
 import SwiftUI
 
-// Controls the inspector's sections share.
-//
-// PLACEHOLDER (layer inspector worker): FillEditor edits only solid colors and LengthField is a plain number field.
-// Keep these signatures: the card inspector uses them too.
+// Controls the inspector's sections share, the card inspector's too: colors for SwiftUI, `FillEditor` and
+// `LengthField`. The fields and pop-ups they're built from are in `InspectorFields.swift`, the gradient editor in
+// `InspectorGradientEditor.swift`.
 
 extension RGBAColor {
     /// The color for SwiftUI.
@@ -19,29 +18,127 @@ extension RGBAColor {
     }
 }
 
-/// Edits a fill: none, a color, or a gradient.
+/// Edits a fill: none, a color, or a linear or radial gradient, chosen from a pop-up. A color has a color well. A
+/// gradient has a bar of its stops (drag one to move it, click the bar to add one), buttons to add and remove stops,
+/// the chosen stop's color and place, and the gradient's angle (linear) or center (radial). Rows of a form.
+///
+/// The binding is set continuously while a color, stop, angle or center is dragged, so callers decide how to record
+/// undo (`editContinuously`, say).
 struct FillEditor: View {
     let title: String
-    @Binding var fill: Fill
+    /// Nil when the selected layers' fills differ: shown as "Mixed" until a kind is chosen for all of them.
+    private let fill: Binding<Fill?>
     var allowsNone = true
 
+    /// The gradient stop being edited.
+    @State private var selectedStop = 0
+
+    init(title: String, fill: Binding<Fill>, allowsNone: Bool = true) {
+        self.init(title: title, commonFill: Binding(get: { fill.wrappedValue },
+                                                    set: { if let new = $0 { fill.wrappedValue = new } }),
+                  allowsNone: allowsNone)
+    }
+
+    /// For a fill the selected layers may not share: nil shows as "Mixed".
+    init(title: String, commonFill: Binding<Fill?>, allowsNone: Bool = true) {
+        self.title = title
+        fill = commonFill
+        self.allowsNone = allowsNone
+    }
+
     var body: some View {
-        ColorPicker(title, selection: Binding(
-            get: { fill.representativeColor?.swiftUIColor ?? .clear },
-            set: { if let color = RGBAColor($0) { fill = .solid(color) } }
-        ))
+        let current = fill.wrappedValue
+        LabeledContent(title) {
+            HStack(spacing: 6) {
+                kindPicker(current)
+                if case .solid? = current {
+                    ColorPicker(title, selection: colorBinding, supportsOpacity: true)
+                        .labelsHidden()
+                }
+            }
+        }
+        if let current, let gradient = current.gradient {
+            let fill = fill, isRadial = InspectorFillKind(current) == .radial
+            InspectorGradientEditor(gradient: Binding(get: { fill.wrappedValue?.gradient ?? gradient },
+                                                      set: { fill.wrappedValue = isRadial ? .radialGradient($0) : .linearGradient($0) }),
+                                    isRadial: isRadial, selection: $selectedStop)
+        }
+    }
+
+    private func kindPicker(_ current: Fill?) -> some View {
+        let fill = fill
+        let kinds: [InspectorFillKind] = (allowsNone || current == Fill.none ? [.noFill] : []) + [.color, .linear, .radial]
+        return Picker(title, selection: Binding(get: { fill.wrappedValue.map(InspectorFillKind.init) },
+                                                set: { kind in
+                                                    guard let kind, kind != fill.wrappedValue.map(InspectorFillKind.init) else { return }
+                                                    fill.wrappedValue = InspectorGradients.fill(fill.wrappedValue, as: kind)
+                                                })) {
+            if current == nil { Text("Mixed").tag(InspectorFillKind?.none) }
+            ForEach(kinds, id: \.self) { kind in
+                Text(kind.title).tag(InspectorFillKind?.some(kind))
+            }
+        }
+        .labelsHidden()
+        .fixedSize()
+    }
+
+    private var colorBinding: Binding<Color> {
+        let fill = fill
+        return Binding(get: { (fill.wrappedValue?.representativeColor ?? .black).swiftUIColor },
+                       set: { if let color = RGBAColor($0) { fill.wrappedValue = .solid(color) } })
     }
 }
 
-/// A length in the window's units (millimeters or inches), stored in millimeters.
+/// A length in the window's units (millimeters or inches), stored in millimeters: a number field showing the unit's
+/// symbol, with a stepper that moves to the next half millimeter or thirty-second of an inch. A typed length is
+/// applied on Return or when the field loses focus, and may name its own unit ("1 in", "25 mm", "2 cm", "72 pt"); the
+/// stepper applies each step at once. A form row, with its title beside it, or `captioned()`.
 struct LengthField: View {
     let title: String
-    @Binding var millimeters: Double
+    /// Nil when the selected layers differ: shown empty ("Mixed").
+    private let millimeters: Binding<Double?>
     let unit: LengthUnit
+    /// What may be typed, in millimeters.
+    private var range: ClosedRange<Double> = -10_000...10_000
+    private var isCaptioned = false
+
+    init(title: String, millimeters: Binding<Double>, unit: LengthUnit) {
+        self.init(title: title, commonMillimeters: Binding(get: { millimeters.wrappedValue },
+                                                           set: { if let value = $0 { millimeters.wrappedValue = value } }),
+                  unit: unit)
+    }
+
+    /// For a length the selected layers may not share (nil shows as "Mixed"), kept within `range` millimeters.
+    init(title: String, commonMillimeters: Binding<Double?>, unit: LengthUnit, range: ClosedRange<Double> = -10_000...10_000) {
+        self.title = title
+        millimeters = commonMillimeters
+        self.unit = unit
+        self.range = range
+    }
+
+    /// The field with its title as a small caption under it, for fields side by side.
+    func captioned() -> LengthField {
+        var field = self
+        field.isCaptioned = true
+        return field
+    }
 
     var body: some View {
-        TextField(title, value: Binding(get: { unit.value(fromMillimeters: millimeters) },
-                                        set: { millimeters = unit.millimeters(from: $0) }),
-                  format: .number.precision(.fractionLength(0...2)))
+        let millimeters = millimeters, unit = unit
+        let field = InspectorNumberField(
+            title: title,
+            value: Binding(get: { millimeters.wrappedValue.map(unit.value(fromMillimeters:)) },
+                           set: { millimeters.wrappedValue = $0.map(unit.millimeters(from:)) }),
+            suffix: " " + unit.symbol,
+            step: unit == .millimeters ? 0.5 : 1.0 / 32,
+            range: unit.value(fromMillimeters: range.lowerBound)...unit.value(fromMillimeters: range.upperBound),
+            decimals: unit == .millimeters ? 2 : 3,
+            fieldWidth: isCaptioned ? 76 : 80,
+            parse: { InspectorNumbers.length(from: $0, in: unit) })
+        if isCaptioned {
+            InspectorCaptioned(title) { field }
+        } else {
+            LabeledContent(title) { field }
+        }
     }
 }

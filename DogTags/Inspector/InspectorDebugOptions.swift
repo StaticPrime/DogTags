@@ -1,0 +1,261 @@
+#if DEBUG
+import AppKit
+import DogTagsKit
+import ImageIO
+import UniformTypeIdentifiers
+
+/// Launch arguments for checking the inspector, alongside those in `DebugLaunchOptions`:
+///
+/// - `-DTInspectorImage YES` adds a cropped, masked picture to the card and selects it, for the Image section.
+/// - `-DTInspectorSelect 4,5` selects several layers, counted from the back as `-DTSelect` counts.
+/// - `-DTInspectorScroll 400` scrolls the inspector down 400 points before the snapshot, to see its lower sections.
+/// - `-DTInspectorShowPanes YES` opens the sidebar and inspector, should an earlier run have left them collapsed.
+/// - `-DTInspectorCheck YES` runs the inspector's edits on the badge shown, prints a line for each check
+///   ("InspectorCheck: PASS …" or "InspectorCheck: FAIL …"), and undoes them. Pair it with `-DTSnapshot`, which quits.
+enum InspectorDebugOptions {
+    private static var hasRun = false
+
+    static func runIfRequested(_ controller: DesignController) {
+        guard !hasRun else { return }
+        hasRun = true
+        let defaults = UserDefaults.standard
+        if defaults.bool(forKey: "DTInspectorImage"), var layer = picture(width: 320, height: 240).flatMap({
+            ImageImport.makeLayer(from: $0, fileExtension: "png", name: "Sample Picture.png", in: controller)
+        }) {
+            layer.image?.crop = Rect(x: 0.05, y: 0.05, width: 0.9, height: 0.9)
+            layer.image?.mask = .roundedRectangle
+            controller.insert([layer], actionName: "Insert Image")
+        }
+        if let list = defaults.string(forKey: "DTInspectorSelect") {
+            // After `-DTSelect` would have acted.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.3) {
+                let layers = controller.side.layers
+                let indices = list.split(separator: ",").compactMap { Int($0.trimmingCharacters(in: .whitespaces)) }
+                controller.select(indices.filter { layers.indices.contains($0 - 1) }.map { layers[$0 - 1].id })
+            }
+        }
+        if defaults.bool(forKey: "DTInspectorShowPanes") {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+                badgeWindow?.sidebarItem.isCollapsed = false
+                badgeWindow?.inspectorItem.isCollapsed = false
+            }
+        }
+        let scroll = defaults.double(forKey: "DTInspectorScroll")
+        if scroll > 0 {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) {
+                guard let view = badgeWindow?.inspectorItem.viewController.view,
+                      let scrollView = scrollViews(in: view).max(by: { $0.frame.height < $1.frame.height }),
+                      let document = scrollView.documentView else { return }
+                document.scroll(NSPoint(x: 0, y: document.isFlipped ? scroll : document.bounds.height - scrollView.contentView.bounds.height - scroll))
+            }
+        }
+        if defaults.bool(forKey: "DTInspectorCheck") {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { InspectorSelfCheck(controller: controller).run() }
+        }
+    }
+
+    private static var badgeWindow: BadgeWindowController? {
+        NSApp.windows.compactMap { $0.windowController as? BadgeWindowController }.first
+    }
+
+    private static func scrollViews(in view: NSView) -> [NSScrollView] {
+        (view as? NSScrollView).map { [$0] } ?? view.subviews.flatMap(scrollViews(in:))
+    }
+
+    /// A PNG of a teal-to-blue picture with a white disc, `width` by `height` pixels.
+    static func picture(width: Int, height: Int) -> Data? {
+        guard let space = CGColorSpace(name: CGColorSpace.sRGB),
+              let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0, space: space,
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue),
+              let gradient = CGGradient(colorsSpace: space, colors: [RGBAColor(hex: "#2BB3A3")!.cgColor, RGBAColor(hex: "#1F5FAD")!.cgColor] as CFArray,
+                                        locations: [0, 1]) else { return nil }
+        context.drawLinearGradient(gradient, start: .zero, end: CGPoint(x: width, y: height), options: [])
+        context.setFillColor(RGBAColor.white.withAlpha(0.85).cgColor)
+        let side = CGFloat(min(width, height)) * 0.4
+        context.fillEllipse(in: CGRect(x: (CGFloat(width) - side) / 2, y: (CGFloat(height) - side) / 2, width: side, height: side))
+        guard let image = context.makeImage() else { return nil }
+        let data = NSMutableData()
+        guard let destination = CGImageDestinationCreateWithData(data, UTType.png.identifier as CFString, 1, nil) else { return nil }
+        CGImageDestinationAddImage(destination, image, nil)
+        return CGImageDestinationFinalize(destination) ? data as Data : nil
+    }
+}
+
+/// The checks `-DTInspectorCheck` runs: the inspector's arithmetic, and its edits on the badge shown, each undone.
+private struct InspectorSelfCheck {
+    let controller: DesignController
+
+    private func check(_ name: String, _ passed: Bool, _ detail: @autoclosure () -> String = "") {
+        print("InspectorCheck: \(passed ? "PASS" : "FAIL") \(name)\(passed ? "" : ": " + detail())")
+    }
+
+    private func close(_ a: Double, _ b: Double, _ tolerance: Double = 1e-6) -> Bool { abs(a - b) <= tolerance }
+
+    func run() {
+        checkNumbers()
+        checkGeometry()
+        checkGradients()
+        checkResolution()
+        checkFonts()
+        checkEdits()
+        print("InspectorCheck: done")
+    }
+
+    private func checkNumbers() {
+        check("inches typed in millimeters", InspectorNumbers.length(from: "1 in", in: .millimeters).map { close($0, 25.4) } == true)
+        check("millimeters typed in inches", InspectorNumbers.length(from: "25.4mm", in: .inches).map { close($0, 1) } == true)
+        check("points typed as a length", InspectorNumbers.length(from: "72 pt", in: .millimeters).map { close($0, 25.4) } == true)
+        check("comma as a decimal point", InspectorNumbers.number(from: "12,5") == 12.5)
+        check("unit after a number", InspectorNumbers.number(from: " -3 pt") == -3)
+        check("no number", InspectorNumbers.number(from: "pt") == nil)
+        check("trailing zeros", InspectorNumbers.format(12.5, decimals: 2) == "12.5" && InspectorNumbers.format(3, decimals: 3) == "3")
+        check("negative zero", InspectorNumbers.format(-0.0001, decimals: 2) == "0")
+    }
+
+    private func checkGeometry() {
+        let a = Layer(name: "A", content: .shape(ShapeContent(kind: .rectangle)), placement: Placement(x: 10, y: 10, width: 20, height: 10))
+        let b = Layer(name: "B", content: .shape(ShapeContent(kind: .ellipse)), placement: Placement(x: 40, y: 20, width: 10, height: 10))
+        let box = InspectorArrange.box(of: [a, b])
+        check("box around two layers", box == CGRect(x: 10, y: 10, width: 40, height: 20), "\(box)")
+        let wider = InspectorArrange.box(box, setting: \.size.width, to: 80, constrained: true)
+        check("constrained width", wider == CGRect(x: 10, y: 10, width: 80, height: 40), "\(wider)")
+        let moved = [a, b].map { InspectorArrange.layer($0, movedFrom: box, to: wider, alone: false) }
+        check("layers scale with their box", InspectorArrange.box(of: moved) == wider, "\(InspectorArrange.box(of: moved))")
+        let alone = InspectorArrange.layer(a, movedFrom: a.placement.frame, to: CGRect(x: 1, y: 2, width: 3, height: 4), alone: true)
+        check("one layer takes the frame", alone.placement.frame == CGRect(x: 1, y: 2, width: 3, height: 4))
+
+        var group = Layer(name: "Group", content: .group(GroupContent(layers: [a, b])), placement: Placement(x: 0, y: 0, width: 1, height: 1))
+        group.refreshGroupBounds()
+        check("group angle", InspectorArrange.rotation(of: group) == 0)
+        let turned = InspectorArrange.layer(group, turnedTo: 30)
+        check("group turns its layers", InspectorArrange.rotation(of: turned).map { close($0, 30) } == true
+              && turned.children.allSatisfy { close($0.placement.rotation, 30) })
+        let center = group.placement.center
+        let turnedCenter = turned.children.map(\.placement.center)
+        let expected = group.children.map(\.placement.center).map { point -> CGPoint in
+            let radians = 30 * Double.pi / 180, dx = point.x - center.x, dy = point.y - center.y
+            return CGPoint(x: center.x + dx * cos(radians) - dy * sin(radians), y: center.y + dx * sin(radians) + dy * cos(radians))
+        }
+        check("group turns about its center", zip(turnedCenter, expected).allSatisfy { close($0.x, $1.x) && close($0.y, $1.y) })
+        let back = InspectorArrange.layer(turned, turnedTo: 0)
+        check("group turns back", zip(back.children, group.children).allSatisfy {
+            close($0.placement.x, $1.placement.x) && close($0.placement.y, $1.placement.y) && close($0.placement.rotation, 0)
+        })
+
+        var tilted = a
+        tilted.placement.rotation = 20
+        let mirrored = tilted.inspectorMirrored(horizontally: true)
+        check("flip keeps a layer in place", mirrored.placement.frame == tilted.placement.frame)
+        check("flip mirrors the angle", mirrored.placement.flipsHorizontally && close(mirrored.placement.rotation, -20))
+        let twice = mirrored.inspectorMirrored(horizontally: true)
+        check("flipping twice undoes it", twice.placement == tilted.placement, "\(twice.placement)")
+        let flippedGroup = group.inspectorMirrored(horizontally: false)
+        check("a group flips as a whole", flippedGroup.placement.frame == group.placement.frame
+              && flippedGroup.children.allSatisfy(\.placement.flipsVertically)
+              && close(flippedGroup.children[0].placement.center.y, 2 * center.y - a.placement.center.y))
+    }
+
+    private func checkGradients() {
+        let stops = [GradientStop(color: .white, location: 0), GradientStop(color: .black, location: 1)]
+        let middle = InspectorGradients.color(at: 0.5, in: stops)
+        check("color between stops", middle.hex == "#808080", middle.hex)
+        let (added, index) = InspectorGradients.addingStop(to: stops)
+        check("stop added in the widest gap", added.count == 3 && index == 1 && added[1].location == 0.5)
+        let moved = InspectorGradients.sorted([stops[0], stops[1], GradientStop(color: .white, location: 0.2)], following: 1)
+        check("stops kept in order", moved.stops.map(\.location) == [0, 0.2, 1] && moved.index == 2)
+        let linear = InspectorGradients.fill(.solid(.black), as: .linear)
+        check("color to gradient", linear.gradient?.stops.first?.color == .black && linear.gradient?.stops.count == 2)
+        let radial = InspectorGradients.fill(linear, as: .radial)
+        check("linear to radial keeps stops", radial.gradient == linear.gradient && InspectorFillKind(radial) == .radial)
+        check("gradient to color", InspectorGradients.fill(radial, as: .color) == .solid(.black))
+    }
+
+    private func checkResolution() {
+        let asset = AssetID(rawValue: "0.png")
+        let image = ImageContent(asset: asset, pixelWidth: 300, pixelHeight: 600)
+        check("resolution filling", InspectorImageInfo.resolution(of: image, in: CGSize(width: 25.4, height: 25.4)).map { close($0, 300) } == true)
+        var fitted = image
+        fitted.scaling = .fit
+        check("resolution fitting", InspectorImageInfo.resolution(of: fitted, in: CGSize(width: 25.4, height: 25.4)).map { close($0, 600) } == true)
+        var cropped = image
+        cropped.crop = Rect(x: 0, y: 0, width: 0.5, height: 0.5)
+        check("resolution cropped", InspectorImageInfo.resolution(of: cropped, in: CGSize(width: 25.4, height: 25.4)).map { close($0, 150) } == true)
+        check("no resolution for a PDF", InspectorImageInfo.resolution(of: ImageContent(asset: AssetID(rawValue: "0.pdf"), pixelWidth: 10, pixelHeight: 10),
+                                                                       in: CGSize(width: 10, height: 10)) == nil)
+    }
+
+    private func checkFonts() {
+        check("families listed", InspectorFonts.families.contains("Helvetica"))
+        let bold = InspectorFonts.member(of: "Helvetica", like: "HelveticaNeue-Bold")
+        check("family change keeps the face", bold == "Helvetica-Bold", bold ?? "nil")
+        let regular = InspectorFonts.member(of: "Helvetica", like: "HelveticaNeue")
+        check("family change keeps regular", regular == "Helvetica", regular ?? "nil")
+        check("missing family", InspectorFonts.member(of: "No Such Family", like: "Helvetica") == nil)
+    }
+
+    /// Edits through `InspectorTarget` on the badge shown, each undone afterwards.
+    private func checkEdits() {
+        guard let undo = controller.undoManager, let layer = controller.side.layers.first(where: { $0.text != nil }) else {
+            check("edits", false, "no text layer or undo manager")
+            return
+        }
+        let before = controller.design
+        controller.select([layer.id])
+        let target = InspectorTarget(controller: controller)
+        target.edit("Change Font") { $0.text?.font.size = 30 }
+        check("discrete edit", controller.side.layer(id: layer.id)?.text?.font.size == 30 && undo.undoActionName == "Change Font")
+        undo.undo()
+        check("discrete edit undone", controller.design == before)
+
+        let size = target.number("Change Font Size", key: "fontSize", read: { $0.text?.font.size },
+                                 write: { layer, size in layer.text?.font.size = size })
+        size.wrappedValue = 20
+        size.wrappedValue = 21
+        size.wrappedValue = 22
+        check("continuous edit", size.wrappedValue == 22)
+        undo.undo()
+        check("continuous edit is one undo step", controller.design == before)
+
+        let others = controller.side.layers.filter { $0.text != nil }.map(\.id)
+        controller.select(others)
+        let several = InspectorTarget(controller: controller)
+        check("mixed sizes", several.sharedNumber { $0.text?.font.size } == nil)
+        InspectorToggleCheck.toggle(several.layers.map { _ in false }) { on in
+            several.edit("Underline") { $0.text?.isUnderlined = on }
+        }
+        check("toggle reaches every layer", controller.selectedLayers.allSatisfy { $0.text?.isUnderlined == true })
+        undo.undo()
+        check("toggle is one undo step", controller.design == before)
+
+        if let data = InspectorDebugOptions.picture(width: 64, height: 48) {
+            let url = FileManager.default.temporaryDirectory.appendingPathComponent("InspectorCheck.png")
+            try? data.write(to: url)
+            if let old = InspectorDebugOptions.picture(width: 32, height: 32),
+               var picture = ImageImport.makeLayer(from: old, fileExtension: "png", name: "Old.png", in: controller) {
+                picture.name = "Old"
+                controller.insert([picture], actionName: "Insert Image")
+                let frame = picture.placement.frame
+                check("replace image", InspectorImageReplacement.replace(InspectorTarget(controller: controller), with: url))
+                let replaced = controller.side.layer(id: picture.id)
+                check("replaced picture", replaced?.image?.pixelWidth == 64 && replaced?.image?.pixelHeight == 48
+                      && replaced?.image?.asset != picture.image?.asset && replaced?.image?.originalName == "InspectorCheck.png")
+                check("replaced keeps the frame", replaced?.placement.frame == frame)
+                check("replaced renames", replaced?.name == "InspectorCheck", replaced?.name ?? "nil")
+                undo.undo()
+                undo.undo()
+                check("replace undone", controller.design == before)
+            }
+            try? FileManager.default.removeItem(at: url)
+        }
+        controller.select([])
+    }
+}
+
+/// What a mixed switch does when clicked: it sets each of its sources in turn.
+private enum InspectorToggleCheck {
+    static func toggle(_ values: [Bool], set: @MainActor (Bool) -> Void) {
+        let on = !values.allSatisfy { $0 }
+        for _ in values { set(on) }
+    }
+}
+#endif

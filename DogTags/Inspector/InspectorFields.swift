@@ -1,0 +1,245 @@
+import AppKit
+import DogTagsKit
+import SwiftUI
+
+// The fields, toggles and pop-ups the inspector's sections are built from. Each shows what the selected layers share;
+// when they differ it shows that ("Mixed", an empty field, a switch with a dash) until a value is chosen for all.
+
+/// A number typed into a field with its unit after it ("12 pt", "50%"), and a stepper beside it.
+///
+/// A typed value is applied on Return or when the field loses focus, through the binding the typing started with, so
+/// it reaches the layers it was typed for even if the selection has changed since. The stepper applies each step at
+/// once, so callers record changes as one continuous edit. When the value is mixed the stepper is off.
+struct InspectorNumberField: View {
+    let title: String
+    @Binding var value: Double?
+    var suffix = ""
+    var step = 1.0
+    var range: ClosedRange<Double> = -100_000...100_000
+    var decimals = 1
+    var fieldWidth: CGFloat = 64
+    var showsStepper = true
+    /// Reads what was typed; by default a plain number, anything after it ignored.
+    var parse: (@MainActor (String) -> Double?)?
+
+    @State private var text = ""
+    /// The binding a typed value goes to: the one in place when typing began.
+    @State private var pending: Binding<Double?>?
+    @FocusState private var isFocused: Bool
+
+    var body: some View {
+        HStack(spacing: 3) {
+            TextField(title, text: $text, prompt: value == nil ? Text("Mixed") : nil)
+                .labelsHidden()
+                .textFieldStyle(.roundedBorder)
+                .multilineTextAlignment(.trailing)
+                .monospacedDigit()
+                .frame(width: fieldWidth)
+                .focused($isFocused)
+                .onSubmit(commit)
+            if showsStepper {
+                Stepper(title, onIncrement: { stepBy(1) }, onDecrement: { stepBy(-1) })
+                    .labelsHidden()
+                    .disabled(value == nil)
+            }
+        }
+        .onAppear { text = display(value) }
+        .onChange(of: value) { _, new in
+            if pending == nil { text = display(new) }
+        }
+        .onChange(of: text) { _, new in
+            if isFocused, pending == nil, new != display(value) { pending = $value }
+        }
+        .onChange(of: isFocused) { _, focused in
+            if !focused { commit() }
+        }
+        .onDisappear(perform: commit)
+    }
+
+    private func display(_ value: Double?) -> String {
+        value.map { InspectorNumbers.format($0, decimals: decimals) + suffix } ?? ""
+    }
+
+    private func clamped(_ number: Double) -> Double {
+        min(max(number, range.lowerBound), range.upperBound)
+    }
+
+    private func commit() {
+        guard let target = pending else { return }
+        pending = nil
+        guard let typed = parse?(text) ?? InspectorNumbers.number(from: text) else {
+            text = display(value)
+            return
+        }
+        let number = clamped(typed)
+        target.wrappedValue = number
+        text = display(value ?? number)
+    }
+
+    /// Moves to the next whole step up or down, so 12.3 steps to 12.5 and then 13 in half steps.
+    private func stepBy(_ direction: Double) {
+        guard let current = value else { return }
+        let steps = current / step
+        let next = direction > 0 ? (floor(steps + 1e-9) + 1) * step : (ceil(steps - 1e-9) - 1) * step
+        let number = clamped(InspectorNumbers.rounded(next, decimals: max(decimals, 3)))
+        pending = nil
+        value = number
+        text = display(value ?? number)
+    }
+}
+
+/// Text applied when Return is pressed or the field loses focus, to the layers selected when the typing began.
+struct InspectorTextField: View {
+    let title: String
+    /// What the layers share; nil when it differs between them.
+    let value: String?
+    var isMultiline = false
+    /// When false, an empty entry puts the old text back.
+    var allowsEmpty = true
+    let commit: @MainActor (String) -> Void
+
+    @State private var text = ""
+    @State private var pending: (@MainActor (String) -> Void)?
+    @FocusState private var isFocused: Bool
+
+    var body: some View {
+        TextField(title, text: $text, prompt: value == nil ? Text("Mixed") : nil,
+                  axis: isMultiline ? .vertical : .horizontal)
+            .lineLimit(isMultiline ? 2...6 : 1...1)
+            .textFieldStyle(.roundedBorder)
+            .focused($isFocused)
+            .onSubmit(save)
+            .onAppear { text = value ?? "" }
+            .onChange(of: value) { _, new in
+                if pending == nil { text = new ?? "" }
+            }
+            .onChange(of: text) { _, new in
+                if isFocused, pending == nil, new != (value ?? "") { pending = commit }
+            }
+            .onChange(of: isFocused) { _, focused in
+                if !focused { save() }
+            }
+            .onDisappear(perform: save)
+    }
+
+    private func save() {
+        guard let pending else { return }
+        self.pending = nil
+        if !allowsEmpty, text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            text = value ?? ""
+            return
+        }
+        pending(text)
+    }
+}
+
+/// A switch for a setting each selected layer has on or off: it shows a dash when they differ, and clicking it turns
+/// the setting on (or off) for all of them in one step.
+struct InspectorToggle: View {
+    let title: String
+    /// One for each selected layer.
+    let values: [Bool]
+    let set: @MainActor (Bool) -> Void
+
+    var body: some View {
+        let set = set
+        // Toggling sets every source in turn: the first applies the change to all the layers, which leaves nothing
+        // for the rest to change, so it's one undo step.
+        let sources = values.map { value in Binding(get: { value }, set: { set($0) }) }
+        Toggle(title, sources: sources, isOn: \.self)
+    }
+}
+
+/// A pop-up of choices that shows "Mixed" when the selected layers differ.
+struct InspectorPopUp<Value: Hashable & Sendable>: View {
+    let title: String
+    let value: Value?
+    let choices: [Value]
+    let label: (Value) -> String
+    let set: @MainActor (Value) -> Void
+
+    var body: some View {
+        let value = value, set = set
+        Picker(title, selection: Binding(get: { value }, set: { if let new = $0, new != value { set(new) } })) {
+            if value == nil { Text("Mixed").tag(Value?.none) }
+            ForEach(choices, id: \.self) { choice in
+                Text(label(choice)).tag(Value?.some(choice))
+            }
+        }
+    }
+}
+
+/// A control with a small caption under it, for fields side by side ("X" and "Y").
+struct InspectorCaptioned<Content: View>: View {
+    let caption: String
+    let content: Content
+
+    init(_ caption: String, @ViewBuilder content: () -> Content) {
+        self.caption = caption
+        self.content = content()
+    }
+
+    var body: some View {
+        VStack(spacing: 2) {
+            content
+            Text(caption)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+    }
+}
+
+/// Reading and showing the numbers typed into the inspector.
+enum InspectorNumbers {
+    /// "12.5", "-3", "0.031": no more decimals than needed, with a point whatever the language, as the rulers show.
+    static func format(_ value: Double, decimals: Int) -> String {
+        var text = String(format: "%.\(decimals)f", value)
+        if text.contains(".") {
+            while text.hasSuffix("0") { text.removeLast() }
+            if text.hasSuffix(".") { text.removeLast() }
+        }
+        return text == "-0" ? "0" : text
+    }
+
+    static func rounded(_ value: Double, decimals: Int) -> Double {
+        let scale = pow(10, Double(decimals))
+        return (value * scale).rounded() / scale
+    }
+
+    /// The number at the start of `text` ("12.5 pt" is 12.5), with a comma taken as a decimal point; nil if there's
+    /// none.
+    static func number(from text: String) -> Double? {
+        split(text)?.number
+    }
+
+    /// A length typed in `unit`, or in a unit named after it: "1 in", "1\"", "25.4 mm", "2.5 cm", "72 pt". In `unit`.
+    static func length(from text: String, in unit: LengthUnit) -> Double? {
+        guard let (number, rest) = split(text) else { return nil }
+        let millimetersPerUnit: Double
+        switch rest.lowercased() {
+        case "": return number
+        case "mm", "millimeter", "millimeters": millimetersPerUnit = 1
+        case "cm", "centimeter", "centimeters": millimetersPerUnit = 10
+        case "in", "inch", "inches", "\"", "”", "″": millimetersPerUnit = Units.millimetersPerInch
+        case "pt", "point", "points": millimetersPerUnit = Units.millimeters(fromPoints: 1)
+        default: return number
+        }
+        return unit.value(fromMillimeters: number * millimetersPerUnit)
+    }
+
+    /// The number at the start of `text`, and what follows it with spaces trimmed.
+    private static func split(_ text: String) -> (number: Double, rest: String)? {
+        let trimmed = text.trimmingCharacters(in: .whitespaces)
+        var digits = ""
+        var rest = Substring(trimmed)
+        for character in trimmed {
+            let isSign = (character == "-" || character == "+" || character == "−") && digits.isEmpty
+            let isPoint = (character == "." || character == ",") && !digits.contains(".")
+            guard (character.isASCII && character.isNumber) || isSign || isPoint else { break }
+            digits.append(character == "," ? "." : character == "−" ? "-" : character)
+            rest = rest.dropFirst()
+        }
+        guard let number = Double(digits), number.isFinite else { return nil }
+        return (number, rest.trimmingCharacters(in: .whitespaces))
+    }
+}
