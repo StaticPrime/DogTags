@@ -156,12 +156,21 @@ final class InlineTextEditor: NSObject, NSTextViewDelegate, NSLayoutManagerDeleg
         finish()
     }
 
+    /// Kept for the protocol: the document isn't offered it (see `responds(to:)`).
     func commitEditing(withDelegate delegate: Any?, didCommit didCommitSelector: Selector?, contextInfo: UnsafeMutableRawPointer?) {
         finish()
         // Answers `editor:didCommit:contextInfo:`.
         guard let object = delegate as? NSObject, let didCommitSelector, let method = object.method(for: didCommitSelector) else { return }
         typealias DidCommit = @convention(c) (NSObject, Selector, AnyObject, Bool, UnsafeMutableRawPointer?) -> Void
         unsafeBitCast(method, to: DidCommit.self)(object, didCommitSelector, self, true, contextInfo)
+    }
+
+    /// Hides `commitEditing(withDelegate:didCommit:contextInfo:)` from the document, which then has typing finish with
+    /// `commitEditing()`, as it does for editors without the method. Typing finishes at once either way, but the
+    /// document never releases the context it passes to the method, and the context holds the document: a badge saved
+    /// or closed while typing stayed in memory, with its undo steps, after its window closed.
+    nonisolated override func responds(to selector: Selector!) -> Bool {
+        selector != #selector(NSEditor.commitEditing(withDelegate:didCommit:contextInfo:)) && super.responds(to: selector)
     }
 
     /// Reverting to the saved badge drops what's typed.

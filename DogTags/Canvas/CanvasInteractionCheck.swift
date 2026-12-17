@@ -1031,17 +1031,37 @@ private final class CanvasInteractionCheck {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("DTCanvasCheck-\(UUID().uuidString).dogtags")
         let other = FileManager.default.temporaryDirectory.appendingPathComponent("DTCanvasCheck-\(UUID().uuidString).dogtags")
         let reverted = FileManager.default.temporaryDirectory.appendingPathComponent("DTCanvasCheck-\(UUID().uuidString).dogtags")
+        let closed = FileManager.default.temporaryDirectory.appendingPathComponent("DTCanvasCheck-\(UUID().uuidString).dogtags")
         defer {
-            for file in [url, other, reverted] { try? FileManager.default.removeItem(at: file) }
+            for file in [url, other, reverted, closed] { try? FileManager.default.removeItem(at: file) }
         }
         await changeAfterRevert(reverted)
         let typedIn = await saveAndCloseWhileTyping(url)
+        let closedWhileTyping = await closeWhileTyping(closed)
         let edited = await editAndClose(other)
-        for _ in 1...20 where !edited.alive.isEmpty {
+        for _ in 1...20 where !(edited.alive + closedWhileTyping.alive + typedIn.alive).isEmpty {
             await pause(0.1)
         }
         expect(edited.alive.isEmpty, "closing a badge frees its window and everything in it", "still alive: \(edited.alive)")
-        print("DTCanvasCheck: note closing a badge while typing leaves alive: \(typedIn.alive)")
+        expect(closedWhileTyping.alive.isEmpty, "closing a badge while typing frees it as well", "still alive: \(closedWhileTyping.alive)")
+        expect(typedIn.alive.isEmpty, "saving a badge while typing, then closing it, frees it as well", "still alive: \(typedIn.alive)")
+    }
+
+    /// Opens a badge, types on it and closes it while typing (which finishes typing, as the document asks).
+    func closeWhileTyping(_ url: URL) async -> WindowParts {
+        guard let window = await openSecondBadge(savedTo: url), let document = window.document as? BadgeDocument,
+              let nameID = window.controller.side.layers.first(where: { $0.name == "Name" })?.id else {
+            expect(false, "a badge to close while typing opens")
+            return WindowParts()
+        }
+        let parts = WindowParts(document: document, windowController: window, window: window.window, canvasController: window.canvasController,
+                                canvas: window.canvas, controller: window.controller)
+        type("Typed", into: nameID, on: window.canvas)
+        await pause()
+        window.window?.performClose(nil)
+        await pause(0.4)
+        expect(document.windowControllers.isEmpty, "a badge closed while typing closes")
+        return parts
     }
 
     /// A background changed continuously (as the color panel changes it) and then, straight after Revert, changed again:
