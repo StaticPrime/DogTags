@@ -35,10 +35,7 @@ final class CanvasRulerView: NSRulerView {
         guard !dirty.isEmpty else { return }
         NSColor.windowBackgroundColor.setFill()
         dirty.fill()
-        // Where the rulers meet, neither one counts.
-        let corner = CanvasRulerView.thickness
-        let rule = isHorizontal ? NSRect(x: corner, y: bounds.minY, width: max(bounds.width - corner, 0), height: bounds.height)
-            : NSRect(x: bounds.minX, y: corner, width: bounds.width, height: max(bounds.height - corner, 0))
+        let rule = ruleArea
         let area = dirty.intersection(rule)
         if !area.isEmpty {
             NSGraphicsContext.saveGraphicsState()
@@ -50,6 +47,13 @@ final class CanvasRulerView: NSRulerView {
         let line = isHorizontal ? NSRect(x: bounds.minX, y: bounds.maxY - 1, width: bounds.width, height: 1)
             : NSRect(x: bounds.maxX - 1, y: bounds.minY, width: 1, height: bounds.height)
         line.intersection(dirty).fill()
+    }
+
+    /// Where the marks go: the ruler past the corner where the rulers meet, which neither one counts.
+    private var ruleArea: NSRect {
+        let corner = CanvasRulerView.thickness
+        return isHorizontal ? NSRect(x: corner, y: bounds.minY, width: max(bounds.width - corner, 0), height: bounds.height)
+            : NSRect(x: bounds.minX, y: corner, width: bounds.width, height: max(bounds.height - corner, 0))
     }
 
     override func drawHashMarksAndLabels(in rect: NSRect) {
@@ -85,6 +89,8 @@ final class CanvasRulerView: NSRulerView {
             .foregroundColor: NSColor.secondaryLabelColor,
         ]
         let half = marks.divisions % 2 == 0 ? marks.divisions / 2 : 0
+        let rule = ruleArea
+        let ruleSpan = isHorizontal ? rule.minX...max(rule.maxX, rule.minX) : rule.minY...max(rule.maxY, rule.minY)
         context.setFillColor(NSColor.tertiaryLabelColor.cgColor)
         for index in first...last {
             let position = origin + Double(index) * tick * perUnit
@@ -95,6 +101,8 @@ final class CanvasRulerView: NSRulerView {
             context.fill(backingAlignedRect(line, options: .alignAllEdgesNearest))
             guard labeled else { continue }
             let label = NSAttributedString(string: Self.label(Double(index) * tick), attributes: attributes)
+            // A label the corner or the ruler's end would cut into is left out: "−10" mustn't read "10".
+            guard Self.labelFits(from: position + 2.5, length: label.size().width, in: ruleSpan) else { continue }
             if isHorizontal {
                 label.draw(at: NSPoint(x: position + 2.5, y: bounds.minY + 1))
             } else {
@@ -108,6 +116,11 @@ final class CanvasRulerView: NSRulerView {
                 NSGraphicsContext.restoreGraphicsState()
             }
         }
+    }
+
+    /// Whether a label running `length` points along the ruler from `start` is all within `span`.
+    static func labelFits(from start: CGFloat, length: CGFloat, in span: ClosedRange<CGFloat>) -> Bool {
+        start >= span.lowerBound && start + length <= span.upperBound
     }
 
     /// Which marks, counted in ticks from the card's corner, fall between two values in the ruler's units (with one
