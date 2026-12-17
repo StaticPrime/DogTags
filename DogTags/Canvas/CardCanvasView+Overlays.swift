@@ -2,11 +2,13 @@ import AppKit
 import DogTagsKit
 
 /// The overlays' colors: each has to show over any artwork, on a light or a dark canvas.
-private enum OverlayColor {
+enum OverlayColor {
     static let safeArea = NSColor.systemGreen
     static let bleed = NSColor.systemRed
     static let zone = NSColor.systemOrange
     static let guide = NSColor.systemCyan
+    /// The words on a zone's or a guide's tag, which is filled with its color: dark, to read on those bright colors.
+    static let tagText = NSColor.black.withAlphaComponent(0.85)
 }
 
 extension CardCanvasView {
@@ -97,21 +99,25 @@ extension CardCanvasView {
         context.restoreGState()
     }
 
-    /// A zone's name on a small tag: inside its top-left corner, or just under the zone when it doesn't fit inside.
+    /// A zone's name on a small tag inside its top-left corner, when it fits there. (Outside the zone, it would cover
+    /// the artwork beside it.)
     private func drawZoneLabel(_ title: String, for frame: CGRect) {
         let text = NSAttributedString(string: title, attributes: [
             .font: NSFont.systemFont(ofSize: 9, weight: .semibold),
-            .foregroundColor: NSColor.white,
+            .foregroundColor: OverlayColor.tagText,
         ])
-        let size = text.size()
-        var tag = CGRect(x: frame.minX + 3, y: frame.minY + 3, width: (size.width + 8).rounded(.up), height: (size.height + 2).rounded(.up))
-        if tag.maxX > frame.maxX - 3 || tag.maxY > frame.maxY - 3 {
-            tag.origin = CGPoint(x: frame.minX, y: frame.maxY + 3)
-            guard tag.maxX <= cardRect.maxX, tag.maxY <= cardRect.maxY else { return }
-        }
-        OverlayColor.zone.withAlphaComponent(0.9).setFill()
+        guard let tag = Self.zoneTagRect(textSize: text.size(), in: frame) else { return }
+        OverlayColor.zone.setFill()
         NSBezierPath(roundedRect: tag, xRadius: tag.height / 2, yRadius: tag.height / 2).fill()
         text.draw(at: CGPoint(x: tag.minX + 4, y: tag.minY + 1))
+    }
+
+    /// Where a zone's tag goes for words `textSize` big: inside the zone's top-left corner, or nowhere when the zone is
+    /// too small to hold it.
+    static func zoneTagRect(textSize: CGSize, in frame: CGRect) -> CGRect? {
+        let tag = CGRect(x: frame.minX + 3, y: frame.minY + 3, width: (textSize.width + 8).rounded(.up), height: (textSize.height + 2).rounded(.up))
+        guard tag.maxX <= frame.maxX - 3, tag.maxY <= frame.maxY - 3 else { return nil }
+        return tag
     }
 
     // MARK: Guides
@@ -156,7 +162,7 @@ extension CardCanvasView {
     private func drawGuideLabel(_ guide: Guide) {
         let text = NSAttributedString(string: controller.state.units.format(guide.position), attributes: [
             .font: NSFont.monospacedDigitSystemFont(ofSize: 10, weight: .semibold),
-            .foregroundColor: NSColor.black.withAlphaComponent(0.85),
+            .foregroundColor: OverlayColor.tagText,
         ])
         let size = text.size()
         let visible = visibleRect, position = guideViewPosition(guide)
