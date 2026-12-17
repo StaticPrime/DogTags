@@ -44,12 +44,26 @@ extension DesignController {
     }
 
     /// Adds a zone of this kind to the side shown, or takes it away. Zones placed by hand start where they usually go.
+    /// A card has one magnetic stripe, so adding one kind of stripe takes the other away, in the same undo step.
     func toggleZone(_ kind: ZoneKind) {
         if hasZone(kind) {
             editCurrentSide("Remove \(kind.title)") { $0.zones.removeAll { $0.kind == kind } }
         } else {
             let frame = kind.isStandard ? nil : Self.defaultFrame(for: kind, on: design.size)
-            editCurrentSide("Add \(kind.title)") { $0.zones.append(Zone(kind: kind, frame: frame.map(Rect.init))) }
+            let other = Self.otherStripe(kind)
+            editCurrentSide("Add \(kind.title)") { side in
+                if let other { side.zones.removeAll { $0.kind == other } }
+                side.zones.append(Zone(kind: kind, frame: frame.map(Rect.init)))
+            }
+        }
+    }
+
+    /// For a magnetic stripe, the other kind of stripe.
+    static func otherStripe(_ kind: ZoneKind) -> ZoneKind? {
+        switch kind {
+        case .magneticStripe: .magneticStripeTwoTrack
+        case .magneticStripeTwoTrack: .magneticStripe
+        default: nil
         }
     }
 

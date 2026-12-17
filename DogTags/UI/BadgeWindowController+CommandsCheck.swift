@@ -314,6 +314,19 @@ extension BadgeWindowController {
         step { dtToggleZone(chip) }
         _ = validateCommandItem(chip)
         check(controller.hasZone(.contactChip) && chip.state == .on, "a zone, checked")
+        // One magnetic stripe a card: the menu swaps one kind for the other, as one undo step.
+        let threeTracks = item(#selector(BadgeCommands.dtToggleZone(_:)), value: ZoneKind.magneticStripe.rawValue)
+        let twoTracks = item(#selector(BadgeCommands.dtToggleZone(_:)), value: ZoneKind.magneticStripeTwoTrack.rawValue)
+        step { dtToggleZone(threeTracks) }
+        step { dtToggleZone(twoTracks) }
+        _ = validateCommandItem(threeTracks)
+        _ = validateCommandItem(twoTracks)
+        check(controller.hasZone(.magneticStripeTwoTrack) && !controller.hasZone(.magneticStripe)
+              && twoTracks.state == .on && threeTracks.state == .off, "Zones keeps one magnetic stripe")
+        undo?.undo()
+        check(controller.hasZone(.magneticStripe) && !controller.hasZone(.magneticStripeTwoTrack), "and one undo swaps them back")
+        undo?.undo()
+        check(!controller.hasZone(.magneticStripe) && controller.hasZone(.contactChip), "then the stripe goes")
 
         // While text is typed on the card, its text view takes the clipboard commands; the rest come here.
         func handler(for action: Selector) -> NSResponder? {

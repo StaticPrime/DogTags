@@ -34,25 +34,10 @@ extension CardInspector {
     }
 
     /// Adds or takes away a zone on the side shown. A card has one magnetic stripe, so adding one kind of stripe
-    /// takes the other away, in the same undo step.
+    /// takes the other away, in the same undo step (`DesignController.toggleZone`).
     static func setZone(_ kind: ZoneKind, on isOn: Bool, in controller: DesignController) {
         guard isOn != controller.hasZone(kind) else { return }
-        if isOn, let other = otherStripe(kind), controller.hasZone(other) {
-            controller.editCurrentSide("Add \(kind.title)") { side in
-                side.zones.removeAll { $0.kind == other }
-                side.zones.append(Zone(kind: kind))
-            }
-        } else {
-            controller.toggleZone(kind)
-        }
-    }
-
-    private static func otherStripe(_ kind: ZoneKind) -> ZoneKind? {
-        switch kind {
-        case .magneticStripe: .magneticStripeTwoTrack
-        case .magneticStripeTwoTrack: .magneticStripe
-        default: nil
-        }
+        controller.toggleZone(kind)
     }
 
     /// One side of a hand-placed zone's frame, kept on the card. A value typed for the side shown now and committed
