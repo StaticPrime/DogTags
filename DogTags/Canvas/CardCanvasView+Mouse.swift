@@ -22,6 +22,13 @@ extension CardCanvasView {
             return
         }
 
+        // A guide's line, within a few points, is picked up before the layers under it.
+        if guideHit(at: location) != nil {
+            dragGuide(with: event)
+            updateCursor(at: convert(window?.mouseLocationOutsideOfEventStream ?? event.locationInWindow, from: nil))
+            return
+        }
+
         // Shift adds to the selection. (Command doesn't: it's held to drag without snapping.)
         let extends = event.modifierFlags.contains(.shift)
         guard let target = clickedLayer(at: point) else {
@@ -442,6 +449,8 @@ extension CardCanvasView {
         guard interaction.drag == nil, !isOverSubview(location) else { return }
         if let handle = selectionHandle(at: location), let frame = displayedHandleFrame {
             handleCursor(for: handle, of: frame).set()
+        } else if let cursor = guideCursor(at: location) {
+            cursor.set()
         } else {
             NSCursor.arrow.set()
         }
