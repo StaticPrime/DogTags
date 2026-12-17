@@ -12,7 +12,8 @@ import UniformTypeIdentifiers
 /// - `-DTInspectorScroll 400` scrolls the inspector down 400 points before the snapshot, to see its lower sections.
 /// - `-DTInspectorShowPanes YES` opens the sidebar and inspector, should an earlier run have left them collapsed.
 /// - `-DTInspectorCheck YES` runs the inspector's edits on the badge shown, prints a line for each check
-///   ("InspectorCheck: PASS …" or "InspectorCheck: FAIL …"), undoes them, and quits, with 1 if any check failed. With
+///   ("InspectorCheck: PASS …" or "InspectorCheck: FAIL …"), and undoes them. Last, it saves the badge in the app's
+///   temporary folder, to revert it with values typed into fields, and quits, with 1 if any check failed. With
 ///   `-DTSnapshot` too, the snapshot quits instead.
 enum InspectorDebugOptions {
     private static var hasRun = false
@@ -112,10 +113,13 @@ private struct InspectorSelfCheck {
         checkGroupEdits()
         checkDial()
         checkDamagedValues {
-            print("InspectorCheck: done")
-            fflush(stdout)
-            // A snapshot asked for too quits once it's taken.
-            if UserDefaults.standard.string(forKey: "DTSnapshot") == nil { exit(Self.failures == 0 ? 0 : 1) }
+            Task {
+                await checkRevertWhileTyping()
+                print("InspectorCheck: done")
+                fflush(stdout)
+                // A snapshot asked for too quits once it's taken.
+                if UserDefaults.standard.string(forKey: "DTSnapshot") == nil { exit(Self.failures == 0 ? 0 : 1) }
+            }
         }
     }
 
@@ -410,6 +414,127 @@ extension InspectorSelfCheck {
         guard let id = ids.first else { return next() }
         controller.select([id])
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { show(Array(ids.dropFirst()), then: next) }
+    }
+}
+
+extension InspectorSelfCheck {
+    /// Values typed into the inspector's fields and left there, without Return, as the badge is reverted to its file:
+    /// what was typed is dropped, so the badge is as it was saved and unedited, and a field still showing shows what
+    /// the badge has. A value typed and left by clicking elsewhere is applied, as usual. The badge is saved, to a file
+    /// in the app's temporary folder, to have something to revert to.
+    fileprivate func checkRevertWhileTyping() async {
+        guard let document = controller.document, let undo = controller.undoManager,
+              let window = NSApp.windows.first(where: { ($0.windowController as? BadgeWindowController)?.controller === controller }),
+              let inspector = (window.windowController as? BadgeWindowController)?.inspectorItem.viewController.view,
+              let layer = controller.side.layers.first(where: { $0.group == nil && !$0.isLocked && $0.placement.rotation == 0 }) else {
+            return check("revert while typing", false, "no badge window, or no layer to turn")
+        }
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("InspectorCheck-\(UUID().uuidString).dogtags")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let saved: Bool = await withCheckedContinuation { continuation in
+            document.save(to: url, ofType: BadgeFile.typeIdentifier, for: .saveAsOperation) { continuation.resume(returning: $0 == nil) }
+        }
+        guard saved else { return check("revert while typing", false, "couldn't save the badge") }
+        let design = controller.design
+        func pause(_ seconds: Double = 0.3) async { try? await Task.sleep(for: .seconds(seconds)) }
+        /// Lets AppKit close the undo group opened since, as it does once an event is handled (these steps come from no
+        /// event), so the badge shows whether it's edited.
+        func endEvent() async {
+            if let event = NSEvent.otherEvent(with: .applicationDefined, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0,
+                                              context: nil, subtype: 0, data1: 0, data2: 0) {
+                NSApp.postEvent(event, atStart: false)
+            }
+            await pause()
+        }
+        /// The inspector's fields whose text ends with `suffix`, from the top down.
+        func fields(endingWith suffix: String) -> [NSTextField] {
+            InspectorCheckFields.fields(in: inspector).filter { $0.stringValue.hasSuffix(suffix) }
+                .sorted { $0.convert($0.bounds, to: nil).maxY > $1.convert($1.bounds, to: nil).maxY }
+        }
+        /// Clicks into `field`, as it were, and types `text` in place of what's there, leaving it there.
+        func type(_ text: String, into field: NSTextField) async {
+            window.makeFirstResponder(field)
+            await pause()
+            guard let editor = field.currentEditor() as? NSTextView else { return }
+            editor.selectAll(nil)
+            editor.insertText(text, replacementRange: editor.selectedRange())
+        }
+        func revert() {
+            do {
+                try document.revert(toContentsOf: url, ofType: BadgeFile.typeIdentifier)
+            } catch {
+                check("Revert", false, error.localizedDescription)
+            }
+        }
+        func angle() -> String { controller.side.layer(id: layer.id).map { "\($0.placement.rotation)" } ?? "none" }
+
+        controller.select([layer.id])
+        await pause()
+        // Rotation is the first angle, in the first section.
+        guard let angleField = fields(endingWith: "°").first else { return check("revert while typing", false, "no Rotation field") }
+        await type("45", into: angleField)
+        await pause()
+        window.makeFirstResponder(nil)
+        await endEvent()
+        check("an angle typed and left by clicking elsewhere is applied", controller.side.layer(id: layer.id)?.placement.rotation == 45,
+              "angle \(angle())")
+        if controller.design != design { undo.undo() }
+        await pause()
+
+        if let angleField = fields(endingWith: "°").first {
+            await type("30", into: angleField)
+            await pause()
+            revert()
+            await pause()
+            window.makeFirstResponder(nil)
+            await endEvent()
+            check("Revert drops an angle typed and not entered", controller.design == design && !document.isDocumentEdited,
+                  "angle \(angle()), edited \(document.isDocumentEdited)")
+        }
+
+        controller.select([layer.id])
+        await pause()
+        if let nameField = InspectorCheckFields.fields(in: inspector).first(where: { $0.stringValue == layer.name }) {
+            await type("Typed Name", into: nameField)
+            await pause()
+            revert()
+            await pause()
+            window.makeFirstResponder(nil)
+            await endEvent()
+            check("Revert drops a name typed and not entered", controller.design == design && !document.isDocumentEdited,
+                  "name \(controller.side.layer(id: layer.id)?.name ?? "none"), edited \(document.isDocumentEdited)")
+        } else {
+            check("Revert drops a name typed and not entered", false, "no Name field")
+        }
+
+        // With nothing selected the card's fields stay as the badge is reverted. The margins are the last section: the
+        // safe area, then the bleed.
+        controller.select([])
+        await pause()
+        if let safeArea = fields(endingWith: " " + controller.state.units.symbol).dropLast().last {
+            let shown = safeArea.stringValue
+            await type("7", into: safeArea)
+            await pause()
+            revert()
+            await pause()
+            let after = safeArea.stringValue
+            window.makeFirstResponder(nil)
+            await endEvent()
+            check("Revert drops a margin typed and not entered, and its field shows the badge's", controller.design == design
+                  && !document.isDocumentEdited && after == shown, "safe area \(controller.design.margins.safe) shown as “\(after)”, not “\(shown)”, "
+                  + "edited \(document.isDocumentEdited)")
+        } else {
+            check("Revert drops a margin typed and not entered", false, "no Safe area field")
+        }
+        if controller.design != design { revert() }
+    }
+}
+
+/// Finding the inspector's text fields, for the checks.
+private enum InspectorCheckFields {
+    /// The text fields in `view`, in the order of its tree.
+    static func fields(in view: NSView) -> [NSTextField] {
+        view.subviews.flatMap { subview in (subview as? NSTextField).map { [$0] } ?? fields(in: subview) }
     }
 }
 

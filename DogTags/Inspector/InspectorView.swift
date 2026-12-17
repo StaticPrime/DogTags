@@ -20,6 +20,8 @@ struct InspectorView: View {
         let _ = controller.state.revision
         InspectorPanel(controller: controller, shown: held.shown(for: controller), constrainsProportions: $constrainsProportions)
             .equatable()
+            // For the fields, which drop what's typed in them when the badge is reverted.
+            .environment(controller.state)
             #if DEBUG
             .onAppear { InspectorDebugOptions.runIfRequested(controller) }
             #endif

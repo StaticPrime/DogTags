@@ -69,6 +69,9 @@ final class EditorState {
     var previewMode = PreviewMode.design
     /// True while text is being typed on the canvas.
     var isEditingText = false
+    /// How many times the badge's contents have been read back from its file (Revert). Text typed into a field
+    /// before then is dropped, not applied to what was read back.
+    var reloads = 0
 
     var zoomLabel: String { "\(Int((zoom * 100).rounded()))%" }
 }

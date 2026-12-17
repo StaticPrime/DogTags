@@ -91,6 +91,7 @@ final class DesignController {
         lastAssets = assets
         if !design.sides.contains(currentSide) { currentSide = .front }
         selectedLayerIDs = []
+        state.reloads += 1
         notify(.all)
     }
 

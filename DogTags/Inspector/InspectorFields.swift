@@ -5,11 +5,30 @@ import SwiftUI
 // The fields, toggles and pop-ups the inspector's sections are built from. Each shows what the selected layers share;
 // when they differ it shows that ("Mixed", an empty field, a switch with a dash) until a value is chosen for all.
 
+/// Where text typed into a field goes once it's applied (the binding, or the action, in place when the typing began),
+/// kept with how many times the badge had been reverted then: text typed before a Revert is dropped, not applied to
+/// the badge read back.
+struct InspectorTyping<Target> {
+    let target: Target
+    private weak var state: EditorState?
+    private let reloads: Int
+
+    init(_ target: Target, state: EditorState?) {
+        self.target = target
+        self.state = state
+        reloads = state?.reloads ?? 0
+    }
+
+    /// Whether the badge has been reverted since the typing began.
+    var isOutdated: Bool { (state?.reloads ?? reloads) != reloads }
+}
+
 /// A number typed into a field with its unit after it ("12 pt", "50%"), and a stepper beside it.
 ///
 /// A typed value is applied on Return or when the field loses focus, through the binding the typing started with, so
-/// it reaches the layers it was typed for even if the selection has changed since. The stepper applies each step at
-/// once, so callers record changes as one continuous edit. When the value is mixed the stepper is off.
+/// it reaches the layers it was typed for even if the selection has changed since. A value typed and not applied yet
+/// when the badge is reverted is dropped. The stepper applies each step at once, so callers record changes as one
+/// continuous edit. When the value is mixed the stepper is off.
 struct InspectorNumberField: View {
     let title: String
     @Binding var value: Double?
@@ -24,8 +43,10 @@ struct InspectorNumberField: View {
 
     @State private var text = ""
     /// The binding a typed value goes to: the one in place when typing began.
-    @State private var pending: Binding<Double?>?
+    @State private var pending: InspectorTyping<Binding<Double?>>?
     @FocusState private var isFocused: Bool
+    /// The window's state, which counts the times the badge has been reverted.
+    @Environment(EditorState.self) private var editorState: EditorState?
 
     var body: some View {
         HStack(spacing: 3) {
@@ -48,10 +69,15 @@ struct InspectorNumberField: View {
             if pending == nil { text = display(new) }
         }
         .onChange(of: text) { _, new in
-            if isFocused, pending == nil, new != display(value) { pending = $value }
+            if isFocused, pending == nil, new != display(value) { pending = InspectorTyping($value, state: editorState) }
         }
         .onChange(of: isFocused) { _, focused in
             if !focused { commit() }
+        }
+        // Reverted: what was typed is dropped, and the field shows what the badge has.
+        .onChange(of: editorState?.reloads) {
+            pending = nil
+            text = display(value)
         }
         .onDisappear(perform: commit)
     }
@@ -65,16 +91,17 @@ struct InspectorNumberField: View {
     }
 
     private func commit() {
-        guard let target = pending else { return }
+        guard let typing = pending else { return }
         pending = nil
-        // A field with a reader of its own takes only what that reads: a length field turns down "10+5".
+        // A field with a reader of its own takes only what that reads: a length field turns down "10+5". What was
+        // typed before the badge was reverted is dropped.
         let typed: Double? = if let parse { parse(text) } else { InspectorNumbers.number(from: text) }
-        guard let typed else {
+        guard !typing.isOutdated, let typed else {
             text = display(value)
             return
         }
         let number = clamped(typed)
-        target.wrappedValue = number
+        typing.target.wrappedValue = number
         text = display(value ?? number)
     }
 
@@ -90,7 +117,8 @@ struct InspectorNumberField: View {
     }
 }
 
-/// Text applied when Return is pressed or the field loses focus, to the layers selected when the typing began.
+/// Text applied when Return is pressed or the field loses focus, to the layers selected when the typing began. Text
+/// not applied yet when the badge is reverted is dropped.
 struct InspectorTextField: View {
     let title: String
     /// What the layers share; nil when it differs between them.
@@ -101,8 +129,10 @@ struct InspectorTextField: View {
     let commit: @MainActor (String) -> Void
 
     @State private var text = ""
-    @State private var pending: (@MainActor (String) -> Void)?
+    @State private var pending: InspectorTyping<@MainActor (String) -> Void>?
     @FocusState private var isFocused: Bool
+    /// The window's state, which counts the times the badge has been reverted.
+    @Environment(EditorState.self) private var editorState: EditorState?
 
     var body: some View {
         TextField(title, text: $text, prompt: value == nil ? Text("Mixed") : nil,
@@ -116,22 +146,27 @@ struct InspectorTextField: View {
                 if pending == nil { text = new ?? "" }
             }
             .onChange(of: text) { _, new in
-                if isFocused, pending == nil, new != (value ?? "") { pending = commit }
+                if isFocused, pending == nil, new != (value ?? "") { pending = InspectorTyping(commit, state: editorState) }
             }
             .onChange(of: isFocused) { _, focused in
                 if !focused { save() }
+            }
+            // Reverted: what was typed is dropped, and the field shows what the badge has.
+            .onChange(of: editorState?.reloads) {
+                pending = nil
+                text = value ?? ""
             }
             .onDisappear(perform: save)
     }
 
     private func save() {
-        guard let pending else { return }
-        self.pending = nil
-        if !allowsEmpty, text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+        guard let typing = pending else { return }
+        pending = nil
+        if typing.isOutdated || (!allowsEmpty && text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) {
             text = value ?? ""
             return
         }
-        pending(text)
+        typing.target(text)
     }
 }
 
