@@ -32,6 +32,7 @@ final class ZoomControl: NSView {
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
         translatesAutoresizingMaskIntoConstraints = false
+        if !GlassLook.isLiquid { wantsLayer = true }
         percentage.isBordered = false
         percentage.font = .monospacedDigitSystemFont(ofSize: 12, weight: .medium)
         percentage.contentTintColor = .labelColor
@@ -70,6 +71,36 @@ final class ZoomControl: NSView {
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+
+    // MARK: Frosted glass's edge
+
+    override var wantsUpdateLayer: Bool { !GlassLook.isLiquid }
+
+    /// Frosted glass (before Liquid Glass) is pale on a pale canvas: a fine edge and a soft shadow set it apart.
+    override func updateLayer() {
+        guard !GlassLook.isLiquid, let layer else { return }
+        let dark = effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+        let radius = bounds.height / 2
+        layer.cornerRadius = radius
+        layer.borderWidth = 1 / max(window?.backingScaleFactor ?? 2, 1)
+        layer.borderColor = (dark ? NSColor(white: 1, alpha: 0.2) : NSColor(white: 0, alpha: 0.18)).cgColor
+        layer.shadowColor = NSColor.black.cgColor
+        layer.shadowOpacity = dark ? 0.45 : 0.18
+        layer.shadowRadius = 4
+        layer.shadowOffset = CGSize(width: 0, height: -1.5)
+        layer.shadowPath = CGPath(roundedRect: bounds, cornerWidth: radius, cornerHeight: radius, transform: nil)
+    }
+
+    override func layout() {
+        super.layout()
+        // The shadow follows the control's size.
+        if !GlassLook.isLiquid { needsDisplay = true }
+    }
+
+    override func viewDidChangeBackingProperties() {
+        super.viewDidChangeBackingProperties()
+        if !GlassLook.isLiquid { needsDisplay = true }
+    }
 
     private static func symbolButton(_ symbol: String, label: String, help: String) -> NSButton {
         let image = NSImage(systemSymbolName: symbol, accessibilityDescription: label)?
