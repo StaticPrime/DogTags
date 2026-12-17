@@ -55,23 +55,26 @@ extension CardInspector {
         }
     }
 
-    /// One side of a hand-placed zone's frame, kept on the card.
+    /// One side of a hand-placed zone's frame, kept on the card. A value typed for the side shown now and committed
+    /// once the other side shows is dropped.
     private func zoneLength(_ kind: ZoneKind, _ edge: WritableKeyPath<Rect, Double>, actionName: String) -> Binding<Double> {
-        Binding(get: { zoneFrame(kind)[keyPath: edge] },
-                set: { value in
-                    var frame = zoneFrame(kind)
-                    frame[keyPath: edge] = value
-                    let fitted = Self.fitted(frame, on: controller.design.size)
-                    controller.editCurrentSide(actionName) { side in
-                        guard let index = side.zones.firstIndex(where: { $0.kind == kind }) else { return }
-                        side.zones[index].frame = fitted
-                    }
-                })
+        let side = shown.side
+        return Binding(get: { zoneFrame(kind, on: side)[keyPath: edge] },
+                       set: { value in
+                           guard controller.currentSide == side else { return }
+                           var frame = zoneFrame(kind, on: side)
+                           frame[keyPath: edge] = value
+                           let fitted = Self.fitted(frame, on: controller.design.size)
+                           controller.editCurrentSide(actionName) { side in
+                               guard let index = side.zones.firstIndex(where: { $0.kind == kind }) else { return }
+                               side.zones[index].frame = fitted
+                           }
+                       })
     }
 
     /// Where a hand-placed zone is, or where it starts if it has no frame of its own yet.
-    private func zoneFrame(_ kind: ZoneKind) -> Rect {
-        controller.side.zones.first { $0.kind == kind }?.frame
+    private func zoneFrame(_ kind: ZoneKind, on side: SideKind) -> Rect {
+        controller.design[side].zones.first { $0.kind == kind }?.frame
             ?? Rect(DesignController.defaultFrame(for: kind, on: controller.design.size))
     }
 

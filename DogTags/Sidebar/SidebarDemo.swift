@@ -331,10 +331,12 @@ enum SidebarDemo {
                 check(!moved && names() == layers, "a row can't be dragged into a group")
             }, {
                 inspectorDragTests(controller, window: window) {
-                    cardTests(controller)
-                    print("SidebarDemo: done")
-                    fflush(stdout)
-                    exit(0)
+                    cardSideTests(controller, window: window) {
+                        cardTests(controller)
+                        print("SidebarDemo: done")
+                        fflush(stdout)
+                        exit(0)
+                    }
                 }
             },
         ])
@@ -411,6 +413,72 @@ enum SidebarDemo {
 
     private static func textFields(in view: NSView) -> [NSTextField] {
         (view as? NSTextField).map { [$0] } ?? view.subviews.flatMap(textFields(in:))
+    }
+
+    /// A value typed into the card inspector for one side and committed once the other side shows goes nowhere: it
+    /// doesn't change the side now shown. Typed into the fields themselves: a hand-placed zone's place, committed with
+    /// Return, and a background gradient's stop, committed as its field goes away.
+    private static func cardSideTests(_ controller: DesignController, window: NSWindow, then next: @escaping () -> Void) {
+        guard let badge = window.windowController as? BadgeWindowController, controller.design.isDoubleSided else {
+            check(false, "found the card inspector and a card with a back")
+            return next()
+        }
+        let units = controller.state.units
+        func field(_ text: String) -> NSTextField? {
+            textFields(in: badge.inspectorItem.viewController.view).first { $0.stringValue == text }
+        }
+        func length(_ millimeters: Double) -> String {
+            InspectorNumbers.format(units.value(fromMillimeters: millimeters), decimals: units == .millimeters ? 2 : 3) + " " + units.symbol
+        }
+        /// Types over what the field with the keyboard holds, as a person would.
+        func type(_ text: String) {
+            guard let editor = window.firstResponder as? NSTextView else { return check(false, "a field has the keyboard") }
+            editor.selectAll(nil)
+            editor.insertText(text, replacementRange: NSRange(location: NSNotFound, length: 0))
+        }
+        func holoPatchX(on side: SideKind) -> Double? { controller.design[side].zones.first { $0.kind == .holoPatch }?.frame?.x }
+        func placeHoloPatch(at x: Double) {
+            CardInspector.setZone(.holoPatch, on: true, in: controller)
+            controller.editCurrentSide("Move Zone") { side in
+                if let index = side.zones.firstIndex(where: { $0.kind == .holoPatch }) { side.zones[index].frame?.x = x }
+            }
+        }
+        let backBackground = controller.design[.back].background
+        run([
+            {
+                controller.select([])
+                controller.showSide(.back)
+                placeHoloPatch(at: 9)
+                controller.showSide(.front)
+                placeHoloPatch(at: 7)
+            }, {
+                guard let x = field(length(7)) else { return check(false, "found the front's hologram patch") }
+                window.makeFirstResponder(x)
+            }, {
+                type("12")
+            }, {
+                badge.dtShowBack(nil)
+            }, {
+                send(.return, to: window)
+            }, {
+                check(holoPatchX(on: .back) == 9, "a zone's place typed for the front doesn't move the back's zone")
+                badge.dtShowFront(nil)
+            }, {
+                controller.setBackground(InspectorGradients.fill(.solid(.white), as: .linear))
+            }, {
+                guard let stop = field("0%") else { return check(false, "found the front background's first stop") }
+                window.makeFirstResponder(stop)
+            }, {
+                type("40")
+            }, {
+                badge.dtShowBack(nil)
+            }, {
+                check(controller.design[.back].background == backBackground, "a gradient stop typed for the front doesn't change the back")
+                window.makeFirstResponder(nil)
+                badge.dtShowFront(nil)
+                next()
+            },
+        ])
     }
 
     /// The card inspector's size, zone and margin rules.

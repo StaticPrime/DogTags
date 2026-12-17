@@ -124,10 +124,12 @@ struct CardInspector: View {
     // MARK: Background
 
     private var backgroundSection: some View {
-        Section {
+        let controller = controller, side = shown.side
+        return Section {
+            // A value typed for this side and committed once the other side shows is dropped.
             FillEditor(title: "Fill",
-                       fill: Binding(get: { controller.side.background },
-                                     set: { controller.setBackground($0, continuously: true) }),
+                       fill: Binding(get: { controller.design[side].background },
+                                     set: { if controller.currentSide == side { controller.setBackground($0, continuously: true) } }),
                        allowsNone: true)
         } header: {
             sideHeader("Background")
