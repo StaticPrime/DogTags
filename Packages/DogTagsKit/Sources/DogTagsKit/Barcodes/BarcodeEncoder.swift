@@ -74,21 +74,53 @@ public enum BarcodeError: Error, LocalizedError, Hashable, Sendable {
     public var errorDescription: String? {
         switch self {
         case .empty: "There’s no value to encode."
-        case let .unsupportedCharacters(characters, symbology): "\(symbology.title) can’t encode “\(characters)”."
+        case let .unsupportedCharacters(characters, symbology): "\(symbology.title) can’t encode “\(Self.visible(characters))”."
         case let .wrongLength(expected, symbology): "\(symbology.title) needs \(expected)."
         case let .wrongCheckDigit(expected, symbology): "The check digit is wrong: \(symbology.title) expects \(expected)."
         case let .tooLong(symbology): "The value is too long for \(symbology.title)."
         }
+    }
+
+    /// The first few of `characters`, set apart so they don't read as a word, with stand-ins for those that can't be seen:
+    /// spaces, tabs, line breaks.
+    private static func visible(_ characters: String) -> String {
+        let shown = characters.prefix(8).map { character -> String in
+            let scalars = character.unicodeScalars
+            // Any number of accents can be piled on one letter.
+            guard let scalar = scalars.first, scalars.count <= 10 else { return "\u{FFFD}" }
+            switch scalar.value {
+            case 0..<32: return Unicode.Scalar(0x2400 + scalar.value).map { String(Character($0)) } ?? "\u{FFFD}"
+            case 32, 0xA0: return "\u{2423}"
+            case 127: return "\u{2421}"
+            default: return String(character)
+            }
+        }
+        return shown.joined(separator: " ") + (characters.count > 8 ? " …" : "")
     }
 }
 
 /// Makes barcodes. Every kind is DogTags' own code but QR, Aztec and PDF417, which Core Image makes and this reads back
 /// module by module, so all of them are drawn alike, as sharp shapes.
 public enum BarcodeEncoder {
-    /// PLACEHOLDER (barcodes worker): the symbol for `value`, or a `BarcodeError` saying why there can't be one.
+    /// The symbol for `value`, or a `BarcodeError` saying why there can't be one. The value is encoded just as it's given:
+    /// nothing is trimmed, and lower case isn't changed for a kind without it.
     public static func encode(_ value: String, as symbology: Symbology, correction: ErrorCorrection = .medium) throws -> BarcodeSymbol {
         guard !value.isEmpty else { throw BarcodeError.empty }
-        return BarcodeSymbol(columns: 2, rows: 2, modules: [true, false, false, true], quietZone: .init(all: 1))
+        return switch symbology {
+        case .qr: try CoreImageCodes.qr(value, correction: correction)
+        case .aztec: try CoreImageCodes.aztec(value, correction: correction)
+        case .pdf417: try CoreImageCodes.pdf417(value, correction: correction)
+        case .dataMatrix: try DataMatrix.symbol(for: value)
+        case .code128: try Code128.symbol(for: value)
+        case .code39: try Code39.symbol(for: value)
+        case .code93: try Code93.symbol(for: value)
+        case .codabar: try Codabar.symbol(for: value)
+        case .interleaved2of5: try Interleaved2of5.symbol(for: value)
+        case .ean13: try RetailCodes.ean13(value)
+        case .ean8: try RetailCodes.ean8(value)
+        case .upcA: try RetailCodes.upcA(value)
+        case .upcE: try RetailCodes.upcE(value)
+        }
     }
 
     /// A value that makes a valid code of this kind, for a new layer and for a design shown without a record.
