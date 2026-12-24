@@ -163,7 +163,7 @@ import Testing
             return advice(RenderProbe.design([layer]), plan).map(\.kind)
         }
         #expect(kinds(P.text("Ana", size: 4, frame)).isEmpty && kinds(P.text("Ana", size: 3, frame)) == [.tooFine])
-        #expect(kinds(P.text("Ana", size: 5, frame, .color)).isEmpty && kinds(P.text("Ana", size: 4, frame, .color)) == [.tooFine])
+        #expect(kinds(P.text("Ana", size: 5, color: red, frame, .color)).isEmpty && kinds(P.text("Ana", size: 4, color: red, frame, .color)) == [.tooFine])
         #expect(kinds(P.text("Ana", size: 3.5, frame), dots: 600).isEmpty && kinds(P.text("Ana", size: 6, frame), dots: 150) == [.tooFine])
         func line(_ width: Double) -> Layer {
             P.layer(.shape(ShapeContent(kind: .line, fill: .none, stroke: Stroke(color: .black, width: width))), CGRect(x: 10, y: 20, width: 30, height: 0))
@@ -187,6 +187,76 @@ import Testing
         #expect(kinds(P.box(red, CGRect(x: 0, y: 0, width: 85.6, height: 10), .color)).isEmpty)
         #expect(advice(RenderProbe.design([low])).isEmpty)
         #expect(advice(RenderProbe.design([named("Name", low)]), plan).first?.message == "“Name” runs into the 1.5 mm at the card’s edge that this printer leaves bare.")
+    }
+
+    // MARK: Black left to the colors
+
+    @Test func blackTextPrintedWithTheColors() {
+        let name = named("Name", P.text("Ana Silva", size: 14, frame, .color)), below = CGRect(x: 10, y: 34, width: 40, height: 12)
+        let found = advice(RenderProbe.design([name]))
+        #expect(found.map(\.kind) == [.blackInColor] && found.first?.layer == name.id && found.first?.side == .front)
+        #expect(found.first?.message == "“Name” is black but prints with the colors, as a soft dark gray. Print it with Resin Black for solid black and sharp edges.")
+
+        let code = named("Code", P.layer(.barcode(BarcodeContent(symbology: .code128, value: "10482")), below, .color))
+        let both = advice(RenderProbe.design([name, code]))
+        #expect(both.count == 1 && both.first?.layer == name.id)
+        #expect(both.first?.message == "“Name” and “Code” are black but print with the colors, as a soft dark gray. Print them with Resin Black for solid black and sharp edges.")
+
+        // In resin, its own or its group's, there's nothing to say.
+        #expect(advice(RenderProbe.design([P.text("Ana Silva", size: 14, frame)])).isEmpty)
+        var group = RenderProbe.group([name])
+        #expect(advice(RenderProbe.design([group])).map(\.layer) == [name.id])
+        group.channel = .resinBlack
+        #expect(advice(RenderProbe.design([group])).isEmpty)
+        // A special layer that's printed in color is meant for another panel.
+        #expect(advice(RenderProbe.design([P.text("Ana Silva", size: 14, frame, .uv)])).map(\.kind) == [.panelNotReached(.uv, .leaveOut)])
+    }
+
+    @Test func onlyWhatsBlackAndSolidIsSaidToPrintGray() {
+        func isSaid(_ color: RGBAColor, _ change: (inout Layer) -> Void = { _ in }) -> Bool {
+            var layer = P.text("Ana Silva", size: 14, color: color, frame, .color)
+            change(&layer)
+            return advice(RenderProbe.design([layer])).contains { $0.kind == .blackInColor }
+        }
+        func gray(_ shade: Double) -> RGBAColor { RGBAColor(white: shade / 255) }
+        #expect(isSaid(.black) && isSaid(gray(20)) && isSaid(gray(38)))
+        // A dark gray, a color of its own, or black faded on purpose is meant to look like that.
+        #expect(!isSaid(gray(39)) && !isSaid(.white) && !isSaid(red) && !isSaid(RGBAColor(red: 0, green: 0, blue: 35 / 255)))
+        #expect(!isSaid(RGBAColor(red: 0, green: 0, blue: 0, alpha: 0.6)) && !isSaid(.black) { $0.opacity = 0.5 })
+        #expect(!isSaid(.black) { $0.blendMode = .overlay } && isSaid(.black) { $0.blendMode = .multiply })
+        #expect(!isSaid(.black) { $0.isHidden = true } && !isSaid(.black) { $0.text?.string = " " } && !isSaid(.black) { $0.channel = .previewOnly })
+        var faded = RenderProbe.group([P.text("Ana Silva", size: 14, frame, .color)])
+        faded.opacity = 0.4
+        #expect(advice(RenderProbe.design([faded])).isEmpty)
+        // Where the driver takes only the darkest for resin, a page leaves the rest as it is.
+        let almost = RenderProbe.design([P.text("Ana Silva", size: 14, color: gray(20), frame, .color)])
+        func kinds(_ threshold: Int) -> [PrintAdvice.Kind] { advice(almost, P.plan([.color, .resinBlack, .overlay], resin: ResinRule(threshold: threshold))).map(\.kind) }
+        #expect(kinds(20) == [.blackInColor] && kinds(19).isEmpty)
+    }
+
+    @Test func photosAndRibbonsWithoutResinGetNoWordOfIt() {
+        let text = P.text("Ana Silva", size: 14, frame, .color), place = CGRect(x: 50, y: 10, width: 24, height: 30)
+        let photo = P.layer(.placeholder(PlaceholderContent(kind: .photo)), place, .color)
+        let picture = P.layer(.image(ImageContent(asset: AssetID(rawValue: "dark.png"), pixelWidth: 200, pixelHeight: 250)), place, .color)
+        #expect(advice(RenderProbe.design([photo, picture, P.box(.black, place, .color)])).isEmpty)
+        func kinds(_ plan: CardPlan?) -> [PrintAdvice.Kind] { advice(RenderProbe.design([text]), plan).map(\.kind) }
+        #expect(kinds(P.colorAlone).isEmpty && kinds(P.resinAlone).isEmpty && kinds(P.dyeBlack).isEmpty && kinds(nil).isEmpty)
+        // Black set to print with the colors leaves the resin panel unused, and a driver whose rule isn't known may put it there anyway.
+        #expect(kinds(P.plan([.color, .overlay], black: .color)).isEmpty && kinds(P.plan([.color, .resinBlack, .overlay], resin: nil)).isEmpty)
+        #expect(kinds(P.plan([.color, .resinBlack, .overlay], black: .resinOnly)) == [.blackInColor])
+        let dyed = advice(RenderProbe.design([text]), P.plan([.dyeBlack, .resinBlack, .overlay]))
+        #expect(dyed.map(\.kind) == [.blackInColor] && dyed.first?.message.contains("prints in dye, as a soft dark gray") == true)
+    }
+
+    @Test func theHintIsTrueOfThePagePrinted() throws {
+        // What's sent for black text on the color channel is off the resin panel, and in Resin Black it's on it.
+        for channel in [PrintChannel.color, .resinBlack] {
+            let design = RenderProbe.design([P.text("MMM", size: 40, CGRect(x: 5, y: 10, width: 70, height: 30), channel)])
+            let page = try #require(P.page(design))
+            let darkest = Int(page.all.map(P.brightest).min() ?? 255)
+            #expect(channel == .resinBlack ? darkest == 0 : darkest > P.rule.threshold, "\(channel): \(darkest)")
+            #expect(advice(design).contains { $0.kind == .blackInColor } == (channel == .color))
+        }
     }
 
     // MARK: The card and the printer

@@ -34,6 +34,8 @@ struct PrintAdvisor {
         var owner: Layer
         /// Where it paints on the card.
         var box: CGRect
+        /// Whether neither it nor a group it's in is faded.
+        var isSolid: Bool
         /// Whether it prints on a printer that takes one picture a side.
         var isPrinted: Bool { !use.channel.isSpecial || use.fallback == .printInColor }
         var isResin: Bool { use.channel == .resinBlack }
@@ -44,7 +46,7 @@ struct PrintAdvisor {
     var all: [PrintAdvice] {
         [cardSize, turning, stripe].compactMap(\.self) + sides.flatMap { side in
             let parts = parts(of: side), printed = parts.filter(\.isPrinted)
-            return special(parts, side) + ribbon(printed, side) + zones(printed, side) + [fine(printed, side), edge(printed, side)].compactMap(\.self)
+            return special(parts, side) + ribbon(printed, side) + zones(printed, side) + [fine(printed, side), edge(printed, side), black(printed, side)].compactMap(\.self)
         }
     }
 
@@ -274,22 +276,55 @@ struct PrintAdvisor {
                            message: "\(Self.names(cut)) \(cut.count == 1 ? "runs" : "run") into the \(LengthUnit.millimeters.format(margin)) at the card’s edge that this printer leaves bare.")
     }
 
+    // MARK: Black
+
+    /// Black text and barcodes left to the color panels of a ribbon that has resin black too. A page keeps everything but resin layers
+    /// clear of what the driver takes for resin, so these come out in dye. It's said only where the driver's rule is known: without
+    /// it, nobody can say which panel their black lands on.
+    private func black(_ parts: [Part], _ side: SideKind) -> PrintAdvice? {
+        guard let rule = plan?.resin, let ribbon = ribbon(for: side), ribbon.contains(.resinBlack), !ribbon.isDisjoint(with: [.color, .dyeBlack]),
+              // A test card has black printed both ways, to compare.
+              !design[side].allLayers.contains(where: TestCard.isExact) else { return nil }
+        let soft = parts.filter { part in
+            let color: RGBAColor? = switch part.layer.content {
+            case let .text(text): text.color
+            case let .barcode(barcode): barcode.color
+            case .image, .placeholder, .shape, .group: nil
+            }
+            guard let color, !part.isResin, part.isSolid, part.layer.blendMode == .normal || part.layer.blendMode == .multiply else { return false }
+            return Self.isBlack(color, for: rule)
+        }.map(\.layer)
+        guard let first = soft.first else { return nil }
+        let isOne = soft.count == 1, how = ribbon.contains(.color) ? "with the colors" : "in dye"
+        return PrintAdvice(side: side, layer: first.id, kind: .blackInColor,
+                           message: "\(Self.names(soft)) \(isOne ? "is black but prints" : "are black but print") \(how), as a soft dark gray. "
+                               + "Print \(isOne ? "it" : "them") with Resin Black for solid black and sharp edges.")
+    }
+
+    /// Whether a color is black to the eye, and so dark that a page has to lift it off the resin panel. A dark blue or a slate gray is
+    /// meant to be just that.
+    private static func isBlack(_ color: RGBAColor, for rule: ResinRule) -> Bool {
+        let most = max(color.red, color.green, color.blue), least = min(color.red, color.green, color.blue)
+        return RenderInk.isOpaque(color.alpha) && most < 0.15 && most - least < 0.06 && (most * 255).rounded() <= Double(rule.threshold)
+    }
+
     // MARK: Layers
 
     /// The layers printing would come to, groups opened up, back to front.
     private func parts(of side: SideKind) -> [Part] {
         var found: [Part] = []
-        func look(_ layers: [Layer], in group: RenderChannel, owner: Layer?) {
+        func look(_ layers: [Layer], in group: RenderChannel, owner: Layer?, isSolid: Bool) {
             for layer in layers where !layer.isHidden && layer.channel != .previewOnly && layer.opacity > 0 {
                 let own = group.inside(layer), owner = layer.channel == .color ? owner : layer
+                let isSolid = isSolid && RenderInk.isOpaque(layer.opacity)
                 if layer.group != nil {
-                    look(layer.children, in: own, owner: owner)
+                    look(layer.children, in: own, owner: owner, isSolid: isSolid)
                 } else if let box = Self.box(of: layer) {
-                    found.append(Part(layer: layer, use: own, owner: owner ?? layer, box: box))
+                    found.append(Part(layer: layer, use: own, owner: owner ?? layer, box: box, isSolid: isSolid))
                 }
             }
         }
-        look(design[side].layers, in: RenderChannel(), owner: nil)
+        look(design[side].layers, in: RenderChannel(), owner: nil, isSolid: true)
         return found
     }
 
