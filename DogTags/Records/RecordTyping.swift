@@ -4,8 +4,9 @@ import DogTagsKit
 /// Values being typed in the record inspector.
 ///
 /// What's typed goes into the badge with each key, so the card shows it at once and there's nothing to lose by clicking elsewhere,
-/// saving or printing. All the typing in a field, however long it takes, is one undo step. Typing for a great many records at
-/// once waits for a short pause first, and is put in before any command runs.
+/// saving or printing. All the typing in a field, however long it takes, is one undo step, unless the badge is saved in the middle
+/// of it. Typing for a great many records at once waits for a short pause first, and is put in before any command runs and before
+/// a click does anything.
 final class RecordTyping {
     private weak var controller: DesignController?
     /// The field and records being typed in, whose undo step is still going on.
@@ -45,7 +46,18 @@ final class RecordTyping {
     /// Stops watching when the inspector goes.
     private nonisolated final class Observers {
         var tokens: [any NSObjectProtocol] = []
-        deinit { tokens.forEach(NotificationCenter.default.removeObserver) }
+        /// Watches for clicks, while something is waiting.
+        var clicks: Any?
+
+        func ignoreClicks() {
+            if let clicks { NSEvent.removeMonitor(clicks) }
+            clicks = nil
+        }
+
+        deinit {
+            tokens.forEach(NotificationCenter.default.removeObserver)
+            ignoreClicks()
+        }
     }
 
     /// Takes in what a field says now.
@@ -65,12 +77,19 @@ final class RecordTyping {
         timer = Timer.scheduledTimer(withTimeInterval: Self.pause, repeats: false) { [weak self] _ in
             MainActor.assumeIsolated { self?.flush() }
         }
+        // A click on the window's close button, or on Print in the toolbar, is no menu command.
+        guard observers.clicks == nil else { return }
+        observers.clicks = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]) { [weak self] event in
+            MainActor.assumeIsolated { self?.flush() }
+            return event
+        }
     }
 
     /// Puts in what's waiting for a pause in the typing.
     func flush() {
         timer?.invalidate()
         timer = nil
+        observers.ignoreClicks()
         let waiting = waiting
         self.waiting = nil
         waiting?()
@@ -86,6 +105,12 @@ final class RecordTyping {
 
     private func apply(_ value: String, to field: DataField, of records: Set<RecordID>) {
         guard let controller, controller.data.field(id: field.id) != nil else { return }
+        // When macOS has saved in the middle of the typing, what's typed from there is a step of its own. A step is what tells
+        // the badge there's more to save, both as it's made and as it's undone.
+        if hasBegun, controller.document?.hasUnautosavedChanges == false {
+            controller.stopContinuousEdit()
+            controller.beginContinuousGesture()
+        }
         controller.editContinuously("Change \(field.name)", key: "record.\(field.id)", update: [.data, .content]) { design in
             if records.count == 1, let record = records.first {
                 if let index = design.data.index(ofRecord: record) { design.data.records[index][field.id] = value }
@@ -93,9 +118,6 @@ final class RecordTyping {
                 for index in design.data.records.indices where records.contains(design.data.records[index].id) { design.data.records[index][field.id] = value }
             }
         }
-        // The first change marks the badge as edited by its undo step. Later ones add no step, so after macOS has saved in the
-        // middle of the typing, it has to be told there's more to save.
-        if hasBegun, let document = controller.document, !document.hasUnautosavedChanges { document.updateChangeCount(.changeDone) }
         hasBegun = true
     }
 }

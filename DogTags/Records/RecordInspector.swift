@@ -207,8 +207,9 @@ struct RecordTextField: View {
         .onChange(of: ids) { text = RecordValues.shown(value ?? "", kind: field.kind) }
         .onChange(of: value) { _, new in
             // While it's typed in, only a change from elsewhere (Undo, say) shows: "12/24/26" isn't made "Dec 24, 2026" yet.
-            guard focused != field.id || RecordValues.stored(text, kind: field.kind) != (new ?? "") else { return }
-            if new != nil || focused != field.id { text = RecordValues.shown(new ?? "", kind: field.kind) }
+            // Undo can also give several records back the values of their own.
+            guard focused != field.id || new == nil || RecordValues.stored(text, kind: field.kind) != new else { return }
+            text = RecordValues.shown(new ?? "", kind: field.kind)
         }
         .onChange(of: focused) { old, _ in
             if old == field.id { text = RecordValues.shown(value ?? (text.isEmpty ? "" : RecordValues.stored(text, kind: field.kind)), kind: field.kind) }

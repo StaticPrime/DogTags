@@ -410,7 +410,12 @@ enum RecordsCheck {
         check("a field's typing is one step", bench.records[0][Bench.level.id] == "1" && bench.names[0] == "Ana Park")
         await endEvent()
         bench.undo()
+        check("what's typed after a save is its own step, back to what was saved", bench.names[0] == "Ana Marek" && !bench.document.hasUnautosavedChanges, "\(bench.names)")
+        await endEvent()
+        bench.undo()
         check("and the first field's another", bench.names[0] == "Ana Silva", "\(bench.names)")
+        await endEvent()
+        check("undoing past a save needs saving", bench.document.hasUnautosavedChanges)
         check("Undo shows in the field", await wait(3) { all(NSTextField.self, in: bench.window.inspectorItem.viewController.view).contains { $0.stringValue == "Ana Silva" } })
         check("nothing more to undo", bench.document.undoManager?.canUndo == false)
 
@@ -470,6 +475,11 @@ enum RecordsCheck {
         bench.undo()
         check("in one step", bench.names == Bench.people, "\(bench.names)")
         check("and no more", bench.document.undoManager?.canUndo == false)
+        func fields() -> [String] { all(NSTextField.self, in: bench.window.inspectorItem.viewController.view).filter(\.isEditable).map(\.stringValue) }
+        check("the field no longer says what was typed", await wait(3) { !fields().contains("Team") }, "\(fields())")
+        bench.window.window?.makeFirstResponder(nil)
+        await endEvent()
+        check("nor after it's left", !fields().contains("Team"), "\(fields())")
         bench.end()
 
         // Past a hundred, typing waits for a pause; a command puts it in first.
@@ -487,7 +497,38 @@ enum RecordsCheck {
         typing.finish()
         many.undo()
         check("it's one step", many.names[399] == "Person 399" && many.document.undoManager?.canUndo == false)
-        many.end()
+        await endEvent()
+
+        // A command's keys, and a click on the close button, right after a key.
+        typing.type("Day", in: Bench.name, of: many.state.selectedRecordIDs)
+        let menu = NSMenu(), command = NSMenuItem(title: "Add Record", action: #selector(BadgeCommands.dtAddRecord(_:)), keyEquivalent: "k")
+        command.target = many.window
+        menu.addItem(command)
+        if let key = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command, timestamp: 0, windowNumber: 0, context: nil, characters: "k",
+                                      charactersIgnoringModifiers: "k", isARepeat: false, keyCode: 40) {
+            check("a command's keys put it in", menu.performKeyEquivalent(with: key) && many.records.count == 401 && many.names[0] == "Day", "\(many.records.count) \(many.names[0])")
+        }
+        typing.finish()
+        await endEvent()
+        let file = folder.appendingPathComponent("Closed.dogtags")
+        let error = await withCheckedContinuation { saved in
+            many.document.save(to: file, ofType: BadgeFile.typeIdentifier, for: .saveAsOperation) { saved.resume(returning: $0) }
+        }
+        check("it's saved", error == nil && !many.document.isDocumentEdited, error?.localizedDescription ?? "")
+        many.controller.selectRecords(Set(many.records.map(\.id)))
+        typing.type("Night", in: Bench.name, of: many.state.selectedRecordIDs)
+        if let window = many.window.window, let button = window.standardWindowButton(.closeButton) {
+            let place = button.convert(NSPoint(x: button.bounds.midX, y: button.bounds.midY), to: nil)
+            for type in [NSEvent.EventType.leftMouseUp, .leftMouseDown] {
+                guard let event = NSEvent.mouseEvent(with: type, location: place, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                                                     context: nil, eventNumber: 1, clickCount: 1, pressure: 1) else { continue }
+                NSApp.postEvent(event, atStart: true)
+            }
+        }
+        check("the window closes", await wait(5) { many.window.window?.isVisible != true })
+        let kept = (try? Data(contentsOf: file)).flatMap { try? BadgeFile.read($0) }?.design.data.records.first?[Bench.name.id]
+        check("closing it keeps what was just typed", kept == "Night", kept ?? "no file")
+        if many.window.window?.isVisible == true { many.end() }
     }
 
     private static func checkSearch() async {
