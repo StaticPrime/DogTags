@@ -29,10 +29,17 @@ public enum TestCard {
     }
 
     /// The choices a card is printed with, in words: "Ribbon: Color, black and clear coat (YMCKO) · Quality: Best · 300 dots to the inch".
+    /// Only those that are sent, or the driver's defaults for the others, and the back's only when it's printed too.
     static func settings(of profile: PrinterProfile, choices: PrinterChoices, dotsPerInch: Double) -> String {
+        let hasBack = profile.printsBothSides(with: choices)
         var parts = profile.settings.compactMap { setting -> String? in
-            guard ![.track1, .track2, .track3].contains(setting.role), let id = choices[setting.role] ?? setting.defaultChoice else { return nil }
-            return "\(setting.role.title): \(setting.choices.first { $0.id == id }?.title ?? id)"
+            let choice: DriverChoice? = switch setting.role {
+            case .track1, .track2, .track3: nil
+            case .backCoat: hasBack ? profile.choice(.backCoat, in: choices) : nil
+            case .backColors: hasBack ? profile.backColors(in: choices) : nil
+            default: profile.choice(setting.role, in: choices)
+            }
+            return choice.map { "\(setting.role.title): \($0.title)" }
         }
         if parts.isEmpty { parts = ["The driver’s own settings"] }
         if let dots = Int(exactly: dotsPerInch.rounded()) { parts.append("\(dots) dots to the inch") }
@@ -161,7 +168,6 @@ struct TestCardSide {
     /// Shades of gray, and under them dark ones on both sides of what the driver takes for resin.
     private mutating func grays(in frame: CGRect) -> Layer {
         let caption = 1.9, height = (frame.height - caption) / 2
-        let rule = plan.resin.map { "From \($0.threshold) down, these should be resin black." } ?? "The ones in solid black are resin."
         var layers = row([88, 112, 136, 160, 184, 208, 232], name: "Gray", in: CGRect(x: frame.minX, y: frame.minY, width: frame.width, height: height))
         layers += row(darkShades, name: "Dark", in: CGRect(x: frame.minX, y: frame.minY + height, width: frame.width, height: height))
         layers.append(label(rule, CGRect(x: frame.minX, y: frame.maxY - caption, width: frame.width, height: caption), size: 4.2))
@@ -175,6 +181,14 @@ struct TestCardSide {
             return [label("\(value)", CGRect(x: x, y: frame.minY, width: width, height: text), size: 4.2, alignment: .center),
                     step("\(name) \(value)", RGBAColor(white: Double(value) / 255), CGRect(x: x, y: frame.minY + text, width: width, height: frame.height - text - 0.3))]
         }
+    }
+
+    /// What becomes of the dark shades on this side, by its panels.
+    private var rule: String {
+        guard let resin = RibbonUse(plan, side: isBack ? .back : .front).resin else { return "None of these should be resin black." }
+        guard let threshold = plan.resin?.threshold else { return "The ones in solid black are resin." }
+        // Black alone is solid from half dark on, and dots for anything lighter.
+        return resin == .resin(everything: true) ? "From 127 down, these should be solid black." : "From \(threshold) down, these should be resin black."
     }
 
     /// Seven shades, darkest first: black, some that are to be resin, and from just past the threshold on, some that aren't. When

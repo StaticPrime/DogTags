@@ -14,17 +14,20 @@ import Testing
     private func words(_ design: BadgeDesign) -> [String] { leaves(design.front.layers).compactMap { $0.text?.string } }
 
     @Test(arguments: CardStock.standard) func everythingFitsOnAnyCard(_ stock: CardStock) throws {
-        let design = design(stock, sides: 2), card = design.bounds
-        #expect(design.stock == stock && design.sides == [.front, .back])
-        for side in design.sides {
-            for layer in leaves(design[side].layers) {
-                #expect(card.contains(layer.placement.boundingBox), "\(layer.name)")
-                guard let text = layer.text else { continue }
-                // No words are cut off. A line that wraps has a space past its end.
-                let lines = CardRenderer.textLayout(of: text, width: layer.placement.width, height: layer.placement.height).bounds
-                #expect(lines.width <= layer.placement.width + 0.6 && lines.height <= layer.placement.height + 0.6, "\(text.string)")
+        for plan in [P.color, P.colorAlone, P.resinAlone] {
+            let design = design(stock, plan: plan, sides: 2), card = design.bounds
+            #expect(design.stock == stock && design.sides == [.front, .back])
+            for side in design.sides {
+                for layer in leaves(design[side].layers) {
+                    #expect(card.contains(layer.placement.boundingBox), "\(layer.name)")
+                    guard let text = layer.text else { continue }
+                    // No words are cut off. A line that wraps has a space past its end.
+                    let lines = CardRenderer.textLayout(of: text, width: layer.placement.width, height: layer.placement.height).bounds
+                    #expect(lines.width <= layer.placement.width + 0.6 && lines.height <= layer.placement.height + 0.6, "\(text.string)")
+                }
             }
         }
+        let design = design(stock)
         let page = CardComposer.page(.front, of: design, assets: AssetStore(), plan: P.color, raster: CardRaster(card: design.size, dotsPerInch: 300))
         #expect(page != nil)
     }
@@ -59,6 +62,42 @@ import Testing
         #expect(self.words(plain).first == "Printer" && plain.sides == [.front] && self.words(plain)[1].hasPrefix("The driver’s own settings"))
     }
 
+    /// What it says of its dark steps is what this ribbon and these settings do with them.
+    @Test func whatItSaysOfTheDarkStepsIsTrueOnAnyRibbon() throws {
+        let last: (CardPlan) -> String? = { plan in words(design(plan: plan)).first { $0.contains("resin") || $0.contains("solid black") } }
+        #expect(last(P.color) == "From 55 down, these should be resin black.")
+        #expect(last(P.plan([.color, .resinBlack], resin: nil)) == "The ones in solid black are resin.")
+        // Black set to colors, a ribbon with no black, and one whose black is a dye.
+        for plan in [P.plan([.color, .overlay], black: .color), P.colorAlone, P.dyeBlack] { #expect(last(plan) == "None of these should be resin black.") }
+        // Black alone has solid ink and dots.
+        #expect(last(P.resinAlone) == "From 127 down, these should be solid black.")
+        let design = design(plan: P.plan([.resinBlack], resin: ResinRule(threshold: 120))), page = try #require(P.page(design, P.resinAlone))
+        for step in leaves(design.front.layers) where step.name.hasPrefix("Dark ") || step.name.hasPrefix("Gray ") {
+            let value = try #require(Int(step.name.dropFirst(5)))
+            #expect((page.black(in: step.placement.boundingBox) == 1) == (value <= 127), "\(value)")
+        }
+        // Each side says it of its own panels.
+        var plan = P.color
+        plan.back = [.resinBlack]
+        let both = self.design(plan: plan, sides: 2)
+        #expect(leaves(both.back?.layers ?? []).contains { $0.text?.string == "From 127 down, these should be solid black." })
+    }
+
+    @Test func itNamesOnlyWhatIsSent() {
+        var profile = P.printer(sides: 2)
+        profile.settings.append(.init(role: .quality, keyword: "Q", choices: [DriverChoice(id: "F", title: "Fast"), DriverChoice(id: "B", title: "Best")], defaultChoice: "F"))
+        profile.settings.append(.init(role: .backColors, keyword: "C", choices: [DriverChoice(id: "C", title: "Color", back: [.color])], defaultChoice: "C"))
+        let sides = { (profile: PrinterProfile, choices: PrinterChoices) in words(TestCard.design(for: profile, choices: choices, plan: P.color, stock: .cr80))[1] }
+        // A choice the driver doesn't have any more isn't sent, so its default prints.
+        let gone = sides(profile, PrinterChoices([.quality: "Photo2", .ribbon: "Old"]))
+        #expect(gone.contains("Quality: Fast") && gone.contains("(YMCKO)") && !gone.contains("Photo2") && !gone.contains("Old"))
+        #expect(gone.contains("Colors, Back: Color") && gone.contains("Clear Coat, Back: Whole Card"))
+        // A card with no back says nothing of it.
+        profile.match?.model?.sides = 1
+        let one = sides(profile, PrinterChoices())
+        #expect(!one.contains("Back") && one.contains("Quality: Fast"))
+    }
+
     @Test func twoSidesOnlyOnAPrinterThatDoesBoth() {
         #expect(design(sides: 1).back == nil && design(sides: 2).back != nil)
         let both = design(sides: 2)
@@ -85,6 +124,15 @@ import Testing
         // The black that's to print in color is lifted like anyone's.
         let sample = try #require(leaves(design.front.layers).first { $0.kind == .barcode && $0.channel == .color })
         #expect(page.inside(sample.placement.boundingBox).allSatisfy { P.brightest($0) >= 64 })
+    }
+
+    /// Steps with a photo over them, or not drawn at all, keep none of its shadows for the resin.
+    @Test(arguments: [false, true]) func aPhotoOverTheStepsIsLikeAnyOther(_ isHidden: Bool) throws {
+        var design = design(), assets = AssetStore()
+        for index in design.front.layers.indices { design.front.layers[index].isHidden = isHidden }
+        design.front.layers.append(P.picture(P.darkPhoto(), design.bounds, .color, in: &assets))
+        let page = try #require(P.page(design, assets: assets))
+        #expect(page.inside(design.bounds.insetBy(dx: 5, dy: 5)).allSatisfy { P.brightest($0) >= 64 })
     }
 
     @Test func itsStillATestCardOnceItsSavedAndOpened() throws {

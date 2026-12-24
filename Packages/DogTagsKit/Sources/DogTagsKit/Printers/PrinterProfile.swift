@@ -231,7 +231,7 @@ extension PrinterProfile {
 
     /// What the back is printed with, for a driver that asks about it apart from the front; nil for one that doesn't, or when it's
     /// color and the ribbon has none.
-    private func backColors(in choices: PrinterChoices) -> DriverChoice? {
+    func backColors(in choices: PrinterChoices) -> DriverChoice? {
         guard let back = choice(.backColors, in: choices) else { return nil }
         let front = choice(.ribbon, in: choices)?.front
         return front?.contains(.color) == false && back.back?.contains(.color) == true ? nil : back

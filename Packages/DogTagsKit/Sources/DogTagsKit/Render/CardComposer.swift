@@ -133,9 +133,12 @@ public enum CardComposer {
         guard let page = card.draw(ribbon.color, hasSpecial: false), let dots = DotBuffer(page) else { return nil }
         if ribbon.isGray { PanelPixels.turnGray(dots) }
         if ribbon.lifts, let rule = plan.resin {
-            let kept = card.exactFrames.map { ($0, PanelPixels.copy($0, of: dots)) }
+            // A step that's covered, by a photo say, is like anything else there. One that isn't has little but its edges in other shades.
+            let kept = card.exactFrames.map { ($0.frame, PanelPixels.copy($0.frame, of: dots), $0.color) }.filter { _, copy, color in
+                copy.count { $0 & 0xFF_FFFF == color } > copy.count * 3 / 4
+            }
             PanelPixels.lift(dots, by: rule)
-            for (frame, copy) in kept { PanelPixels.paste(copy, in: frame, of: dots) }
+            for (frame, copy, _) in kept { PanelPixels.paste(copy, in: frame, of: dots) }
         }
         if let resin = ribbon.resin {
             guard let ink = card.ink(resin, hasSpecial: false) else { return nil }
@@ -249,14 +252,17 @@ struct PanelDrawing {
     }
 
     /// Where dark shades are to reach the driver as they are, in dots from the page's top-left corner: a test card's steps, which
-    /// show what the driver takes for resin.
-    var exactFrames: [CGRect] {
+    /// show what the driver takes for resin. With each, its color as 0xRRGGBB.
+    var exactFrames: [(frame: CGRect, color: UInt32)] {
         let page = CGRect(x: 0, y: 0, width: raster.width, height: raster.height)
-        return design[side].allLayers.filter { TestCard.isExact($0) }.map { layer in
+        return design[side].allLayers.filter { TestCard.isExact($0) }.compactMap { layer in
+            guard case let .solid(color)? = layer.shape?.fill else { return nil }
             let box = layer.placement.boundingBox.offsetBy(dx: raster.origin.x, dy: raster.origin.y)
             let frame = CGRect(x: (box.minX * dotsPerMillimeter).rounded(), y: (box.minY * dotsPerMillimeter).rounded(),
                                width: (box.width * dotsPerMillimeter).rounded(), height: (box.height * dotsPerMillimeter).rounded())
-            return frame.intersection(page)
-        }.filter { !$0.isNull && !$0.isEmpty }
+            let shown = frame.intersection(page)
+            let values = [color.red, color.green, color.blue].map { UInt32(($0 * 255).rounded()) }
+            return shown.isNull || shown.isEmpty ? nil : (shown, values[0] << 16 | values[1] << 8 | values[2])
+        }
     }
 }
