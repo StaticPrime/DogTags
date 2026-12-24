@@ -37,7 +37,7 @@ struct PreviewDetails: View {
             }
             Divider()
             VStack(alignment: .leading, spacing: 6) {
-                ForEach(printer.notes(unready: preview.unready), id: \.self) { note in
+                ForEach(printer.notes(unready: preview.unready, isLooking: preview.source.isLooking), id: \.self) { note in
                     Text(note).fixedSize(horizontal: false, vertical: true)
                 }
             }

@@ -85,21 +85,25 @@ nonisolated struct PreviewPrinter: Equatable, Sendable {
 
     // MARK: What isn't certain
 
-    /// What the preview can't show or doesn't know, a sentence each. `unready` is a card printer that's plugged in and not set up.
-    func notes(unready: String?) -> [String] {
+    /// What the preview can't show or doesn't know, a sentence each. `unready` is a card printer that's plugged in and not set up, and
+    /// `isLooking` says the printers are still being looked for, so nobody knows yet that there's none.
+    func notes(unready: String?, isLooking: Bool = false) -> [String] {
         var notes: [String] = []
         if isStandard {
             let why = unready.map { "\($0) is plugged in but isn’t set up yet: File ▸ Printer Doctor says what it needs. Until then," }
-                ?? "DogTags found no card printer it knows on this Mac, so"
+                ?? (isLooking ? "DogTags is still looking for this Mac’s printers. Until it finds a card printer," : "DogTags found no card printer it knows on this Mac, so")
             notes.append("\(why) this is how a standard one prints: 300 dots to the inch, with a color, resin black and clear coat (YMCKO) ribbon.")
         } else {
             if ribbon == nil { notes.append("DogTags can’t tell which ribbon is in this printer, so this goes by the usual one.") }
             if profile.plan(for: choices)?.resin == nil {
                 notes.append("How this printer picks what prints in resin black isn’t known, so black may come out differently.")
             }
-            // Printed over everything unless it's turned off, and the simulator has no picture of it.
+            // Printed over everything unless it's turned off, and the simulator has no picture of it. A black ribbon and a retransfer one
+            // have no clear coat for it to go with.
             if let watermark = profile.choice(.watermark, in: choices), watermark.title != "None" {
-                notes.append("The printer’s own watermark (\(watermark.title)) is printed with the clear coat, and isn’t shown here.")
+                let plan = profile.plan(for: choices), isCoated = plan.map { $0.front.union($0.back).contains(.overlay) } ?? false
+                notes.append(isCoated ? "The printer’s own watermark (\(watermark.title)) is printed with the clear coat, and isn’t shown here."
+                    : "The printer is set to add its own watermark (\(watermark.title)), which isn’t shown here.")
             }
             if let match = profile.match, [match.model?.evidence, match.driver?.evidence].contains(.guide) {
                 notes.append("What DogTags knows of this printer is from \(match.maker.name)’s own guides. None of it has been checked with the printer itself.")

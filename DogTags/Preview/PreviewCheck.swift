@@ -142,6 +142,7 @@ extension CanvasInteractionCheck {
         await check.checkDots(window)
         await check.checkAdvice(window, samples)
         await check.checkStandardPrinter(window, samples)
+        check.checkWatermark()
         await check.checkRoom(window, samples)
         await check.checkReach(window)
         await check.checkMemory(window)
@@ -492,9 +493,29 @@ extension CanvasInteractionCheck {
         (samples.printers, samples.isLooking) = ([], true)
         await pause(0.1)
         expect(control.contents?.printer == "Looking for printers…", "while the printers are looked for it says so", control.contents?.printer ?? "-")
+        control.detailsButton.performClick(nil)
+        await pause(0.4)
+        let said = ControlDriver.words(in: window.canvasController.previewDetails?.contentViewController?.view)
+        expect(said.contains("still looking") && !said.contains("found no card printer"), "and its details don't say there's none yet", said)
+        window.canvasController.previewDetails?.close()
+        await pause(0.2)
         (samples.printers, samples.isLooking) = (printers, false)
         await settle()
         expect(control.contents?.queue == PreviewSamples.badger.id, "a printer that's found takes its place")
+    }
+
+    /// A printer's own watermark goes with the clear coat only where the ribbon has one.
+    private func checkWatermark() {
+        guard let maker = PrinterCatalog.standard.makers.first(where: { $0.id == "magicard" }), let model = maker.models.first(where: { $0.id == "enduro" }) else {
+            return expect(false, "the catalog has a printer with a watermark")
+        }
+        let printer = DoctorSamples.known(maker, model)
+        for (ribbon, isCoated) in [("1ColourYMCK", true), ("2MonoK", false)] {
+            let shown = PreviewPrinter(queue: printer.id, profile: printer.profile, choices: PrinterChoices([.ribbon: ribbon, .watermark: "1PrintHoloKote"]))
+            let about = shown.notes(unready: nil).filter { $0.contains("HoloKote") }
+            expect(shown.plan(for: [.front]).front.contains(.overlay) == isCoated && about.count == 1 && about[0].contains("clear coat") == isCoated,
+                   "a watermark is said to go with the clear coat only when there's one (\(ribbon))", "\(about)")
+        }
     }
 
     /// Every floating control has room in the smallest window, off the others, and the card stays clear of them.

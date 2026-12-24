@@ -41,13 +41,21 @@ final class PreviewSamples: PreviewPrinterSource {
     /// One that's plugged in and not set up.
     static let plugged = DoctorSamples.plugged()
 
-    /// `-DTPreview badger` (one printer), `several`, `turns` (the one that may turn cards), `plugged`, or anything else for none.
+    private static var looking: PreviewSamples {
+        let samples = PreviewSamples([])
+        samples.isLooking = true
+        return samples
+    }
+
+    /// `-DTPreview badger` (one printer), `several`, `turns` (the one that may turn cards), `plugged`, `looking` (while the printers are
+    /// looked for), or anything else for none.
     static func named(_ name: String) -> PreviewSamples {
         switch name {
         case "badger": PreviewSamples([badger])
         case "several": PreviewSamples([DoctorSamples.office(), badger, weasel])
         case "turns": PreviewSamples([weasel])
         case "plugged": PreviewSamples([plugged])
+        case "looking": looking
         default: PreviewSamples([])
         }
     }

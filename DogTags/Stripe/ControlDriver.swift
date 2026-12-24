@@ -21,6 +21,9 @@ enum ControlDriver {
             return (ask("accessibilityTitleUIElement") as? NSObject).flatMap { Element(object: $0).text("accessibilityLabel", "accessibilityValue") } ?? ""
         }
 
+        /// What it's called, or for words on their own, what they say.
+        var words: String? { text("accessibilityLabel", "accessibilityTitle", "accessibilityValue") }
+
         /// The first of these with something in it.
         private func text(_ names: String...) -> String? {
             names.lazy.compactMap { name in
@@ -53,6 +56,9 @@ enum ControlDriver {
     private static let roles: Set<String> = ["AXButton", "AXPopUpButton", "AXMenuButton", "AXCheckBox", "AXRadioButton"]
 
     static func control(_ name: String, in view: NSView?) -> Element? { elements(in: view).first { roles.contains($0.role) && $0.name == name } }
+
+    /// Everything that's read out in a view, a line each.
+    static func words(in view: NSView?) -> String { elements(in: view).compactMap(\.words).joined(separator: "\n") }
 
     /// What's called what, for a check that couldn't find something.
     static func outline(of view: NSView?) -> String {
