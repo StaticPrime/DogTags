@@ -215,7 +215,7 @@ private struct FileName {
             return words
         }
         var letters = ""
-        for scalar in plain(text).unicodeScalars where scalar != "'" && scalar != "’" && scalar != "\u{2BC}" {
+        for scalar in text.withoutAccents.unicodeScalars where scalar != "'" && scalar != "’" && scalar != "\u{2BC}" {
             if scalar.properties.isAlphabetic || scalar.properties.numericType != nil || scalar.properties.generalCategory == .nonspacingMark {
                 letters.unicodeScalars.append(scalar)
             } else if !letters.isEmpty {
@@ -225,13 +225,6 @@ private struct FileName {
         }
         if !letters.isEmpty { words.append(letters) }
         return words
-    }
-
-    /// Lowercase and without accents, letters such as "ø" and "ß" written "o" and "ss". Other scripts are kept as they are.
-    private static func plain(_ text: String) -> String {
-        let whole = text.precomposedStringWithCanonicalMapping
-        let latin = whole.applyingTransform(StringTransform("Latin-ASCII"), reverse: false) ?? whole
-        return latin.folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: nil)
     }
 
     static func isDigit(_ byte: UInt8) -> Bool { (UInt8(ascii: "0")...UInt8(ascii: "9")).contains(byte) }

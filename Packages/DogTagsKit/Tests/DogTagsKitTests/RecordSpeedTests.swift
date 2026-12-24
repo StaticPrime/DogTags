@@ -103,6 +103,38 @@ import Testing
         #expect(matches.enumerated().allSatisfy { $1.record == data.records[$0].id })
     }
 
+    @Test func searching() {
+        let (data, _) = imported()
+        var search = time("ready to search", under: 0.5) {
+            var search = RecordSearch()
+            search.update(to: data, context: context)
+            return search
+        }
+        #expect(time("searching", under: 0.01) { search.matches("silva department 3") }?.isEmpty == false)
+        var changed = data
+        changed.records[rows / 2][data.fields[1].id] = "Someone Else"
+        // Copied inside, so each run has the one change to take in.
+        let updated = time("ready again after a change", under: 0.05) {
+            var search = search
+            search.update(to: changed, context: context)
+            return search
+        }
+        #expect(updated.matches("someone else")?.count == 1)
+        search.update(to: BadgeData())
+        #expect(search.matches("silva") == [])
+    }
+
+    @Test func planningAnImport() {
+        let table = RecordSamples.largeTable(rows: rows, columns: 20)
+        let plan = time("a plan", under: 0.3) { ImportPlan(table, data: BadgeData(), context: context) }
+        let data = time("what it does", under: 0.5) { plan.apply(context: context) }.data
+        #expect(data.records.count == rows)
+        let again = time("a plan to update", under: 0.4) { ImportPlan(table, data: data, context: context) }
+        #expect(again.updates && again.apply(context: context).result.unchanged == rows)
+        var copied = data
+        #expect(time("copies of every record", under: 0.1) { copied = data; return copied.duplicateRecords(Set(data.records.map(\.id))) }.count == rows)
+    }
+
     @Test func editingTheFields() {
         let (data, _) = imported()
         let design = BadgeDesign(front: CardSide(layers: [RecordSamples.text("{Full Name}")]), data: data)
