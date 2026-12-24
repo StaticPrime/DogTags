@@ -258,6 +258,17 @@ enum PrintCheck {
         check("and shows the first of them, in the list, without printing", controller.shownRecord?.id == ids[2] && controller.state.selectedRecordIDs == [ids[2]]
               && controller.state.sidebarTab == .records && PrintRehearsal.count == before)
 
+        // Bars wide enough for one printer are too fine for another.
+        let fine = ProblemCheck(run: document.badgeRun(), printing: .init(dotsPerInch: 300)), ana = [controller.data.records[0]]
+        fine.check(ana)
+        _ = await wait(10) { fine.isDone(ana) }
+        check("a barcode wide enough for the printer is fine", fine.problems(of: ana, on: [.back]).isEmpty)
+        fine.printing = .init(dotsPerInch: 300, scale: 0.1)
+        check("for another size, everyone's looked at again", !fine.isDone(ana))
+        fine.check(ana)
+        _ = await wait(10) { fine.isDone(ana) }
+        check("and too small to scan is a problem", fine.problems(of: ana, on: [.back]).first?.problems.map(\.kind) == [.barcodeTooFine])
+
         // Only the side printed counts: the barcode is on the back.
         let problems = ProblemCheck(run: document.badgeRun()), everyone = controller.data.records
         check("nothing's said until they're looked at", BadgePrintAccessory.note(for: everyone, on: [.front], in: problems) == "Checking the badges…")

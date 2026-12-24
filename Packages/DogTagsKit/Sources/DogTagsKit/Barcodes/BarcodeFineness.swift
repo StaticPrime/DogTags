@@ -18,6 +18,9 @@ public struct BarcodeFineness: Hashable, Sendable {
     /// lost in a code that's turned; and few scanners make out bars under 0.15 mm, however fine the printer.
     static let fewestDots = 2, leastWidth = 0.15
 
+    /// The resolution to judge a barcode by before a printer is chosen: most card printers'.
+    public static let usualResolution = 300.0
+
     /// Whether to warn that the code may not scan once it's printed. A larger frame, a shorter value or less correction helps.
     public var isTooFine: Bool { dotsPerModule < Self.fewestDots || moduleWidth < Self.leastWidth }
 }

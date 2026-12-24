@@ -57,8 +57,8 @@ final class PrintSheetsModel {
         includesBleed = SheetPreferences.includesBleed
         showsCropMarks = SheetPreferences.showsCropMarks
         printer = Self.firstPrinter(of: printers, for: first.paperSize)
-        choiceChanged()
         lookUpAlignment()
+        choiceChanged()
     }
 
     /// The printer to begin with: the one last used for sheets, or the default one, unless it hasn't the paper and another has.
@@ -73,6 +73,11 @@ final class PrintSheetsModel {
         let id = printer.flatMap(PrinterFacts.id(ofPrinter:))
         alignment = SheetPreferences.alignment(printer: id, paper: sheet.paperSize)
         printerHasPaper = printer.map { PrinterFacts.offers(paper: sheet.paperSize, printer: $0) } ?? false
+        let dotsPerInch = printer.flatMap { PrinterFacts.dotsPerInch(for: PrinterFacts.info(forPrinter: $0)) }
+        let printing = ProblemCheck.Printing(dotsPerInch: dotsPerInch, scale: layout.scale)
+        guard printing != problems.printing else { return }
+        problems.printing = printing
+        choiceChanged()
     }
 
     /// Reads the correction again, after the printer has been aligned.

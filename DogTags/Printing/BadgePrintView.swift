@@ -85,6 +85,7 @@ final class BadgePrintView: NSView, BadgePrinting {
         if let info = NSPrintOperation.current?.printInfo {
             CardPaper.refresh(cardSize: design.size, in: info)
             dotsPerInch = PrinterFacts.dotsPerInch(for: info)
+            choices.printerChosen?(dotsPerInch)
         }
         setFrameSize(pageSize)
         range.pointee = NSRange(location: 1, length: pages.count)

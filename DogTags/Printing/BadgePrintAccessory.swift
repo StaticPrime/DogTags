@@ -49,6 +49,12 @@ final class BadgePrintAccessory: NSViewController, NSPrintPanelAccessorizing {
         includesBleed = choices.includesBleed
         super.init(nibName: nil, bundle: nil)
         title = "DogTags"
+        // Bars that are wide enough for one printer can be too fine for another.
+        choices.printerChosen = { [weak self] dotsPerInch in
+            guard let self, self.problems.printing.dotsPerInch != dotsPerInch else { return }
+            self.problems.printing.dotsPerInch = dotsPerInch
+            if self.isViewLoaded { self.showProblems() }
+        }
     }
 
     @available(*, unavailable)

@@ -132,8 +132,10 @@ enum InspectorBarcodeNotes {
         if let name = strangers.first { notes.append("There’s no field called “\(name)”, so the barcode holds its name.") }
         func check(_ value: String, _ who: String?) {
             do {
-                let module = try barcode.moduleWidth(for: value, in: size)
-                if module < BarcodeContent.finestModule - 1e-6 { notes.append(fineNote(module, who: who, is2D: barcode.symbology.isTwoDimensional, units: units)) }
+                var barcode = barcode
+                barcode.value = value
+                let fineness = try barcode.fineness(in: size, dotsPerInch: BarcodeFineness.usualResolution)
+                if fineness.isTooFine { notes.append(fineNote(fineness.moduleWidth, who: who, is2D: barcode.symbology.isTwoDimensional, units: units)) }
             } catch {
                 notes.append(who.map { "\($0): \(error.localizedDescription)" } ?? error.localizedDescription)
             }
@@ -159,9 +161,9 @@ enum InspectorBarcodeNotes {
         func length(_ millimeters: Double) -> String {
             "\(InspectorNumbers.format(units.value(fromMillimeters: millimeters), decimals: units == .millimeters ? 2 : 3)) \(units.symbol)"
         }
-        let what = is2D ? "Its squares are" : "Its narrowest bars are"
-        return "\(what) \(length(module)) wide\(who.map { " for \($0)" } ?? ""). Under \(length(BarcodeContent.finestModule)) they may not scan once they’re printed: "
-            + "make the barcode larger, or its value shorter."
+        let what = is2D ? "Its squares would print" : "Its narrowest bars would print"
+        return "\(what) \(length(module)) wide\(who.map { " for \($0)" } ?? ""), too fine to scan from most card printers. "
+            + "Make the barcode larger, or its value shorter."
     }
 }
 

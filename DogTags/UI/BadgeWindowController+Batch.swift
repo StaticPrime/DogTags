@@ -43,7 +43,7 @@ extension BadgeWindowController {
     func printBadges(again: Set<RecordID> = [], sides: OutputSides? = nil) {
         commandsFinishTyping()
         guard let window, let document = badgeDocument, window.attachedSheet == nil else { return NSSound.beep() }
-        let run = document.badgeRun(again: again), problems = ProblemCheck(run: run)
+        let run = document.badgeRun(again: again), problems = ProblemCheck(run: run, printing: .init(dotsPerInch: PrinterFacts.dotsPerInch(for: document.printInfo)))
         let starting = BadgePrintChoices(from: document.printInfo, for: run)
         if let sides, sides.isAvailable(in: run.design) { starting.sides = sides }
         Task {
@@ -67,13 +67,13 @@ extension BadgeWindowController {
     /// printed after all: it was canceled, or the record chosen is being shown instead.
     func askAboutProblems(of records: [BadgeRecord], on sides: [SideKind], found problems: ProblemCheck) async -> ProblemAnswer {
         guard let window else { return .cancel }
-        let left = problems.remaining(records), run = problems.run
+        let left = problems.remaining(records), run = problems.run, printing = problems.printing
         if !left.isEmpty {
             do {
                 let count = left.count
                 problems.keep(try await OutputWork.run(count == 1 ? "Checking the badge…" : "Checking \(count.formatted()) badges…", total: count, on: window) {
-                    try await ProblemCheck.find(in: run, records: left, progress: $0)
-                })
+                    try await ProblemCheck.find(in: run, records: left, printing: printing, progress: $0)
+                }, for: printing)
             } catch {
                 return .cancel
             }

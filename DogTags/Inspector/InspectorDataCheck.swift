@@ -58,7 +58,7 @@ extension InspectorSelfCheck {
         }
         check("a good barcode has nothing said of it", notes(.code128, "000123") == [] && notes(.qr, "{ID Number}", shown: ana) == [])
         check("one that can't be made says why", notes(.ean13, "ABC").count == 1, "\(notes(.ean13, "ABC"))")
-        check("bars too fine to scan are warned of", notes(.code128, "000123-000123-000123", width: 20).first?.contains("0.25 mm") == true, "\(notes(.code128, "000123-000123-000123", width: 20))")
+        check("bars too fine to scan are warned of", notes(.code128, "000123-000123-000123", width: 20).first?.contains("too fine to scan") == true, "\(notes(.code128, "000123-000123-000123", width: 20))")
         check("so is a field that isn't there", notes(.qr, "{Badge}").first?.contains("“Badge”") == true, "\(notes(.qr, "{Badge}"))")
         check("the person on the card is named", notes(.code128, "{ID Number}", shown: chidi).first?.contains("Chidi Okafor") == true, "\(notes(.code128, "{ID Number}", shown: chidi))")
         check("and how many others have none", notes(.code128, "{ID Number}", everyone: true).first?.contains("1 of 3") == true, "\(notes(.code128, "{ID Number}", everyone: true))")

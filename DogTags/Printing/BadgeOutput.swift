@@ -87,6 +87,8 @@ final class BadgePrintChoices {
     var includesBleed: Bool
     /// Called after the print panel changes the sides or the bleed, so the document can remember them.
     var onChange: ((BadgePrintChoices) -> Void)?
+    /// Called with the resolution of the printer chosen in the panel, each time the panel asks for its pages again.
+    var printerChosen: ((Double?) -> Void)?
 
     /// The print settings keys the choice is kept under. (Print settings use underscores where keys would have dots.)
     private static let sidesKey = "com_pugglesoft_DogTags_Sides"

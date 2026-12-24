@@ -18,7 +18,7 @@ public struct BarcodeReport: Hashable, Sendable {
         public var title: String
         /// Why there's no barcode for them; "" when there is one.
         public var reason: String
-        /// How wide its narrowest bar is, in millimeters; 0 when there's no barcode.
+        /// How wide its narrowest bar would print, in millimeters; 0 when there's no barcode.
         public var module: Double
     }
 
@@ -27,7 +27,7 @@ public struct BarcodeReport: Hashable, Sendable {
     /// How many have a value the barcode can't hold, and the first of them.
     public private(set) var failures = 0
     public private(set) var firstFailure: Finding?
-    /// How many have bars too fine to scan dependably, and the finest of them.
+    /// How many would print too fine to scan at the usual resolution (`BarcodeFineness.isTooFine`), and the finest of them.
     public private(set) var fine = 0
     public private(set) var finest: Finding?
 
@@ -36,20 +36,23 @@ public struct BarcodeReport: Hashable, Sendable {
     public init?(_ barcode: BarcodeContent, size: CGSize, data: BadgeData, context: ValueContext = ValueContext(), isCancelled: () -> Bool = { false }) {
         let index = FieldIndex.index(for: data.fields)
         /// Many people can share a value.
-        var known: [String: Result<Double, BarcodeError>] = [:]
+        var known: [String: Result<BarcodeFineness, BarcodeError>] = [:]
+        var barcode = barcode
+        let template = barcode.value
         for record in data.records {
             if isCancelled() { return nil }
             count += 1
-            let value = RecordReader(index, record: record, context: context, purpose: .machines).merge(barcode.value)
-            let outcome = known[value] ?? Result { try barcode.moduleWidth(for: value, in: size) }.mapError { $0 as? BarcodeError ?? .tooLong(barcode.symbology) }
+            let value = RecordReader(index, record: record, context: context, purpose: .machines).merge(template)
+            barcode.value = value
+            let outcome = known[value] ?? Result { try barcode.fineness(in: size, dotsPerInch: BarcodeFineness.usualResolution) }.mapError { $0 as? BarcodeError ?? .tooLong(barcode.symbology) }
             known[value] = outcome
             func finding(_ reason: String, _ module: Double) -> Finding {
                 Finding(record: record.id, title: data.title(of: record, context: context), reason: reason, module: module)
             }
             switch outcome {
-            case let .success(module) where module < BarcodeContent.finestModule - 1e-6:
+            case let .success(fineness) where fineness.isTooFine:
                 fine += 1
-                if module < finest?.module ?? .infinity { finest = finding("", module) }
+                if fineness.moduleWidth < finest?.module ?? .infinity { finest = finding("", fineness.moduleWidth) }
             case .success:
                 break
             case let .failure(error):

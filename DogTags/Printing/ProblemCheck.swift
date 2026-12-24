@@ -18,13 +18,30 @@ nonisolated struct PersonProblems: Identifiable, Hashable, Sendable {
 /// when the choice of badges changes.
 @Observable
 final class ProblemCheck {
+    /// What a barcode's bars depend on: the printer's dots per inch, when it says, and how much smaller than designed the card is.
+    nonisolated struct Printing: Hashable, Sendable {
+        var dotsPerInch: Double?
+        var scale = 1.0
+    }
+
     let run: BadgeRun
+    /// The printer the badges are looked at for. For another, everyone is looked at again.
+    var printing: Printing {
+        didSet {
+            guard printing != oldValue else { return }
+            checking?.cancel()
+            found = [:]
+        }
+    }
     /// By person, everyone looked at so far, with both sides' problems.
     private var found: [RecordID: [RecordProblem]] = [:]
     /// The people being looked at.
     @ObservationIgnored private var checking: Task<Void, Never>?
 
-    init(run: BadgeRun) { self.run = run }
+    init(run: BadgeRun, printing: Printing = Printing()) {
+        self.run = run
+        self.printing = printing
+    }
 
     /// Whether everyone here has been looked at.
     func isDone(_ records: [BadgeRecord]) -> Bool { records.allSatisfy { found[$0.id] != nil } }
@@ -40,27 +57,31 @@ final class ProblemCheck {
     /// The people not looked at yet.
     func remaining(_ records: [BadgeRecord]) -> [BadgeRecord] { records.filter { found[$0.id] == nil } }
 
-    func keep(_ more: [RecordID: [RecordProblem]]) { found.merge(more) { $1 } }
+    /// Keeps what was found for a printer, unless another has been chosen since.
+    func keep(_ more: [RecordID: [RecordProblem]], for printing: Printing) {
+        if printing == self.printing { found.merge(more) { $1 } }
+    }
 
     /// Looks at whoever hasn't been, on its own time. Asking about others drops what's still going on.
     func check(_ records: [BadgeRecord]) {
         checking?.cancel()
-        let left = remaining(records), run = run
+        let left = remaining(records), run = run, printing = printing
         guard !left.isEmpty else { return }
         checking = Task { [weak self] in
-            guard let more = try? await ProblemCheck.find(in: run, records: left, progress: WorkProgress(total: left.count)) else { return }
-            self?.keep(more)
+            guard let more = try? await ProblemCheck.find(in: run, records: left, printing: printing, progress: WorkProgress(total: left.count)) else { return }
+            self?.keep(more, for: printing)
         }
     }
 
     func stop() { checking?.cancel() }
 
-    @concurrent nonisolated static func find(in run: BadgeRun, records: [BadgeRecord], progress: WorkProgress) async throws -> [RecordID: [RecordProblem]] {
+    @concurrent nonisolated static func find(in run: BadgeRun, records: [BadgeRecord], printing: Printing, progress: WorkProgress) async throws -> [RecordID: [RecordProblem]] {
         var found: [RecordID: [RecordProblem]] = [:]
         found.reserveCapacity(records.count)
         for record in records {
             try Task.checkCancellation()
-            found[record.id] = autoreleasepool { run.design.problems(for: record, context: run.context, assets: run.assets) }
+            found[record.id] = autoreleasepool { run.design.problems(for: record, context: run.context, assets: run.assets,
+                                                                         dotsPerInch: printing.dotsPerInch, scale: printing.scale) }
             progress.add()
         }
         return found
