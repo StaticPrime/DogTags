@@ -54,7 +54,7 @@ private struct DoctorDetail: View {
                     DoctorFindingRow(finding: finding, maker: printer.profile.match?.maker.name) { actions.carryOut($0) }
                 }
             }
-            let abilities = printer.abilities
+            let abilities = printer.abilities(with: printer.choices)
             if !abilities.isEmpty {
                 Section {
                     ForEach(abilities) { DoctorFactRow(fact: $0) }

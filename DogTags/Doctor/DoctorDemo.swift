@@ -7,7 +7,7 @@ import DogTagsKit
 /// some. Its buttons do nothing.
 enum DoctorDemo {
     private enum Screen: String, CaseIterable {
-        case ready, abilities, details, rosetta, profiles, plugged, many, generic, unknown, office, twins, noCards, nothing, looking, again
+        case ready, abilities, details, rosetta, profiles, plugged, many, generic, unknown, office, twins, noCards, nothing, looking, again, bothWays, idp, magicard, seaory, zebra
     }
 
     static func runIfRequested() {
@@ -55,6 +55,10 @@ enum DoctorDemo {
         case .twins: printers = [printer("plugged"), printer("not added"), printer("office")]
         case .noCards: printers = [printer("office"), printer("office without paper", called: "Upstairs"), printer("scanner", called: "Scanner")]
         case .nothing, .looking: printers = []
+        case .bothWays: printers[0] = printer("sold both ways")
+        case .idp, .magicard, .seaory, .zebra:
+            // What the real catalog says of a maker's first printer.
+            if let maker = PrinterCatalog.standard.makers.first(where: { $0.id == screen.rawValue }) { printers = [DoctorSamples.known(maker, maker.models[0])] }
         }
         var looks = 0
         let model = DoctorModel(catalog: DoctorSamples.catalog, actions: DoctorSamples.Notes().actions) {
@@ -75,7 +79,7 @@ enum DoctorDemo {
         if screen == .again { Task { await model.check() } }
         try? await Task.sleep(for: .milliseconds(700))
         if screen == .details { _ = await PrintBench.press("Details", in: window) }
-        if screen == .details || screen == .abilities {
+        if [.details, .abilities, .bothWays, .idp, .magicard, .seaory, .zebra].contains(screen) {
             try? await Task.sleep(for: .milliseconds(500))
             scroll(window, toEnd: screen == .details)
             try? await Task.sleep(for: .milliseconds(300))

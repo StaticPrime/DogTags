@@ -37,12 +37,15 @@ struct DoctorPrinter: Identifiable, Equatable {
         self.id = id ?? printer.id
         self.printer = printer
         // What the print panel goes by, when it knows the printer, so the two agree.
-        if let match = printer.profile.match {
+        if let match = printer.profile.match, match.model != nil {
             findings = PrinterDiagnosis.findings(for: printer.report, on: host, match: match)
         } else {
             findings = PrinterDiagnosis.findings(for: printer.report, on: host, catalog: catalog)
         }
     }
+
+    /// What was last chosen for it in the print panel.
+    var choices: PrinterChoices { report.queue.map { PrinterRegistry.shared.choices(forQueue: $0) } ?? PrinterChoices() }
 
     // MARK: What kind it is
 
@@ -51,13 +54,15 @@ struct DoctorPrinter: Identifiable, Equatable {
         return isCardPrinter ? .cards : .others
     }
 
-    /// Whether it prints on cards: one the catalog knows, or one whose usual paper is the size of a card.
+    /// Whether it prints on cards: one the catalog knows, one by a maker of nothing but card printers, or one whose usual paper is
+    /// the size of a card.
     var isCardPrinter: Bool {
         // A card printer that was set up with a generic driver may only be known by where it's plugged in, which the diagnosis looks at.
-        profile.isCardPrinter || has("driver.generic") || (model == nil && usesCardPaper)
+        if model != nil { return profile.isCardPrinter }
+        return profile.match != nil || has("driver.generic") || usesCardPaper
     }
 
-    private var usesCardPaper: Bool {
+    var usesCardPaper: Bool {
         guard let description = report.description, let paper = description.papers.first(where: { $0.id == description.defaultPaper }) else { return false }
         let long = Units.millimeters(fromPoints: max(paper.size.width, paper.size.height)), short = Units.millimeters(fromPoints: min(paper.size.width, paper.size.height))
         return [CardStock.cr80, .cr79].contains { abs($0.width - long) <= 3 && abs($0.height - short) <= 3 }

@@ -20,17 +20,15 @@ struct DoctorFact: Identifiable, Equatable {
 extension DoctorPrinter {
     // MARK: What it can do
 
-    /// Ribbons, sides, resolution and card sizes, as far as they're known.
-    var abilities: [DoctorFact] {
+    /// Ribbons, sides, resolution and card sizes, as far as they're known. `choices` has what was said of a printer that's sold with
+    /// and without the part that turns cards over.
+    func abilities(with choices: PrinterChoices) -> [DoctorFact] {
         if isScanner { return [] }
         guard let model else { return unknownAbilities }
         var facts: [DoctorFact] = []
         if !ribbons.isEmpty { facts.append(DoctorFact("Ribbons", ribbons)) }
         facts.append(DoctorFact("Prints with", Self.words(for: model.method)))
-        if model.kind == .card {
-            facts.append(DoctorFact("Two-sided badges", profile.printsBothSides ? "Both sides at once: it turns each card over"
-                : "One side at a time: the cards go through again for their backs"))
-        }
+        if model.kind == .card, let sides = sides(of: model, with: choices) { facts.append(DoctorFact("Two-sided badges", sides)) }
         facts.append(DoctorFact("Resolution", Self.resolution(model.dotsPerInch)))
         let sizes = model.cards.compactMap { CardStock.standard(id: $0)?.name }
         if !sizes.isEmpty { facts.append(DoctorFact("Card sizes", sizes)) }
@@ -39,11 +37,36 @@ extension DoctorPrinter {
         } else if model.kind == .card {
             facts.append(DoctorFact("Edges", "Prints to the edge of the card"))
         }
-        if model.kind == .card, !profile.settings.isEmpty {
-            let writes = [SettingRole.track1, .track2, .track3].contains { profile.setting($0) != nil }
-            facts.append(DoctorFact("Magnetic stripe", writes ? "DogTags can write it as the card prints" : "DogTags can’t write it with this driver"))
-        }
+        // Until there's a driver, nothing can be said of what goes through it.
+        if model.kind == .card, report.description != nil { facts.append(DoctorFact("Magnetic stripe", stripe)) }
         return facts
+    }
+
+    /// How it prints the two sides of a card, no surer than DogTags is; nil when nothing is known of it.
+    private func sides(of model: PrinterModel, with choices: PrinterChoices) -> String? {
+        let oneSide = "One side at a time: the cards go through again for their backs"
+        // Before there's a driver, what the printer does by itself is all there is to say.
+        guard report.description != nil else {
+            if model.sidesVary { return "It’s sold with and without a card turner, so that depends on yours" }
+            if model.sides > 1 { return "Both sides at once: it turns each card over" }
+            return profile.knowsHowSidesPrint ? oneSide : nil
+        }
+        if profile.printsBothSides(with: choices) { return "Both sides at once: it turns each card over" }
+        if profile.mayPrintBothSides, choices.turnsCards == false { return oneSide }
+        if profile.knowsHowSidesPrint, !profile.mayPrintBothSides {
+            return model.sides > 1 || model.sidesVary ? "One side at a time: its driver doesn’t offer to turn cards over" : oneSide
+        }
+        if model.sidesVary { return "It’s sold with and without a card turner, so that depends on yours" }
+        // The driver's own settings decide: it isn't known what they are, or another driver is in the maker's place.
+        return model.sides > 1 ? "It can turn cards over, if its driver is set to" : "Its driver’s own settings decide"
+    }
+
+    /// Whether DogTags can write a magnetic stripe with it, said the way the Magnetic Stripe sheet does.
+    private var stripe: String {
+        guard let writer = StripeWriter(name: name, profile: profile) else { return "DogTags can’t write it with this driver" }
+        let tracks = writer.tracks.map { "\($0.rawValue)" }.formatted(.list(type: .and).locale(Locale(identifier: "en_US")))
+        let what = writer.tracks.count == StripeTrack.allCases.count ? "it" : "\(writer.tracks.count == 1 ? "track" : "tracks") \(tracks)"
+        return "DogTags can write \(what) as each card prints, if there’s a stripe encoder in the printer"
     }
 
     /// The ribbons that can be chosen, or for a printer with no driver yet, the ones its maker's driver has.
@@ -58,6 +81,8 @@ extension DoctorPrinter {
         guard let description = report.description else { return [] }
         var facts: [DoctorFact] = []
         if isCardPrinter {
+            // A card printer with nothing but paper to choose from has a driver that isn't made for it.
+            guard usesCardPaper else { return [] }
             let sizes = description.papers.prefix(6).map { $0.title.isEmpty ? $0.id : $0.title }
             if !sizes.isEmpty { facts.append(DoctorFact("Card sizes", sizes)) }
         } else {

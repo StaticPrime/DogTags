@@ -26,9 +26,12 @@ enum DoctorSamples {
         DriverChoice(id: "KO", title: "Black and clear coat (KO)", front: [.resinBlack, .overlay], back: [.resinBlack, .overlay]),
     ]
 
+    static let sides = [PrinterDescription.Choice(id: "Front", title: "Front Only"), .init(id: "Both", title: "Front and Back")]
+
     static func driver(_ change: (inout PrinterDriver) -> Void = { _ in }) -> PrinterDriver {
         var driver = PrinterDriver(id: "badger", name: "Acme Badger 5 and 7", page: page, version: "2.10", architectures: [.arm64, .x86_64], minimumSystem: "13", maximumSystem: "27",
-                                   evidence: .driver, settings: [DriverSetting(role: .ribbon, keyword: "BadgeRibbon", choices: ribbons), DriverSetting(role: .track1, keyword: "Track1")])
+                                   evidence: .driver, settings: [DriverSetting(role: .ribbon, keyword: "BadgeRibbon", choices: ribbons), DriverSetting(role: .track1, keyword: "Track1")],
+                                   oneSided: ["BadgeSides": "Front"], twoSided: ["BadgeSides": "Both"])
         change(&driver)
         return driver
     }
@@ -49,7 +52,8 @@ enum DoctorSamples {
         description.nickName = "Acme Badger 5 Card Printer"
         description.version = "2.10.4"
         description.defaultResolution = "300dpi"
-        description.options = [.init(keyword: "BadgeRibbon", title: "Ribbon", defaultChoice: "YMCKO", choices: ribbons.map { .init(id: $0.id, title: $0.title) })]
+        description.options = [.init(keyword: "BadgeRibbon", title: "Ribbon", defaultChoice: "YMCKO", choices: ribbons.map { .init(id: $0.id, title: $0.title) }),
+                               .init(keyword: "BadgeSides", title: "Sides", defaultChoice: "Front", choices: sides)]
         description.papers = [.init(id: "CR80", title: "Standard Card", size: CGSize(width: 153, height: 243)), .init(id: "CR79", title: "Smaller Card", size: CGSize(width: 148, height: 238))]
         description.defaultPaper = "CR80"
         description.programs = ["rastertobadger", "commandtobadger"]
@@ -70,19 +74,51 @@ enum DoctorSamples {
         }
         for file in description.files { report.access[file] = .readable }
         change(&report)
-        var settings: [PrinterProfile.Setting] = []
-        if let driver = match?.driver, report.description?.option("BadgeRibbon") != nil {
-            settings = driver.settings.map { .init(role: $0.role, keyword: $0.keyword, choices: $0.choices, defaultChoice: $0.choices.first?.id) }
+        return registered(report, match)
+    }
+
+    /// A card printer DogTags has never heard of.
+    static func unknown() -> PrinterRegistry.Printer {
+        printer("Corvid Nest 3", match: nil) { report in
+            for name in [\PrinterDescription.modelName, \.nickName] { report.description?[keyPath: name] = "Corvid Nest 3" }
+            report.description?.manufacturer = "Corvid"
+            report.address = "usb://Corvid/Nest%203?serial=N3-000052"
+            report.identity = PrinterIdentity(manufacturer: "Corvid", model: "Nest 3", address: report.address)
         }
-        return .init(report: report, profile: PrinterProfile(name: name, match: match, description: report.description, settings: settings))
+    }
+
+    /// The printer as the registry would have it, if `match` were all the catalog knew.
+    private static func registered(_ report: PrinterReport, _ match: CatalogMatch?) -> PrinterRegistry.Printer {
+        let catalog = PrinterCatalog(makers: match.map { [$0.maker] } ?? [])
+        return .init(report: report, profile: .make(name: report.name, description: report.description, address: report.address, catalog: catalog))
+    }
+
+    /// A printer in the real catalog, set up with a driver that has everything the catalog says of it, or only plugged in.
+    static func known(_ maker: PrinterMaker, _ model: PrinterModel, isPluggedIn: Bool = false) -> PrinterRegistry.Printer {
+        let driver = maker.drivers.first { $0.id == model.driver }, brand = model.brand ?? maker.matches[0]
+        var report = PrinterReport(name: "\(brand) \(model.matches[0])", identity: PrinterIdentity(manufacturer: brand, model: model.matches[0]))
+        report.isConnected = true
+        if !isPluggedIn {
+            var description = PrinterDescription()
+            (description.manufacturer, description.modelName, description.nickName) = (brand, model.matches[0], report.name)
+            var words: [String: [String]] = [:]
+            for setting in driver?.settings ?? [] where !setting.role.isTrack { words[setting.keyword, default: []] += setting.choices.map(\.id) }
+            for (keyword, choice) in [driver?.oneSided, driver?.twoSided].compactMap({ $0 }).joined() { words[keyword, default: []].append(choice) }
+            description.options = words.sorted { $0.key < $1.key }.map { keyword, choices in
+                .init(keyword: keyword, title: keyword, defaultChoice: choices.first, choices: choices.map { .init(id: $0, title: $0) })
+            }
+            report.queue = report.name.replacingOccurrences(of: " ", with: "_")
+            report.description = description
+        }
+        return .init(report: report, profile: .make(name: report.name, description: report.description))
     }
 
     /// The card printer plugged in and nothing more.
-    static func plugged(match: CatalogMatch? = match(), hasDriver: Bool = false) -> PrinterRegistry.Printer {
-        var report = PrinterReport(name: "Acme Badger 5", identity: PrinterIdentity(manufacturer: "Acme", model: "Badger 5", usbVendor: 0xFFF0))
+    static func plugged(_ model: String = "Badger 5", match: CatalogMatch? = match(), hasDriver: Bool = false) -> PrinterRegistry.Printer {
+        var report = PrinterReport(name: "Acme \(model)", identity: PrinterIdentity(manufacturer: "Acme", model: model, usbVendor: 0xFFF0))
         report.isConnected = true
         if hasDriver { report.description = description() }
-        return .init(report: report, profile: PrinterProfile(name: report.name, match: match, description: report.description))
+        return registered(report, match)
     }
 
     /// An office printer that prints with macOS's own driver.
@@ -115,22 +151,25 @@ enum DoctorSamples {
         func reason(_ name: String, _ reason: String, _ id: String, _ status: String) -> Case {
             Case(name: name, findings: [id], status: status, printer: printer { $0.reasons = [reason] })
         }
-        var maker = match()
-        maker.model = nil
-        maker.driver = nil
         return [
             Case(name: "ready", findings: ["ready"], status: "Ready", printer: printer()),
             Case(name: "notes", findings: ["driver.note.1", "model.note.1", "ready"], status: "Ready",
                  printer: printer(match: match(driver: driver { $0.notes = ["Its fine setting takes twice as long."] }) { $0.notes = ["It takes cards from 0.5 to 1 mm thick."] })),
             // Setting it up
             Case(name: "plugged", findings: ["driver.missing"], status: "Needs a driver", printer: plugged()),
-            Case(name: "plugged, unknown model", findings: ["driver.missing"], status: "Needs a driver", printer: plugged(match: maker)),
+            Case(name: "plugged, unknown model", findings: ["driver.missing"], status: "Needs a driver", printer: plugged("Weasel 2")),
             Case(name: "plugged, no driver", findings: ["driver.notForMac"], status: "No Mac driver", printer: plugged(match: match(driver: nil))),
             Case(name: "not added", findings: ["queue.none"], status: "Not added", printer: plugged(hasDriver: true)),
             Case(name: "generic", findings: ["driver.generic"], status: "Wrong driver", printer: printer { $0.description = generic }),
             Case(name: "other driver", findings: ["driver.other"], status: "Needs attention", printer: printer { $0.description?.options = [] }),
+            Case(name: "a card maker's unknown model", findings: ["model.unknown", "ready"], status: "Ready", printer: printer("Badge Printer") {
+                $0.description = generic
+                $0.address = "usb://Acme/Weasel%202"
+                $0.identity = PrinterIdentity(generic, address: $0.address)
+            }),
+            Case(name: "sold both ways", findings: ["ready"], status: "Ready", printer: printer(match: match { ($0.sides, $0.sidesVary) = (1, true) })),
             Case(name: "unread driver", findings: ["driver.unread"], status: "Needs attention", printer: printer { $0.description = nil }),
-            Case(name: "unknown", findings: ["model.unknown", "ready"], status: "Ready", printer: printer(match: nil)),
+            Case(name: "unknown", findings: ["model.unknown", "ready"], status: "Ready", printer: unknown()),
             Case(name: "scanner", findings: ["queue.scannerOnly"], status: "Only a scanner", printer: office { $0.description?.isScannerOnly = true }),
             // Its driver
             Case(name: "Rosetta missing", findings: ["driver.intelOnly"], status: "Needs Rosetta", printer: printer { $0.architectures[raster] = Set(intel) },
@@ -182,11 +221,14 @@ enum DoctorSamples {
         ]
     }
 
-    private static var generic: PrinterDescription {
+    static var generic: PrinterDescription {
         var description = PrinterDescription()
         description.manufacturer = "Generic"
         description.nickName = "Generic PCL Printer"
         description.programs = ["rastertopclx"]
+        description.defaultResolution = "600dpi"
+        description.papers = [.init(id: "Letter", title: "US Letter", size: CGSize(width: 612, height: 792))]
+        description.defaultPaper = "Letter"
         return description
     }
 

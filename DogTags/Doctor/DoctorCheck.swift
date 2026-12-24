@@ -14,7 +14,7 @@ enum DoctorCheck {
         guard UserDefaults.standard.bool(forKey: "DTDoctorCheck") else { return }
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
             Task {
-                for (name, section) in [("cases", checkCases), ("window", checkWindow), ("list", checkList), ("report", checkReport), ("words", checkWords), ("test card", checkTestCard),
+                for (name, section) in [("cases", checkCases), ("window", checkWindow), ("list", checkList), ("report", checkReport), ("words", checkWords), ("catalog", checkCatalog), ("test card", checkTestCard),
                                         ("installed drivers", checkInstalled), ("this Mac", checkThisMac)] as [(String, () async -> Void)] {
                     let start = Date(), before = failed
                     await section()
@@ -124,7 +124,7 @@ enum DoctorCheck {
             }
             check("\(sample.name): status in the list", words.contains("\(printer.name), \(sample.status)"), words)
             check("\(sample.name): plain words", !jargon.contains { words.contains($0) }, "\(jargon.filter { words.contains($0) })")
-            for fact in printer.abilities { check("\(sample.name): \(fact.title)", fact.lines.allSatisfy(words.contains)) }
+            for fact in printer.abilities(with: printer.choices) { check("\(sample.name): \(fact.title)", fact.lines.allSatisfy(words.contains)) }
             check("\(sample.name): a scanner has no test card", (bench.button("Print Test Card…") == nil) == printer.isScanner)
             if !printer.isScanner { check("\(sample.name): Print Test Card", bench.button("Print Test Card…")?.isEnabled == (printer.noTestCard == nil)) }
 
@@ -151,7 +151,8 @@ enum DoctorCheck {
         bench.host = Samples.host
         await bench.model.check()
         bench.model.choice = .printer(bench.printers[0].id)
-        check("details are closed", await PrintBench.wait(5) { bench.button("Details") != nil } && !hasDetails())
+        // Once the last printer's have gone, which have the same button.
+        check("details are closed", await PrintBench.wait(5) { bench.words().contains("Part of the driver is missing.") && bench.button("Details") != nil } && !hasDetails())
         var wasPressed = await bench.press("Details"), changed = await PrintBench.wait(3) { hasDetails() }
         check("details open", wasPressed && changed)
         let details = bench.words()
@@ -284,7 +285,7 @@ enum DoctorCheck {
             check("the report has “\(word)”", text.contains(word), text)
         }
         for sample in Samples.cases { for finding in doctorPrinter(sample.printer, on: sample.host).findings { check("the report has \(finding.id)", text.contains("[\(finding.id)]")) } }
-        check("no serial number, address, queue or name", !["B5-000417", "://", "front-desk", "Acme_Badger", "Front_Desk", "Front Desk"].contains { text.localizedCaseInsensitiveContains($0) }, text)
+        check("no serial number, address, queue or name", !["B5-000417", "N3-000052", "://", "front-desk", "Acme_Badger", "Front_Desk", "Front Desk"].contains { text.localizedCaseInsensitiveContains($0) }, text)
         check("a report with no printers", DoctorReport(printers: [], host: Samples.host, names: names).text.contains("This Mac has no printers."))
 
         // Names too short or too ordinary to take out leave the words alone.
@@ -306,16 +307,99 @@ enum DoctorCheck {
         for (text, dots) in [("300dpi", 300), ("600x1200dpi", 600), ("300 dpi", nil), ("dpi", nil), ("0dpi", nil), ("99999999999999999999dpi", nil), ("300x", nil), ("1x2x3dpi", nil), ("", nil)] as [(String, Double?)] {
             check("“\(text)” in dots", DoctorPrinter.dots(text) == dots, "\(String(describing: DoctorPrinter.dots(text)))")
         }
-        func fact(_ title: String, _ match: CatalogMatch?) -> [String] { doctorPrinter(Samples.printer(match: match)).abilities.first { $0.title == title }?.lines ?? [] }
+        func fact(_ title: String, _ match: CatalogMatch?) -> [String] { doctorPrinter(Samples.printer(match: match)).abilities(with: PrinterChoices()).first { $0.title == title }?.lines ?? [] }
         check("ribbons", fact("Ribbons", Samples.match()) == Samples.ribbons.map(\.title))
-        check("two sides", fact("Two-sided badges", Samples.match())[0].hasPrefix("Both") && fact("Two-sided badges", Samples.match { $0.sides = 1 })[0].hasPrefix("One side"))
         check("resolution", fact("Resolution", Samples.match { $0.dotsPerInch = 600 }) == ["600 dots per inch"] && fact("Resolution", nil) == ["300 dots per inch"])
         check("card sizes", fact("Card sizes", Samples.match()) == ["CR80 (Standard ID Card)", "CR79 (Adhesive Back)"] && fact("Card sizes", nil) == ["Standard Card", "Smaller Card"])
         check("a bare edge", fact("Edges", Samples.match { $0.margin = 1.5 })[0].contains("1.5 mm"), "\(fact("Edges", Samples.match { $0.margin = 1.5 }))")
         check("an inkjet's", !fact("Two-sided badges", Samples.match { $0.kind = .inkjetTray; $0.method = .inkjet }).contains { $0.contains("turns") })
+        let writes = "DogTags can write track 1 as each card prints, if there’s a stripe encoder in the printer"
+        func stripe(_ tracks: [SettingRole]) -> String { fact("Magnetic stripe", Samples.match(driver: Samples.driver { $0.settings = [$0.settings[0]] + tracks.map { DriverSetting(role: $0, keyword: "\($0)") } })).first ?? "" }
+        check("a stripe", fact("Magnetic stripe", Samples.match()) == [writes] && stripe([.track1, .track2]).contains("write tracks 1 and 2 as") && stripe([.track1, .track2, .track3]).contains("write it as"), stripe([.track1, .track2]))
+        check("no stripe", stripe([]) == "DogTags can’t write it with this driver")
+        checkSides()
         // How sure it is goes by the weaker of the printer's and the driver's.
         func evidence(_ model: PrinterEvidence, _ driver: PrinterEvidence) -> String { doctorPrinter(Samples.printer(match: Samples.match(driver: Samples.driver { $0.evidence = driver }) { $0.evidence = model })).evidence ?? "" }
         check("evidence", evidence(.printed, .printed) == "Checked on printed cards." && evidence(.printed, .driver).hasPrefix("From the printer’s driver") && evidence(.driver, .guide).hasPrefix("From Acme’s own guides"))
+    }
+
+    /// What's said of printing both sides is no surer than what's known.
+    private static func checkSides() {
+        func said(_ sides: Int, varies: Bool = false, _ turnsCards: Bool? = nil, twoSided: [String: String] = ["BadgeSides": "Both"], isPluggedIn: Bool = false, _ change: (inout PrinterReport) -> Void = { _ in }) -> String {
+            let match = Samples.match(driver: Samples.driver { $0.twoSided = twoSided }) { ($0.sides, $0.sidesVary) = (sides, varies) }
+            let printer = doctorPrinter(isPluggedIn ? Samples.plugged(match: match) : Samples.printer(match: match, change))
+            return printer.abilities(with: PrinterChoices(turnsCards: turnsCards)).first { $0.title == "Two-sided badges" }?.lines.first ?? ""
+        }
+        let both = "Both sides at once: it turns each card over", one = "One side at a time: the cards go through again for their backs", depends = "It’s sold with and without a card turner, so that depends on yours"
+        func noSides(_ report: inout PrinterReport) { report.description?.options.removeAll { $0.keyword == "BadgeSides" } }
+        for (name, words, expected) in [("two", said(2), both), ("one", said(1), one), ("sold both ways", said(1, varies: true), depends), ("said to turn cards", said(1, varies: true, true), both),
+                                        ("said not to", said(1, varies: true, false), one), ("an answer that isn't asked for", said(1, true), one),
+                                        ("two, not in its driver", said(2, nil, noSides), "One side at a time: its driver doesn’t offer to turn cards over"),
+                                        ("both ways, not in its driver", said(1, varies: true, true, noSides), "One side at a time: its driver doesn’t offer to turn cards over"),
+                                        ("two, not known how", said(2, twoSided: [:]), "It can turn cards over, if its driver is set to"), ("not known", said(1, twoSided: [:]), "Its driver’s own settings decide"),
+                                        ("both ways, not known how", said(1, varies: true, true, twoSided: [:]), depends), ("generic driver", said(2) { $0.description = Samples.generic }, "It can turn cards over, if its driver is set to"),
+                                        ("plugged in, two", said(2, isPluggedIn: true), both), ("plugged in, one", said(1, isPluggedIn: true), one), ("plugged in, both ways", said(1, varies: true, isPluggedIn: true), depends),
+                                        ("plugged in, not known", said(1, twoSided: [:], isPluggedIn: true), "")] {
+            check("sides: \(name)", words == expected, words)
+        }
+    }
+
+    // MARK: The printers DogTags knows
+
+    /// Everything said of each printer in the real catalog, set up or only plugged in, in words anyone can read.
+    private static func checkCatalog() async {
+        let catalog = PrinterCatalog.standard, all = catalog.makers.flatMap { maker in maker.models.map { (maker, $0) } }
+        check("there are printers", all.count > 100, "\(all.count)")
+        var shown: [String: PrinterRegistry.Printer] = [:]
+        for (maker, model) in all {
+            for isPluggedIn in [false, true] {
+                let printer = DoctorPrinter(Samples.known(maker, model, isPluggedIn: isPluggedIn), on: Samples.host, catalog: catalog), name = "\(printer.name)\(isPluggedIn ? ", plugged in" : "")"
+                let driver = maker.drivers.first { $0.id == model.driver }
+                check("\(name): known", printer.model?.id == model.id, printer.model?.id ?? "nil")
+                guard printer.model?.id == model.id else { continue }
+                check("\(name): group", printer.group == (isPluggedIn ? .notAdded : model.kind == .card ? .cards : .others), "\(printer.group)")
+                check("\(name): needs its driver", !isPluggedIn || printer.has(driver != nil ? "driver.missing" : model.kind == .card ? "driver.notForMac" : "queue.none"), "\(printer.findings.map(\.id))")
+                check("\(name): isn't taken for another driver's", isPluggedIn || !printer.has("driver.other") && !printer.has("driver.generic"), "\(printer.findings.map(\.id))")
+                let facts = printer.abilities(with: PrinterChoices()) + printer.driverDetails(on: Samples.host)
+                let words = facts.flatMap { [$0.title] + $0.lines } + printer.findings.flatMap { [$0.title, $0.detail] } + [printer.status.words, printer.evidence ?? "", printer.kind ?? ""]
+                check("\(name): plain words", !words.contains { line in jargon.contains(where: line.contains) }, "\(words.filter { line in jargon.contains(where: line.contains) })")
+                check("\(name): nothing empty", facts.allSatisfy { !$0.lines.isEmpty && !$0.lines.contains("") })
+                check("\(name): each once", Set(facts.map(\.title)).count == facts.count, "\(facts.map(\.title))")
+                check("\(name): ribbons", facts.contains { $0.title == "Ribbons" } == (driver?.settings.contains { $0.role == .ribbon } == true))
+                check("\(name): says how it's known", printer.evidence != nil && (printer.evidence == "Checked on printed cards.") == ([model.evidence, driver?.evidence ?? .printed].allSatisfy { $0 == .printed }))
+                for remedy in printer.findings.compactMap(\.remedy) { if case let .openPage(url) = remedy { check("\(name): a page on the web", url.scheme == "https") } }
+                // One by each driver, and one with none, is looked at in the window.
+                if !isPluggedIn { shown["\(maker.id) \(driver?.id ?? "")"] = shown["\(maker.id) \(driver?.id ?? "")"] ?? printer.printer }
+            }
+        }
+
+        let bench = Bench()
+        for (name, printer) in shown.sorted(by: { $0.key < $1.key }) {
+            bench.printers = [printer]
+            await bench.model.check()
+            bench.model.choice = bench.model.printers.first.map { .printer($0.id) }
+            guard let shown = bench.model.shown else { check("\(name): shown", false); continue }
+            check("\(name): shown", await PrintBench.wait(5) { bench.words().contains(shown.name) && bench.words().contains(shown.evidence ?? "") }, bench.words())
+            let words = bench.words()
+            for fact in shown.abilities(with: PrinterChoices()) { check("\(name): shows \(fact.title)", fact.lines.allSatisfy(words.contains), words) }
+        }
+
+        // What's said of a printer in the print panel shows here at once.
+        let registry = PrinterRegistry.shared, usual = registry.store, name = "DTDoctorCheck"
+        if let store = UserDefaults(suiteName: name) {
+            registry.store = store
+            defer {
+                registry.store = usual
+                store.removePersistentDomain(forName: name)
+            }
+            bench.printers = [Samples.printer(match: Samples.match { ($0.sides, $0.sidesVary) = (1, true) })]
+            await bench.model.check()
+            bench.model.choice = .printer(bench.printers[0].id)
+            check("it depends", await PrintBench.wait(5) { bench.words().contains("so that depends on yours") })
+            registry.choose(PrinterChoices(turnsCards: true), forQueue: bench.printers[0].id)
+            check("it turns cards once that's said", await PrintBench.wait(5) { bench.words().contains("Both sides at once") && !bench.words().contains("so that depends on yours") })
+        }
+        bench.window.close()
     }
 
     // MARK: The test card
@@ -342,9 +426,6 @@ enum DoctorCheck {
 
     /// A driver that's installed with no printer set up is found by its file's name and then by what's in it.
     private static func checkInstalled() async {
-        guard Samples.catalog.match(PrinterIdentity(manufacturer: "Acme", model: "Badger 5"))?.model != nil else {
-            return print("DTDoctorCheck: installed drivers skipped, since the catalog doesn't match printers yet")
-        }
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("DTDoctorCheck", isDirectory: true)
         defer { try? FileManager.default.removeItem(at: folder) }
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
