@@ -792,19 +792,22 @@ extension PrintCheck {
 
     // MARK: Many cards
 
-    /// Five hundred cards take no more room than a few.
+    /// How many cards the check of memory prints. One page kept from each would take five times the room it allows.
+    private static let manyCards = 120
+
+    /// Many cards take no more room than a few.
     private static func checkMemory() async {
         use(CardPrintSamples.printer())
-        let run = BadgeRun(design: PrintBench.design(people: 500), assets: AssetStore()), document = BadgeDocument(design: run.design)
+        let run = BadgeRun(design: PrintBench.design(people: manyCards), assets: AssetStore()), document = BadgeDocument(design: run.design)
         let operation = document.makeBadgePrintOperation(run, sides: .front)
         operation.showsPrintPanel = false
-        guard let view = operation.view as? BadgePrintView, PrintRehearsal.allows(operation) else { return check("500 cards are ready to print", false) }
+        guard let view = operation.view as? BadgePrintView, PrintRehearsal.allows(operation) else { return check("\(manyCards) cards are ready to print", false) }
         let watch = MemoryWatch(), start = Date(), isDone = operation.run(), took = Date().timeIntervalSince(start), samples = watch.stop()
-        check("500 cards print", isDone && PrintedPDF()?.count == 500 && view.pictureCount == 500, "\(view.pictureCount)")
+        check("\(manyCards) cards print", isDone && PrintedPDF()?.count == manyCards && view.pictureCount == manyCards, "\(view.pictureCount)")
         // The first sixth is long enough for everything that's kept to be there.
         let early = samples.prefix(max(samples.count / 6, 1)).max() ?? 0, most = samples.max() ?? 0, grown = Double(most - early) / 1_048_576
         check("and take no more memory than the first of them", samples.count > 20 && grown < 60, String(format: "%.0f MB more, %d looks", grown, samples.count))
-        print(String(format: "DTPrintCheck: 500 cards in %.1f s, %.0f MB at most, %.0f MB more than the first of them took", took, Double(most) / 1_048_576, grown))
+        print(String(format: "DTPrintCheck: %d cards in %.1f s, %.0f MB at most, %.0f MB more than the first of them took", manyCards, took, Double(most) / 1_048_576, grown))
     }
 
     fileprivate static func subviews(of view: NSView) -> [NSView] { [view] + view.subviews.flatMap(subviews) }
