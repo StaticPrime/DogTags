@@ -50,7 +50,7 @@ public struct SheetTemplate: Identifiable, Hashable, Codable, Sendable {
     public var paperSize: CGSize { CGSize(width: paperWidth, height: paperHeight) }
 
     /// The most places a sheet has across, or down: far more than any real one, few enough to lay out at once.
-    static let mostAcross = 200
+    public static let mostAcross = 200
 
     /// Whether the numbers make a sheet badges can be laid out on. A sheet someone typed in, or read from a damaged file, may
     /// have no places, or sizes that aren't lengths.
@@ -62,7 +62,7 @@ public struct SheetTemplate: Identifiable, Hashable, Codable, Sendable {
     }
 
     /// A place on the sheet, counting across then down from 0, as seen from the front.
-    func cellFrame(_ cell: Int) -> CGRect {
+    public func cellFrame(_ cell: Int) -> CGRect {
         CGRect(x: left + Double(cell % columns) * pitchX, y: top + Double(cell / columns) * pitchY, width: cellWidth, height: cellHeight)
     }
 

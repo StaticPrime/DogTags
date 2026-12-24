@@ -138,7 +138,7 @@ public struct SheetLayout: Hashable, Sendable {
 
     /// Where a rectangle of the sheet, as seen from the front, is on a page: the same on a front, and on a back where it's
     /// seen once the sheet is turned over.
-    func onPage(_ rect: CGRect, side: SideKind) -> CGRect {
+    public func onPage(_ rect: CGRect, side: SideKind) -> CGRect {
         guard side == .back else { return rect }
         return turnsLeftToRight ? CGRect(x: template.paperWidth - rect.maxX, y: rect.minY, width: rect.width, height: rect.height)
             : CGRect(x: rect.minX, y: template.paperHeight - rect.maxY, width: rect.width, height: rect.height)
