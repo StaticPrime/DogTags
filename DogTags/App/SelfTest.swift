@@ -12,13 +12,15 @@ import UniformTypeIdentifiers
 /// rulers, the text being typed and the menu bar's shortcuts the way the mouse and keyboard's do. Menu commands are sent
 /// from their menu items up the responder chain, as the menu sends them. Each step runs in its own turn of the run loop
 /// and ends with an empty application event, so each is its own undo step. The steps are in `+Canvas` (the card),
-/// `+Files` (pictures, saving, opening, output and templates) and `+Records` (people).
+/// `+Files` (pictures, saving, opening, output and templates), `+Records` (people) and `+Batch` (importing, and printing
+/// everyone).
 ///
 /// Like a person using it, the test needs DogTags to be the active app. macOS doesn't make an app active over the one
 /// someone is using, so if another app keeps the keyboard for 10 seconds, the test stops with one failure.
 ///
 /// Everything it writes goes in a folder of its own in the app's temporary folder, deleted at the end. Printing goes
-/// only to a PDF file there, through `BadgeDocument.debugPrint`: never to a printer, and never through a print panel.
+/// only to PDF files, through `BadgeDocument.debugPrint` and `PrintRehearsal`: never to a printer, and never through a print
+/// panel.
 enum SelfTest {
     /// Starts the test once the app has finished opening. Called with `-DTSelfTest YES`.
     static func start() {
@@ -34,7 +36,7 @@ enum SelfTest {
     }
 
     /// How long the whole test may take, in seconds.
-    private static let timeLimit: Double = 90
+    private static let timeLimit: Double = 120
     /// The pause between steps, for the window to lay out and draw.
     private static let pause: Double = 0.05
 
@@ -100,6 +102,7 @@ enum SelfTest {
         addCanvasSteps(run)
         addFileSteps(run)
         addRecordSteps(run)
+        addBatchSteps(run)
         addCleanupSteps(run)
         DispatchQueue.main.asyncAfter(deadline: .now() + pause) { continueSteps(from: 0) }
     }

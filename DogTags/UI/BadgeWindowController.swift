@@ -29,6 +29,8 @@ final class BadgeWindowController: NSWindowController, NSWindowDelegate, NSMenuI
         window.toolbar = makeToolbar()
         window.delegate = self
         window.initialFirstResponder = canvas
+        // The inspector's fields come and go: Tab goes on to the next of the ones there now, not back to the card.
+        window.autorecalculatesKeyViewLoop = true
         window.center()
         controller.onUpdate = { [weak self] update in self?.designDidUpdate(update) }
         document.onReload = { [weak self] in self?.controller.reloadFromDocument() }

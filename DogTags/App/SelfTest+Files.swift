@@ -274,12 +274,13 @@ extension SelfTest {
 
     /// The last steps.
     static func addCleanupSteps(_ run: SelfTestRun) {
-        // 20. Every window the test opened is closed without asking, and its files deleted.
-        step(20) {
+        // 22. Every window the test opened is closed without asking, and its files deleted.
+        step(22) {
             for document in run.documents where isOpen(document) { document.close() }
             TemplateChooserWindowController.shared?.close()
         }
-        step(20) {
+        step(22) {
+            PrintBench.end()
             let open = run.documents.filter(isOpen)
             check(open.isEmpty, "every badge the test opened is closed", open.map(\.displayName).compactMap { $0 }.joined(separator: ", "))
             let windows = NSApp.windows.filter { $0.isVisible && !run.windowsBefore.contains(ObjectIdentifier($0)) }

@@ -121,6 +121,8 @@ struct PrintHistorySheet: View {
                 .help("Print the people chosen again, or everyone in the print when no one is")
             }
             Button("Done", action: close).keyboardShortcut(.defaultAction)
+                // Escape closes it too: a button has only one shortcut.
+                .background { Button("Done", action: close).keyboardShortcut(.cancelAction).opacity(0).accessibilityHidden(true) }
         }
     }
 
