@@ -46,10 +46,12 @@ extension BadgeWindowController {
         let run = document.badgeRun(again: again), problems = ProblemCheck(run: run, printing: .init(dotsPerInch: PrinterFacts.dotsPerInch(for: document.printInfo)))
         let starting = BadgePrintChoices(from: document.printInfo, for: run)
         if let sides, sides.isAvailable(in: run.design) { starting.sides = sides }
+        guard again.isEmpty || run.count(.again) > 0 else { return sayNobodyIsLeft() }
         Task {
             guard await askAboutProblems(of: run.records(starting.badges), on: starting.sides.sides(of: run.design), found: problems) == .goOn else { return }
             await printWaitForSheets()
-            // Another sheet came up in the meantime.
+            // The badge was closed in the meantime, or another sheet came up.
+            guard isBadgeOpen else { return }
             guard window.attachedSheet == nil else { return NSSound.beep() }
             let operation = document.makeBadgePrintOperation(run, sides: starting.sides, problems: problems)
             document.runModalPrintOperation(operation, delegate: nil, didRun: nil, contextInfo: nil)
@@ -60,8 +62,22 @@ extension BadgeWindowController {
     func printOnSheets(again: Set<RecordID> = [], sides: OutputSides? = nil) {
         commandsFinishTyping()
         guard let window, let document = badgeDocument, window.attachedSheet == nil else { return NSSound.beep() }
-        SheetPrintFlow(window: self, run: document.badgeRun(again: again), sides: sides).showOptions()
+        let run = document.badgeRun(again: again)
+        guard again.isEmpty || run.count(.again) > 0 else { return sayNobodyIsLeft() }
+        SheetPrintFlow(window: self, run: run, sides: sides).showOptions()
     }
+
+    /// Everyone picked in Print History has been deleted since: nobody prints, rather than everybody else.
+    private func sayNobodyIsLeft() {
+        guard let window else { return }
+        let alert = NSAlert()
+        alert.messageText = "The people you chose are no longer in this badge."
+        alert.informativeText = "Nothing was printed."
+        alert.beginSheetModal(for: window)
+    }
+
+    /// Whether the window still has its badge. A closed one mustn't be shown a sheet: that would bring it back.
+    var isBadgeOpen: Bool { window != nil && badgeDocument != nil }
 
     /// Looks for badges that would print wrong, and asks what to do about them. Unless it answers to go on, they aren't to be
     /// printed after all: it was canceled, or the record chosen is being shown instead.
@@ -81,7 +97,7 @@ extension BadgeWindowController {
         let people = problems.problems(of: records, on: sides)
         guard !people.isEmpty else { return .goOn }
         await printWaitForSheets()
-        guard window.attachedSheet == nil else { return .cancel }
+        guard isBadgeOpen, window.attachedSheet == nil else { return .cancel }
         let answer = await ProblemsSheet.ask(on: window, people: people, total: records.count)
         if case let .show(person) = answer { showProblems(of: person) }
         return answer

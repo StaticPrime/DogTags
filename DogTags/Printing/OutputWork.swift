@@ -29,6 +29,8 @@ enum OutputWork {
         let waiting = Task { [weak window] () -> PhotoSheet? in
             try await Task.sleep(for: patience)
             guard let window, window.attachedSheet == nil else { return nil }
+            // A badge that's been closed has no window for a sheet: one would bring it back. The work goes on without it.
+            if let badge = window.windowController as? BadgeWindowController, !badge.isBadgeOpen { return nil }
             return PhotoSheet.present(on: window, title: title, cleanUp: { working.cancel() }) { close in
                 WorkProgressView(title: title, progress: progress, cancel: close)
             }

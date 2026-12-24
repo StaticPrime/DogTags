@@ -30,7 +30,7 @@ final class SheetPrintFlow {
     private var window: NSWindow? { badgeWindow.window }
 
     private func show(_ title: String, isResizable: Bool = false, @ViewBuilder _ content: @escaping () -> some View) {
-        guard let window else { return }
+        guard let window, badgeWindow.isBadgeOpen else { return }
         // Let go of the sheet however it closes, even when the badge's window does first.
         let shown = PhotoSheet.present(on: window, title: title, cleanUp: { [weak self] in self?.sheet = nil }) { _ in content() }
         if isResizable { shown.window.styleMask.insert(.resizable) }
@@ -145,7 +145,7 @@ final class SheetPrintFlow {
     private func run(_ operation: NSPrintOperation, finished: @escaping (NSPrintOperation, Bool) -> Void) {
         Task {
             await badgeWindow.printWaitForSheets()
-            guard let window else { return }
+            guard let window, badgeWindow.isBadgeOpen else { return }
             PrintRecorder.run(operation, on: window) { finished(operation, $0) }
         }
     }
