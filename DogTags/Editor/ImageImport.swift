@@ -35,7 +35,7 @@ enum ImageImport {
     static func makeLayer(from data: Data, fileExtension: String, name: String, in controller: DesignController,
                           center: CGPoint? = nil) -> Layer? {
         guard let size = pixelSize(of: data, fileExtension: fileExtension) else { return nil }
-        let asset = controller.addAsset(data, fileExtension: fileExtension)
+        let asset = controller.addAsset(PictureLocation.removed(from: data), fileExtension: fileExtension)
         let card = controller.design.size
         let scale = min(card.width * 0.66 / size.width, card.height * 0.66 / size.height)
         let width = size.width * scale, height = size.height * scale
@@ -45,12 +45,12 @@ enum ImageImport {
                      placement: Placement(x: middle.x - width / 2, y: middle.y - height / 2, width: width, height: height))
     }
 
-    /// The bytes and extension of a picture file, if it's one DogTags can draw.
+    /// The bytes and extension of a picture file, if it's one DogTags can draw. Where a photo was taken is left out.
     static func read(_ url: URL) -> (data: Data, fileExtension: String)? {
         guard let data = try? Data(contentsOf: url) else { return nil }
         let ext = fileExtension(for: data, named: url.pathExtension)
         guard pixelSize(of: data, fileExtension: ext) != nil else { return nil }
-        return (data, ext)
+        return (PictureLocation.removed(from: data), ext)
     }
 
     /// The extension a picture's bytes are kept under: the file's own when it names a kind of picture DogTags reads,
