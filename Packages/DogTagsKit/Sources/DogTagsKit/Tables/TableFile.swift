@@ -47,9 +47,11 @@ public enum TableFileError: Error, LocalizedError, Equatable, Sendable {
 
     public var errorDescription: String? {
         switch self {
-        case let .unreadable(format): "The file isn’t a \(format.title) file, or it’s damaged."
+        case .unreadable(.csv), .unreadable(.tsv): "The file isn’t a text file, or it’s damaged."
+        case .unreadable(.xlsx): "The file isn’t an Excel workbook (.xlsx), or it’s damaged."
+        case .unreadable(.ods): "The file isn’t an OpenDocument spreadsheet (.ods), or it’s damaged."
         case .encrypted: "The file is protected with a password. Save a copy without one, then import that."
-        case .tooLarge: "The file is too large to import."
+        case .tooLarge: "There’s too much in the table: DogTags reads and writes up to 200,000 rows and 1,000 columns."
         }
     }
 }
@@ -57,13 +59,66 @@ public enum TableFileError: Error, LocalizedError, Equatable, Sendable {
 /// Reads and writes tables: comma- and tab-separated text, Excel workbooks and OpenDocument spreadsheets. Only the cells'
 /// values matter here: formulas are read as their last results, and formatting only to tell dates from numbers.
 public enum TableFile {
-    /// PLACEHOLDER (tables worker): the sheets in a file, in order, hidden ones left out. A text file has one.
+    /// The sheets in a file, in order, hidden ones left out; there's always one at least. A text file has one, whichever of
+    /// the two text formats it's said to be: its separator (a comma, a semicolon or a tab) is worked out from what's in it,
+    /// and every cell is text, as it's written.
+    ///
+    /// Empty rows and cells after the last one with something in it are left out, so rows may be shorter than each other. In
+    /// spreadsheets a date's time is left out, a time alone is text ("14:30"), yes-or-no cells are "TRUE" and "FALSE",
+    /// errors are empty, and a number shown with zeros in front ("00123") is text, as it's shown. A formula that was never
+    /// worked out has no result to read, and is empty.
+    ///
+    /// Throws a `TableFileError`, and takes time in proportion to the file: read large ones off the main thread.
     public static func read(_ data: Data, format: TableFormat) throws -> [DataTable] {
-        throw TableFileError.unreadable(format)
+        do {
+            let tables = switch format {
+            case .csv, .tsv: [try TableText.read(data)]
+            case .xlsx: try XLSXReader.read(data)
+            case .ods: try ODSReader.read(data)
+            }
+            // Every sheet hidden: there's nothing to choose from.
+            guard !tables.isEmpty else { throw TableFileError.unreadable(format) }
+            return tables
+        } catch {
+            throw friendly(error, format: format)
+        }
     }
 
-    /// PLACEHOLDER (tables worker): a file with this one sheet.
+    /// A file with this one sheet, its first row in bold and its columns wide enough to read. Dates and numbers are written as
+    /// real ones in spreadsheets, and everything else as text; so is a "number" that would change by becoming one, such as
+    /// "007" or anything past 15 digits, and a date before 1900 in an Excel workbook.
+    ///
+    /// Values are written exactly as they are, also in text files, where a spreadsheet app may take one that starts with "=",
+    /// "+", "-" or "@" for a formula. The usual guard, an apostrophe in front, would become part of the value: phone numbers
+    /// ("+351 …") and handles ("@ana") would come back changed when the file is imported again, or go wrong in whatever else
+    /// reads it. The spreadsheet formats don't have the problem, since they say which cells are text.
+    ///
+    /// Line breaks are written as "\n". Only characters nobody sees can be left out: NUL in text files, and in OpenDocument
+    /// spreadsheets, which can't hold them, control characters other than tabs and line breaks.
+    ///
+    /// Throws `TableFileError.tooLarge` for a table that `read` wouldn't take back, or with a cell of more than 32,767
+    /// characters in an Excel workbook, which can't hold it.
     public static func write(_ table: DataTable, format: TableFormat) throws -> Data {
-        Data()
+        do {
+            // Building it again checks its size, and leaves out what's empty at the ends.
+            var builder = TableBuilder()
+            var budget = TableBudget()
+            for (row, cells) in table.rows.enumerated() {
+                for (column, cell) in cells.enumerated() { try builder.set(cell, row: row, column: column, budget: &budget) }
+            }
+            let table = DataTable(name: table.name, rows: builder.rows)
+            return switch format {
+            case .csv, .tsv: try TableText.write(table, format: format)
+            case .xlsx: try XLSXWriter.write(table)
+            case .ods: try ODSWriter.write(table)
+            }
+        } catch {
+            throw friendly(error, format: format)
+        }
+    }
+
+    private static func friendly(_ error: Error, format: TableFormat) -> TableFileError {
+        if let error = error as? TableFileError { return error }
+        return error as? ZipError == .tooLarge ? .tooLarge : .unreadable(format)
     }
 }
