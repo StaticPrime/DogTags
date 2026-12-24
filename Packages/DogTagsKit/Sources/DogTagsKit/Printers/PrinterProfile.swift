@@ -188,9 +188,8 @@ extension PrinterProfile {
         for setting in settings where !setting.role.isTrack {
             // Printed by itself, a card's back is the side the printer takes for the front.
             if backAlone, setting.role == .frontCoat, self.setting(.backCoat) != nil {
-                guard let bare = choice(.backCoat, in: choices)?.bare,
-                      let same = setting.choices.first(where: { $0.bare.map(Set.init) == Set(bare) }), same.id != setting.defaultChoice else { continue }
-                chosen.append((setting.keyword, same))
+                guard let coat = coatOfBackAlone(in: choices), coat.id != setting.defaultChoice else { continue }
+                chosen.append((setting.keyword, coat))
             } else if setting.role == .backColors {
                 if both, let back = backColors(in: choices), back.id == choices[.backColors] { chosen.append((setting.keyword, back)) }
             } else if let choice = setting.choices.first(where: { $0.id == choices[setting.role] }) {
@@ -222,6 +221,14 @@ extension PrinterProfile {
         printsBothSides(with: choices) && sides.contains(.front) && sides.contains(.back)
     }
 
+    /// The front's clear coat that's the back's own, for a back printed by itself: the same choice where the driver has it for both, as
+    /// a wide stripe and a narrow one leave the same thing bare, or one that leaves the same bare. Nil when there's none.
+    private func coatOfBackAlone(in choices: PrinterChoices) -> DriverChoice? {
+        guard let back = choice(.backCoat, in: choices), let bare = back.bare.map(Set.init) else { return nil }
+        let same = setting(.frontCoat)?.choices.filter { $0.bare.map(Set.init) == bare } ?? []
+        return same.first { $0.id == back.id } ?? same.first { $0.title == back.title } ?? same.first
+    }
+
     /// What the back is printed with, for a driver that asks about it apart from the front; nil for one that doesn't, or when it's
     /// color and the ribbon has none.
     private func backColors(in choices: PrinterChoices) -> DriverChoice? {
@@ -246,7 +253,14 @@ extension PrinterProfile {
         let back = both ? (backColors(in: choices)?.back ?? ribbon?.back).map(Set.init) ?? usual : front
         let black = choice(.black, in: choices)?.black ?? .resinOverColor
         let frontGaps = choice(.frontCoat, in: choices)?.bare ?? []
-        let backGaps = setting(.backCoat) == nil && !both ? frontGaps : choice(.backCoat, in: choices)?.bare ?? []
+        let backGaps = if both {
+            choice(.backCoat, in: choices)?.bare ?? []
+        } else if setting(.backCoat) == nil {
+            frontGaps
+        } else {
+            // What the driver does by itself, when it has no such coat for the side it takes for the front.
+            (coatOfBackAlone(in: choices) ?? choice(.frontCoat, in: PrinterChoices()))?.bare ?? []
+        }
 
         /// A side's panels as these choices use them. Black in colors needs color panels, so a side without them still gets its resin.
         func used(_ panels: Set<Panel>, gaps: [CoatGap]) -> Set<Panel> {

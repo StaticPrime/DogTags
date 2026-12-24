@@ -231,6 +231,34 @@ struct PrinterProfileTests {
         #expect(self.profile().options(for: choices, sides: [.front, .back])["FrontCoat"] == "None")
     }
 
+    /// A coat that leaves a wide stripe bare isn't the one for a narrow stripe, though both are for stripes.
+    @Test func aBackByItselfTakesTheVeryCoatThatWasChosen() throws {
+        let drivers = PrinterCatalog.standard.makers.flatMap { maker in maker.drivers.map { (maker, $0) } }
+        var count = 0
+        for (maker, driver) in drivers {
+            guard let front = driver.settings.first(where: { $0.role == .frontCoat }), let back = driver.settings.first(where: { $0.role == .backCoat }) else { continue }
+            let match = CatalogMatch(maker: maker, model: maker.models.first { $0.driver == driver.id }, driver: driver)
+            let profile = PrinterProfile(name: "Front Desk", match: match, settings: driver.settings.map { PrinterProfile.Setting(role: $0.role, keyword: $0.keyword, choices: $0.choices) })
+            for choice in back.choices {
+                let sent = profile.options(for: PrinterChoices([.backCoat: choice.id]), sides: [.back])[front.keyword]
+                #expect(front.choices.first { $0.id == sent }?.title == choice.title, "\(driver.id) \(choice.id)")
+                count += 1
+            }
+        }
+        #expect(count > 0)
+    }
+
+    /// With no such coat for the side the printer takes for the front, the whole card is coated, and that's what's said of it.
+    @Test func aBackByItselfClaimsNoGapItsPrinterCannotLeave() throws {
+        var profile = profile(sides: 1)
+        let front = try #require(profile.settings.firstIndex { $0.role == .frontCoat }), choices = PrinterChoices([.backCoat: "BStripe"])
+        #expect(profile.plan(for: choices, sides: [.back])?.backGaps == [.magneticStripe])
+        profile.settings[front].choices.removeAll { $0.id == "Stripe" }
+        #expect(profile.options(for: choices, sides: [.back])["FrontCoat"] == nil)
+        #expect(profile.plan(for: choices, sides: [.back])?.backGaps == [])
+        #expect(profile.plan(for: choices)?.backGaps == [])
+    }
+
     @Test func sendsATracksTextOnlyWhenThereIsSome() {
         #expect(profile().options(for: PrinterChoices([.track2: ";123?"]), sides: [.front])["Magtrack2"] == ";123?")
         #expect(profile().options(for: PrinterChoices([.track2: "", .track1: "%A?"]), sides: [.front]) == ["Side": "Front"])
