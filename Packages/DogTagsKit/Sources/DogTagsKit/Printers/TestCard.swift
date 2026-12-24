@@ -21,7 +21,7 @@ public enum TestCard {
         var front = TestCardSide(size: stock.size(in: .landscape), plan: plan)
         var design = BadgeDesign(stock: stock, orientation: .landscape)
         design.front = front.side(title: name, details: settings(of: profile, choices: choices, dotsPerInch: plan.dotsPerInch))
-        if profile.printsBothSides {
+        if profile.printsBothSides(with: choices) {
             front.isBack = true
             design.back = front.side(title: "Back", details: "This edge and the front’s top edge should be the same one.")
         }

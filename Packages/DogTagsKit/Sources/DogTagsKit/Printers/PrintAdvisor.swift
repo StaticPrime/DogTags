@@ -7,7 +7,9 @@ extension BadgeDesign {
     /// Give it a badge merged with a record to leave out what that person's doesn't show. In a design that isn't, a layer with a rule
     /// is looked at like any other: it shows for someone. A printer that isn't known gets only what's true of all of them.
     public func advice(for profile: PrinterProfile, choices: PrinterChoices, sides: [SideKind]? = nil) -> [PrintAdvice] {
-        advice(for: profile, plan: profile.plan(for: choices), turnsCards: profile.printsBothSides, sides: sides)
+        // Of a printer whose driver says nothing about sides, it isn't said that it can't turn cards over.
+        advice(for: profile, plan: profile.plan(for: choices, sides: sides ?? self.sides),
+               turnsCards: profile.printsBothSides(with: choices) || !profile.knowsHowSidesPrint, sides: sides)
     }
 
     func advice(for profile: PrinterProfile, plan: CardPlan?, turnsCards: Bool, sides: [SideKind]? = nil) -> [PrintAdvice] {
