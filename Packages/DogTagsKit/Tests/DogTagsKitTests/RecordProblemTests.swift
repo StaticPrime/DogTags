@@ -142,4 +142,101 @@ import Testing
         // Data for a machine has braces of its own.
         #expect(messages([RecordSamples.code("{\"id\":\"{ID}\",\"site\":{\"n\":4}}", .qr), RecordSamples.text("{} {ID} }{")], data).isEmpty)
     }
+
+    // MARK: Barcodes that print but don't scan
+
+    private let ana = RecordSamples.data(["Name", "ID"], [["Ana Silva", "000123"]])
+
+    private func code(width: Double = 40, _ change: (inout BarcodeContent) -> Void = { _ in }) -> Layer {
+        var barcode = BarcodeContent(symbology: .code128, value: "{ID}")
+        change(&barcode)
+        return RecordSamples.layer(.barcode(barcode), width: width)
+    }
+
+    @Test func barcodesTooFineForThePrinterAreFound() {
+        func problems(width: Double, dotsPerInch: Double?, scale: Double = 1) -> [RecordProblem] {
+            BadgeDesign(front: CardSide(layers: [code(width: width)]), data: ana)
+                .problems(for: ana.records[0], context: context, dotsPerInch: dotsPerInch, scale: scale)
+        }
+        // The widths are those of `BarcodeFinenessTests`.
+        let found = problems(width: 14, dotsPerInch: 300)
+        #expect(found.map(\.kind) == [.barcodeTooFine])
+        #expect(found.map(\.message) == ["Ana Silva’s Code 128 would print too fine to scan. Make it larger, or its value shorter."])
+        #expect(problems(width: 20, dotsPerInch: 300).isEmpty)
+        #expect(problems(width: 20, dotsPerInch: 300, scale: 0.6).map(\.kind) == [.barcodeTooFine])
+        // With no printer, or none that says its resolution, there's nothing to go by.
+        for unknown in [nil, 0, -300, .nan, .infinity] as [Double?] { #expect(problems(width: 14, dotsPerInch: unknown).isEmpty) }
+        for scale in [0, -1, .nan, .infinity] { #expect(problems(width: 20, dotsPerInch: 300, scale: scale).isEmpty) }
+    }
+
+    /// The person's own value decides: a longer one makes finer bars.
+    @Test func onlyThePeopleWhoseCodeIsTooFineAreNamed() {
+        var data = ana
+        data.records.append(BadgeRecord(values: [data.fields[0].id: "Bo Chen", data.fields[1].id: "EMPLOYEE-000123-LONG"]))
+        let design = BadgeDesign(front: CardSide(layers: [code(width: 22)]), data: data)
+        let found = data.records.map { design.problems(for: $0, context: context, dotsPerInch: 300).map(\.kind) }
+        #expect(found == [[], [.barcodeTooFine]])
+    }
+
+    private func lightProblems(_ layers: [Layer], background: Fill = .none) -> [RecordProblem] {
+        BadgeDesign(front: CardSide(background: background, layers: layers), data: ana).problems(for: ana.records[0], context: context)
+    }
+
+    @Test(arguments: [
+        (RGBAColor.white, RGBAColor.black, true), (.black, .white, false), (.black, .black, true), (RGBAColor(white: 0.8), RGBAColor(white: 0.8), true),
+        (RGBAColor(white: 0.95), .white, true), (RGBAColor(white: 0.4), .white, false),
+        (RGBAColor(red: 0, green: 0, blue: 0.6), .white, false), (RGBAColor(red: 1, green: 1, blue: 0), .white, true),
+        (.black, RGBAColor(red: 0, green: 0, blue: 0.5), true), (RGBAColor(white: 0, alpha: 0.05), .white, true)
+    ] as [(RGBAColor, RGBAColor, Bool)])
+    func barcodesHaveToBeDarkerThanTheirBackground(_ color: RGBAColor, on background: RGBAColor, isFound: Bool) {
+        let found = lightProblems([code { $0.color = color; $0.background = background }])
+        #expect(found.map(\.kind) == (isFound ? [.barcodeTooLight] : []))
+        if isFound {
+            #expect(found.map(\.message) == ["Ana Silva’s Code 128 may not scan: it has to be clearly darker than what’s behind it."])
+        }
+    }
+
+    @Test func whatShowsThroughCounts() {
+        let clear = code { $0.background = nil }, white = code { $0.color = .white; $0.background = nil }
+        #expect(lightProblems([clear]).isEmpty)
+        #expect(lightProblems([clear], background: .solid(.black)).map(\.kind) == [.barcodeTooLight])
+        #expect(lightProblems([white]).map(\.kind) == [.barcodeTooLight])
+        #expect(lightProblems([white], background: .solid(.black)).map(\.kind) == [.barcodeTooLight])
+        var faded = code()
+        faded.opacity = 0.05
+        #expect(lightProblems([faded]).map(\.kind) == [.barcodeTooLight])
+        faded.opacity = 0.8
+        #expect(lightProblems([faded]).isEmpty)
+    }
+
+    /// No warning about what can't be told, and none about what's never scanned.
+    @Test func nothingIsSaidOfWhatIsntKnown() {
+        let clear = code { $0.background = nil }
+        let panel = RecordSamples.layer(.shape(ShapeContent(kind: .rectangle, fill: .solid(.white))))
+        #expect(lightProblems([panel, clear], background: .solid(.black)).isEmpty)
+        #expect(lightProblems([RecordSamples.layer(.group(GroupContent(layers: [panel]))), clear], background: .solid(.black)).isEmpty)
+        #expect(lightProblems([clear], background: .linearGradient(Gradient(from: .black, to: .white))).isEmpty)
+        // Drawn over the code, not under it, or somewhere else.
+        #expect(lightProblems([clear, panel], background: .solid(.black)).map(\.kind) == [.barcodeTooLight])
+        var aside = panel
+        aside.placement.y = 40
+        #expect(lightProblems([aside, clear], background: .solid(.black)).map(\.kind) == [.barcodeTooLight])
+        for channel in [PrintChannel.resinBlack, .uv, .overlayMask, .metallic, .previewOnly] {
+            var layer = code { $0.color = .white; $0.background = .black }
+            layer.channel = channel
+            #expect(lightProblems([layer]).isEmpty, "\(channel)")
+        }
+        // Each side has its own background, and one's layers aren't under the other's.
+        let design = BadgeDesign(front: CardSide(layers: [panel]), back: CardSide(background: .solid(.black), layers: [clear]), data: ana)
+        #expect(design.problems(for: ana.records[0], context: context).map(\.side) == [.back])
+    }
+
+    @Test func theTemplatesHaveNoBarcodeProblems() {
+        for template in BadgeTemplates.all {
+            let design = template.design
+            let record = design.data.records.first ?? BadgeRecord()
+            let kinds = design.problems(for: record, context: context, dotsPerInch: 300).map(\.kind)
+            #expect(!kinds.contains(.barcodeTooFine) && !kinds.contains(.barcodeTooLight), "\(template.name)")
+        }
+    }
 }

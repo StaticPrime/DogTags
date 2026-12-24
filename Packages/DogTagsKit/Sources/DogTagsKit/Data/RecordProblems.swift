@@ -5,6 +5,10 @@ public struct RecordProblem: Hashable, Sendable {
     public enum Kind: Hashable, Sendable {
         /// A barcode that can't be made of the record's value.
         case barcode(BarcodeError)
+        /// A barcode whose bars or squares would print too fine to scan (see `BarcodeFineness.isTooFine`).
+        case barcodeTooFine
+        /// A barcode that isn't clearly darker than what's behind it: few scanners read light bars on dark.
+        case barcodeTooLight
         /// No picture for a placeholder, or one whose file the badge has lost.
         case missingPicture
         /// A field shown on the card is empty.
@@ -39,10 +43,13 @@ extension BadgeDesign {
     /// What would print wrong for a record, on `sides` (all of them by default). Layers that are hidden for the record are
     /// passed over, and so are ones that are never printed. With the badge's `assets`, a person's picture that isn't among
     /// them (a damaged file's) is found too.
+    ///
+    /// With the printer's resolution in `dotsPerInch`, so are barcodes it would print too fine to scan; `scale` is how much
+    /// smaller than designed the card is printed (`SheetLayout.scale`).
     public func problems(for record: BadgeRecord, on sides: [SideKind]? = nil, context: ValueContext = ValueContext(),
-                         assets: AssetStore? = nil) -> [RecordProblem] {
-        var finder = ProblemFinder(data: data, record: record, context: context, assets: assets)
-        for side in self.sides where sides?.contains(side) ?? true { finder.look(through: self[side].layers, on: side) }
+                         assets: AssetStore? = nil, dotsPerInch: Double? = nil, scale: Double = 1) -> [RecordProblem] {
+        var finder = ProblemFinder(data: data, record: record, context: context, assets: assets, dotsPerInch: dotsPerInch, scale: scale)
+        for side in self.sides where sides?.contains(side) ?? true { finder.look(through: self[side], on: side) }
         return finder.problems
     }
 }
@@ -52,18 +59,33 @@ struct ProblemFinder {
     let context: ValueContext
     let merger: RecordMerger
     let assets: AssetStore?
+    /// Nil when the printer isn't known.
+    let dotsPerInch: Double?
+    let scale: Double
     var problems: [RecordProblem] = []
+    /// The side's background, and the layers drawn on it so far, which can be behind a barcode.
+    private var background = Fill.none
+    private var drawn: [Layer] = []
     /// Worked out when there's a problem to name it in.
     private lazy var title = data.title(of: merger.record, context: context)
 
-    init(data: BadgeData, record: BadgeRecord, context: ValueContext, assets: AssetStore? = nil) {
+    init(data: BadgeData, record: BadgeRecord, context: ValueContext, assets: AssetStore? = nil, dotsPerInch: Double? = nil, scale: Double = 1) {
         self.data = data
         self.context = context
         self.assets = assets
+        self.dotsPerInch = dotsPerInch.flatMap { $0 > 0 && $0.isFinite ? $0 : nil }
+        self.scale = scale > 0 && scale.isFinite ? scale : 1
         merger = RecordMerger(data, record: record, context: context)
     }
 
-    mutating func look(through layers: [Layer], on side: SideKind) {
+    mutating func look(through card: CardSide, on side: SideKind) {
+        background = card.background
+        drawn = []
+        look(through: card.layers, on: side, isBlended: false)
+    }
+
+    /// `isBlended` is whether the layers are in a group that's faded or blended with what's under it.
+    private mutating func look(through layers: [Layer], on side: SideKind, isBlended: Bool) {
         for layer in layers where !layer.isHidden && layer.channel != .previewOnly {
             if let rule = layer.rule {
                 let verdict = rule.verdict(by: merger.text)
@@ -74,9 +96,11 @@ struct ProblemFinder {
                 guard verdict == true else { continue }
             }
             switch layer.content {
-            case let .group(group): look(through: group.layers, on: side)
+            case let .group(group):
+                look(through: group.layers, on: side, isBlended: isBlended || layer.opacity < 1 || layer.blendMode != .normal)
+                continue
             case let .text(text): check(text, of: layer, on: side)
-            case let .barcode(barcode): check(barcode, of: layer, on: side)
+            case let .barcode(barcode): check(barcode, of: layer, on: side, isBlended: isBlended)
             case let .placeholder(placeholder):
                 // Merging makes a picture of a placeholder that has one.
                 if let image = merger.merged(layer).image {
@@ -86,6 +110,7 @@ struct ProblemFinder {
                 }
             case .image, .shape: break
             }
+            drawn.append(layer)
         }
     }
 
@@ -152,10 +177,21 @@ struct ProblemFinder {
         return text.fit == .shrinkToFit && smallest < size && fits(at: smallest)
     }
 
-    private mutating func check(_ barcode: BarcodeContent, of layer: Layer, on side: SideKind) {
+    private mutating func check(_ barcode: BarcodeContent, of layer: Layer, on side: SideKind, isBlended: Bool) {
         let value = merger.code.merge(barcode.value)
         do {
-            _ = try BarcodeEncoder.encode(value, as: barcode.symbology, correction: barcode.correction)
+            let symbol = try BarcodeEncoder.encode(value, as: barcode.symbology, correction: barcode.correction)
+            if let dotsPerInch {
+                let size = CGSize(width: layer.placement.width, height: layer.placement.height)
+                if barcode.fineness(of: symbol, in: size, dotsPerInch: dotsPerInch, scale: scale).isTooFine {
+                    add(.barcodeTooFine, "\(title)’s \(barcode.symbology.title) would print too fine to scan. Make it larger, or its value shorter.",
+                        layer, side)
+                }
+            }
+            if let contrast = contrast(of: barcode, in: layer, isBlended: isBlended), contrast < Self.leastContrast {
+                add(.barcodeTooLight, "\(title)’s \(barcode.symbology.title) may not scan: it has to be clearly darker than what’s behind it.",
+                    layer, side)
+            }
             // It scans, but as "E-" for everyone without a number.
             checkTokens(in: barcode.value, includingEmpty: true, of: layer, on: side)
         } catch {
@@ -166,6 +202,34 @@ struct ProblemFinder {
             default: "\(title)’s barcode can’t be made. \(error.localizedDescription)"
             }
             add(.barcode(error), message, layer, side)
+        }
+    }
+
+    /// The least difference in light between the bars and what's behind them that scanners are made to read: the symbol contrast
+    /// that ISO/IEC 15416 and 15415 ask for.
+    private static let leastContrast = 0.2
+
+    /// How much lighter than its bars what's behind a barcode is: from 1 for black on white to -1 for white on black. Nil when
+    /// that can't be told, as over a picture, or doesn't matter: resin prints black, and the other panels aren't for scanners.
+    private func contrast(of barcode: BarcodeContent, in layer: Layer, isBlended: Bool) -> Double? {
+        guard layer.channel == .color, layer.blendMode == .normal else { return nil }
+        let back = barcode.background ?? RGBAColor(white: 1, alpha: 0)
+        guard back.alpha < 1 || layer.opacity < 1 else { return back.luminance - barcode.color.over(back).luminance }
+        guard !isBlended, let beneath = colorBeneath(layer) else { return nil }
+        let behind = back.over(beneath)
+        return behind.faded(layer.opacity, over: beneath).luminance
+            - barcode.color.over(behind).faded(layer.opacity, over: beneath).luminance
+    }
+
+    /// The one color under a layer; nil when there are more, or may be.
+    private func colorBeneath(_ layer: Layer) -> RGBAColor? {
+        let place = layer.placement.boundingBox
+        guard !drawn.contains(where: { $0.placement.boundingBox.intersects(place) }) else { return nil }
+        // Cards are white.
+        return switch background {
+        case .none: .white
+        case let .solid(color): color.over(.white)
+        case .linearGradient, .radialGradient: nil
         }
     }
 
@@ -184,5 +248,21 @@ struct ProblemFinder {
 
     private mutating func add(_ kind: RecordProblem.Kind, _ message: String, _ layer: Layer, _ side: SideKind) {
         problems.append(RecordProblem(record: merger.record.id, side: side, layer: layer.id, kind: kind, message: message))
+    }
+}
+
+private extension RGBAColor {
+    /// The color with an opaque one showing through it, as they're drawn.
+    func over(_ other: RGBAColor) -> RGBAColor { RGBAColor(red: red, green: green, blue: blue).faded(alpha, over: other) }
+
+    func faded(_ opacity: Double, over other: RGBAColor) -> RGBAColor {
+        func mix(_ top: Double, _ under: Double) -> Double { top * opacity + under * (1 - opacity) }
+        return RGBAColor(red: mix(red, other.red), green: mix(green, other.green), blue: mix(blue, other.blue))
+    }
+
+    /// How much light it reflects, from 0 for black to 1 for white.
+    var luminance: Double {
+        func linear(_ value: Double) -> Double { value <= 0.04045 ? value / 12.92 : pow((value + 0.055) / 1.055, 2.4) }
+        return 0.2126 * linear(red) + 0.7152 * linear(green) + 0.0722 * linear(blue)
     }
 }
