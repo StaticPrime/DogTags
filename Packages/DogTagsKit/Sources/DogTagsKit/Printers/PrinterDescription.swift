@@ -100,20 +100,32 @@ public struct PrinterDescription: Hashable, Sendable {
     public var programs: [String] = []
     /// Other files the driver uses, as full paths: color profiles, print dialog panels.
     public var files: [String] = []
+    /// The ones of `files` that are color profiles.
+    public var colorProfiles: [String] = []
 
     public init() {}
 
     public func option(_ keyword: String) -> Option? { options.first { $0.keyword == keyword } }
 
-    /// The conflicts among `chosen` (option keyword to choice), with the driver's defaults for the rest.
+    /// The conflicts among `chosen` (option keyword to choice), with the driver's defaults for the rest. Drivers write the same one
+    /// in several ways; each set of options is given once.
     public func conflicts(in chosen: [String: String]) -> [Conflict] {
-        func value(_ keyword: String) -> String? { chosen[keyword] ?? option(keyword)?.defaultChoice }
+        guard !conflicts.isEmpty else { return [] }
+        var values: [String: String] = [:]
+        for option in options { values[option.keyword] = option.defaultChoice }
+        values.merge(chosen) { _, chosen in chosen }
+        var seen: Set<Set<String>> = []
         return conflicts.filter { conflict in
             !conflict.choices.isEmpty && conflict.choices.allSatisfy { part in
-                guard let value = value(part.keyword) else { return false }
-                return part.choice.map { $0 == value } ?? !["None", "False", "Off"].contains(value)
-            }
+                values[part.keyword].map { Self.isMet(part.choice, by: $0) } ?? false
+            } && seen.insert(Set(conflict.choices.map(\.keyword))).inserted
         }
+    }
+
+    /// Whether a conflict's choice is the one made. "Custom" is any size or value typed in: "Custom.153x243".
+    private static func isMet(_ choice: String?, by value: String) -> Bool {
+        guard let choice else { return !["none", "false", "off"].contains(value.lowercased()) }
+        return choice == value || (choice == "Custom" && value.hasPrefix("Custom."))
     }
 }
 
