@@ -78,18 +78,22 @@ extension CardCanvasView {
         }
     }
 
-    /// Selects the next layer up (or down) the side, or in the group the selection is inside, skipping hidden and
-    /// locked ones and going round at the end. Returns false when there's nothing to select.
+    /// Selects the next layer up (or down) the side, or in the group the selection is inside, skipping locked ones and those
+    /// hidden by hand or for the person on the card, and going round at the end. From a layer it would skip, it goes on from
+    /// where that is. Returns false when there's nothing to select.
     @discardableResult
     func selectNeighborLayer(forward: Bool) -> Bool {
-        let layers = (selectionContextGroup?.children ?? controller.side.layers).filter { !$0.isHidden && !$0.isLocked }
-        guard !layers.isEmpty else { return false }
+        let side = controller.sideAsShown
+        let group = selectionContextGroup.flatMap { isHiddenOnCard($0.id, in: side) ? nil : side.layer(id: $0.id) }
+        let layers = group?.children ?? side.layers
+        let reachable = layers.indices.filter { !layers[$0].isHidden && !layers[$0].isLocked }
+        guard let first = reachable.first, let last = reachable.last else { return false }
         let current = controller.selectedLayerIDs.last.flatMap { id in layers.firstIndex { $0.id == id } }
         let next: Int
-        if let current {
-            next = (current + (forward ? 1 : layers.count - 1)) % layers.count
+        if forward {
+            next = current.flatMap { current in reachable.first { $0 > current } } ?? first
         } else {
-            next = forward ? 0 : layers.count - 1
+            next = current.flatMap { current in reachable.last { $0 < current } } ?? last
         }
         controller.select([layers[next].id])
         return true

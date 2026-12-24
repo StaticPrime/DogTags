@@ -55,11 +55,16 @@ nonisolated final class CanvasLayerAccessibility: NSAccessibilityElement {
         return result
     }
 
+    /// The layer as the card shows it: with the words and the picture of the person on it, if anyone is.
+    private var asShown: CanvasLayerDescription.Description? {
+        read { canvas, layer in CanvasLayerDescription.describe(canvas.controller.sideAsShown.layer(id: layer.id) ?? layer) }
+    }
+
     override func isAccessibilityElement() -> Bool { true }
-    override func accessibilityRole() -> NSAccessibility.Role? { read { CanvasLayerDescription.describe($1).role } }
-    override func accessibilityRoleDescription() -> String? { read { CanvasLayerDescription.describe($1).roleDescription } }
-    override func accessibilityLabel() -> String? { read { CanvasLayerDescription.describe($1).label } }
-    override func accessibilityValue() -> Any? { read { CanvasLayerDescription.describe($1).value } }
+    override func accessibilityRole() -> NSAccessibility.Role? { asShown?.role }
+    override func accessibilityRoleDescription() -> String? { asShown?.roleDescription }
+    override func accessibilityLabel() -> String? { asShown?.label }
+    override func accessibilityValue() -> Any? { asShown?.value }
     override func accessibilityFrame() -> NSRect { read { canvas, layer in canvas.accessibilityScreenFrame(of: layer) } ?? .zero }
     override func isAccessibilitySelected() -> Bool { read { canvas, layer in canvas.controller.selectedLayerIDs.contains(layer.id) } ?? false }
 

@@ -50,10 +50,12 @@ extension CardCanvasView {
         needsDisplay = true
     }
 
-    /// The topmost image layer at a point on the card that can take a new picture: shown, and not locked.
-    private func dropImageLayer(at point: CGPoint) -> Layer? {
+    /// The topmost image layer at a point on the card that can take a new picture: shown, to the person on the card too, and
+    /// not locked.
+    func dropImageLayer(at point: CGPoint) -> Layer? {
+        let hidden = Set(controller.sideAsShown.allLayers.lazy.filter(\.isHidden).map(\.id))
         func find(in layers: [Layer]) -> Layer? {
-            for layer in layers.reversed() where !layer.isHidden && !layer.isLocked {
+            for layer in layers.reversed() where !hidden.contains(layer.id) && !layer.isLocked {
                 if let group = layer.group {
                     if let found = find(in: group.layers) { return found }
                 } else if layer.image != nil, layer.placement.contains(point) {

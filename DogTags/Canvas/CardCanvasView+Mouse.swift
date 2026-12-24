@@ -180,7 +180,8 @@ extension CardCanvasView {
     /// What a move or resize snaps to: the guides only while they show and View ▸ Snap to Guides is on.
     private func snapTargets(moving ids: [LayerID]) -> SnapTargets {
         let overlays = controller.state.overlays
-        return SnapTargets(design: design, side: controller.side, moving: Set(ids), includesGuides: overlays.snapsToGuides && overlays.showsGuides)
+        // As the card shows it: a layer the person on it doesn't have isn't there to line up with.
+        return SnapTargets(design: design, side: controller.sideAsShown, moving: Set(ids), includesGuides: overlays.snapsToGuides && overlays.showsGuides)
     }
 
     // MARK: Moving
@@ -495,12 +496,11 @@ extension CardCanvasView {
 
     // MARK: Keeping up with changes
 
-    /// After a change: forgets a hovered layer that's gone, hidden or locked, and ends a drag the change has
-    /// overtaken (an undo mid-drag, or another side shown).
+    /// After a change: forgets a hovered layer that's gone, locked or hidden (for the person on the card, too), and ends a drag
+    /// the change has overtaken (an undo mid-drag, or another side shown).
     func reconcileInteraction(with update: DesignUpdate) {
-        let side = controller.side
         if let id = interaction.hoveredLayerID,
-           update.contains(.side) || side.layer(id: id).map({ $0.isHidden || $0.isLocked }) ?? true {
+           update.contains(.side) || controller.side.layer(id: id)?.isLocked ?? true || isHiddenOnCard(id, in: controller.sideAsShown) {
             interaction.hoveredLayerID = nil
         }
         guard let drag = interaction.drag else { return }

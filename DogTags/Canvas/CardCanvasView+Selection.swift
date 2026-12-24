@@ -17,10 +17,11 @@ extension CardCanvasView {
         return parent
     }
 
-    /// The group clicks pick among: the selection's group, unless it's locked or hidden (or in a group that is).
+    /// The group clicks pick among: the selection's group, unless it's locked or hidden, by hand or for the person on the card
+    /// (or in a group that is).
     private var pickingContextGroup: Layer? {
         guard let group = selectionContextGroup else { return nil }
-        let side = controller.side
+        let side = controller.sideAsShown
         return isLockedOnCard(group.id, in: side) || isHiddenOnCard(group.id, in: side) ? nil : group
     }
 
@@ -101,7 +102,7 @@ extension CardCanvasView {
 
     /// What's drawn over the card for editing: the selection, its handles, the marquee and smart guides.
     func drawInteraction(in context: CGContext) {
-        let transform = cardTransform, side = controller.side, selected = controller.selectedLayerIDs
+        let transform = cardTransform, side = controller.side, shown = controller.sideAsShown, selected = controller.selectedLayerIDs
         let accent = NSColor.controlAccentColor, line = interactionPoints(1)
         context.saveGState()
         defer { context.restoreGState() }
@@ -132,14 +133,14 @@ extension CardCanvasView {
         let boxedGroupID = handles?.kind == .group && handleFrame != nil ? handles?.ids.first : nil
         for id in selected {
             guard let layer = side.layer(id: id) else { continue }
-            if let group = layer.group {
+            if layer.group != nil {
                 context.setStrokeColor(accent.withAlphaComponent(0.35).cgColor)
-                for child in group.layers where !child.isHidden { addOutline(of: SelectionFrame(child.placement), to: context, transform: transform) }
+                for child in shown.layer(id: id)?.children ?? [] where !child.isHidden { addOutline(of: SelectionFrame(child.placement), to: context, transform: transform) }
                 context.strokePath()
             }
             guard id != boxedGroupID else { continue }
             context.saveGState()
-            if isHiddenOnCard(id, in: controller.sideAsShown) { context.setLineDash(phase: 0, lengths: [interactionPoints(4), interactionPoints(3)]) }
+            if isHiddenOnCard(id, in: shown) { context.setLineDash(phase: 0, lengths: [interactionPoints(4), interactionPoints(3)]) }
             context.setStrokeColor(accent.cgColor)
             addOutline(of: layer.group != nil ? SelectionFrame(rect: layer.placement.frame) : SelectionFrame(layer.placement),
                        to: context, transform: transform)
