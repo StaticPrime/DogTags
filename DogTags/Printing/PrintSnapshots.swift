@@ -92,7 +92,7 @@ enum PrintSnapshots {
             let model = TurnCardsModel(count: 34, first: PrintBench.name(0), last: PrintBench.name(33))
             PhotoSheet.present(on: window, title: "Turn the Cards Over") { close in TurnCardsSheet(model: model) { _ in close() } }
         case .stopped:
-            let words = CardPrintFlow.words(sent: (0..<8).map(PrintBench.name), total: 34, failedAt: PrintBench.name(8), backsLeft: false)
+            let words = CardPrintFlow.words(sent: (0..<8).map(PrintBench.name), left: (8..<34).map(PrintBench.name), failedAt: PrintBench.name(8), backsLeft: false)
             let alert = NSAlert()
             (alert.messageText, alert.informativeText) = (words.title, words.detail)
             alert.beginSheetModal(for: window) { _ in }

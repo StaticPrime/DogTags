@@ -628,9 +628,9 @@ extension PrintCheck {
               "\(jobs.sent.map { $0.options["BadgeTrack2"] })")
         jobs.end()
 
-        let stop = CardPrintFlow.words(sent: (0..<8).map(PrintBench.name), total: 20, failedAt: nil, backsLeft: false)
+        let stop = CardPrintFlow.words(sent: (0..<8).map(PrintBench.name), left: (8..<20).map(PrintBench.name), failedAt: nil, backsLeft: false)
         check("a long list of people is cut short", stop.detail.contains("Dana Whitfield, and 4 more were already sent") && stop.detail.contains("the other 12 badges"), stop.detail)
-        check("nobody sent is nothing sent", CardPrintFlow.words(sent: [], total: 3, failedAt: "", backsLeft: false).detail.contains("Nothing was sent"))
+        check("nobody sent is nothing sent", CardPrintFlow.words(sent: [], left: (0..<3).map(PrintBench.name), failedAt: "", backsLeft: false).detail.contains("Nothing was sent"))
     }
 
     // MARK: The test card

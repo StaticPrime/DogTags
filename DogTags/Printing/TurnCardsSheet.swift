@@ -11,20 +11,25 @@ final class TurnCardsModel {
     let first: String?, last: String?
     /// Whose back prints first: the last card's, on a printer that takes the bottom card of the stack first.
     var lastCardFirst: Bool
+    /// Whether every card in the stack is the same badge, so it doesn't matter which goes first.
+    private let isOneBadge: Bool
 
-    init(count: Int, first: String?, last: String?, lastCardFirst: Bool = true) {
+    init(count: Int, first: String?, last: String?, isOneBadge: Bool = false, lastCardFirst: Bool = true) {
         self.count = count
         self.first = first
         self.last = last
+        self.isOneBadge = isOneBadge
         self.lastCardFirst = lastCardFirst
     }
 
-    var hasOrder: Bool { count > 1 && first != nil && last != nil && first != last }
+    var hasOrder: Bool { count > 1 && first != nil && last != nil && !isOneBadge }
 
     /// The first card to come out, and whose it has to be.
     var check: String {
         if count == 1 { return "Check that the back is the same way up as the front." }
         guard hasOrder, let name = lastCardFirst ? last : first else { return "Check that its back is the same way up as its front." }
+        // Visitors' badges, say, can all have one name.
+        if first == last { return "The first card to come out should be one badge, front and back. Look at more than the name, since others are “\(name)” too. If it’s two, stop the printer: it takes the cards in the other order." }
         return "The first card to come out should have \(name) on both sides. If it doesn’t, stop the printer: it takes the cards in the other order."
     }
 
