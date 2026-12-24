@@ -11,8 +11,8 @@ import UniformTypeIdentifiers
 /// Presses, drags and keys are real events sent through the app (`NSApp.sendEvent`), so they reach the canvas, the
 /// rulers, the text being typed and the menu bar's shortcuts the way the mouse and keyboard's do. Menu commands are sent
 /// from their menu items up the responder chain, as the menu sends them. Each step runs in its own turn of the run loop
-/// and ends with an empty application event, so each is its own undo step. The steps are in `+Canvas` (the card) and
-/// `+Files` (pictures, saving, opening, output and templates).
+/// and ends with an empty application event, so each is its own undo step. The steps are in `+Canvas` (the card),
+/// `+Files` (pictures, saving, opening, output and templates) and `+Records` (people).
 ///
 /// Like a person using it, the test needs DogTags to be the active app. macOS doesn't make an app active over the one
 /// someone is using, so if another app keeps the keyboard for 10 seconds, the test stops with one failure.
@@ -34,7 +34,7 @@ enum SelfTest {
     }
 
     /// How long the whole test may take, in seconds.
-    private static let timeLimit: Double = 55
+    private static let timeLimit: Double = 90
     /// The pause between steps, for the window to lay out and draw.
     private static let pause: Double = 0.05
 
@@ -99,6 +99,8 @@ enum SelfTest {
         window.window?.makeKeyAndOrderFront(nil)
         addCanvasSteps(run)
         addFileSteps(run)
+        addRecordSteps(run)
+        addCleanupSteps(run)
         DispatchQueue.main.asyncAfter(deadline: .now() + pause) { continueSteps(from: 0) }
     }
 

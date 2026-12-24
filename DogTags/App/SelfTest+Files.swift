@@ -3,7 +3,7 @@ import AppKit
 import DogTagsKit
 
 /// The self-test's steps with files: pictures brought in, saving and opening again, reverting, damaged files, exports,
-/// printing to a PDF file, a badge from a template, and cleaning up.
+/// printing to a PDF file and a badge from a template, and last of all, cleaning up.
 extension SelfTest {
     static func addFileSteps(_ run: SelfTestRun) {
         let pictureURL = run.file("Picture.png"), badgeURL = run.file("Badge.dogtags")
@@ -270,13 +270,16 @@ extension SelfTest {
             check(document?.undoManager?.canUndo == false && document?.isDocumentEdited == false, "still nothing, once its window is up",
                   "undo: \(document?.undoManager?.undoActionName ?? "")")
         }
+    }
 
-        // 16. Cleaning up: every window the test opened, closed without asking, and its files deleted.
-        step(16) {
+    /// The last steps.
+    static func addCleanupSteps(_ run: SelfTestRun) {
+        // 20. Every window the test opened is closed without asking, and its files deleted.
+        step(20) {
             for document in run.documents where isOpen(document) { document.close() }
             TemplateChooserWindowController.shared?.close()
         }
-        step(16) {
+        step(20) {
             let open = run.documents.filter(isOpen)
             check(open.isEmpty, "every badge the test opened is closed", open.map(\.displayName).compactMap { $0 }.joined(separator: ", "))
             let windows = NSApp.windows.filter { $0.isVisible && !run.windowsBefore.contains(ObjectIdentifier($0)) }
