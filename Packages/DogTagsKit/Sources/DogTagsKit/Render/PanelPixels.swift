@@ -98,6 +98,19 @@ enum PanelPixels {
         }
     }
 
+    /// Makes each dot of a drawing one that's all there, in shades of gray, or not there at all, by how much of it is covered.
+    static func cutEdges(_ context: CGContext, coverage: Double) {
+        guard let dots = DotBuffer(context) else { return }
+        let least = max(Int(coverage * 255), 1)
+        for y in 0..<dots.height {
+            let row = dots.row(y)
+            for x in 0..<dots.width {
+                let alpha = Int(row[x] >> 24)
+                row[x] = alpha < least ? 0 : 0xFF00_0000 | UInt32(min(luma(row[x]) * 255 / alpha, 255)) &* 0x0001_0101
+            }
+        }
+    }
+
     // MARK: Color
 
     /// How much is added to each of a dot's three colors, by the brightest of them, so nothing is as dark as what a driver takes

@@ -5,11 +5,13 @@ import Foundation
 /// Drawing layers for a panel with one shade of ink, black on white: resin black, UV, metallic, the clear coat.
 ///
 /// - Letters, bars and lines are solid ink whatever their color, unless it's white (or nearly), which leaves the card bare.
-///   With nothing but resin on the ribbon they're ink or bare by which is darker, they or what's behind them, so white letters
-///   on a dark band stay white.
+///   Over ink they're ink or bare by which is darker, they or what's behind them, so white letters on a dark band stay white and
+///   black ones on a red band that's all ink can still be read.
 /// - A dark fill is solid ink and a light one a pattern of dots, as few as it's light. So are a picture's shades and a
 ///   gradient's, but a picture that's all but black and white, a logo or a signature, is cut clean between the two.
-/// - A faded layer is a pattern of dots too. Letters and bars at least half there are solid.
+/// - A faded layer is a pattern of dots too. Letters and bars at least half there are solid, and so is all of a group that's at
+///   least half there and has some in it (`RenderPanel.solid`).
+/// - Bars and what's behind them are never both ink or both bare, so they still scan: the darker of the two is ink.
 /// - There's no shadow: a soft one would be loose dots.
 ///
 /// The patterns come later (`PanelPixels.dither`): here those shades are drawn in gray.
@@ -150,21 +152,63 @@ enum RenderInk {
 
     private static func draw(_ text: TextContent, as part: RenderPart, size: CGSize, pass: RenderPass) {
         guard !text.displayString.isEmpty, size.width > 0 else { return }
-        let context = pass.context
-        if RenderText.layout(text, size: size).hasColorGlyphs {
-            // Little pictures: an outline of them would be a blot.
-            if case .ink = part { RenderText.draw(text, size: size, in: context) }
-            return
-        }
-        // The letters, and before them any outline, which is behind them.
+        // The letters, and before them any outline, which is behind them. One of their own color just makes them bolder.
         if let outline = text.outline, outline.width > 0, outline.width.isFinite {
+            if part == .ink(isHard: true), outline.color == text.color, !RenderText.layout(text, size: size).hasColorGlyphs {
+                draw(text, color: text.color, as: part, size: size, pass: pass) {
+                    $0.color = $1
+                    $0.outline?.color = $1
+                }
+                return
+            }
             var around = text
             around.color = .clear
             draw(around, color: outline.color, as: part, size: size, pass: pass) { $0.outline?.color = $1 }
         }
         var letters = text
         letters.outline = nil
-        draw(letters, color: text.color, as: part, size: size, pass: pass) { $0.color = $1 }
+        if RenderText.layout(letters, size: size).hasColorGlyphs {
+            drawWithEmoji(letters, as: part, size: size, pass: pass)
+        } else {
+            draw(letters, color: text.color, as: part, size: size, pass: pass) { $0.color = $1 }
+        }
+    }
+
+    /// Draws text with emoji in it. They're little pictures, printed in their own shades: solid, they'd be a blot. The letters beside
+    /// them are ink or bare like any others.
+    private static func drawWithEmoji(_ text: TextContent, as part: RenderPart, size: CGSize, pass: RenderPass) {
+        let context = pass.context, bounds = RenderText.paintBounds(text, size: size), color = text.color
+        guard color.alpha > 0 else { return }
+        let alpha = color.alpha >= half ? 1 : color.alpha
+        func lettered(_ white: Double, alpha: Double = 1) -> TextContent {
+            var text = text
+            text.color = RGBAColor(white: white, alpha: alpha)
+            return text
+        }
+        func cut(coverage: Double, alpha: Double) {
+            paintHard(bounds, coverage: coverage, shade: { _ in RGBAColor(white: 1, alpha: alpha) }, in: context) { RenderText.draw(lettered(0), size: size, in: $0) }
+        }
+        switch part {
+        case .asItLooks:
+            break
+        case .cover:
+            if isOpaque(color.alpha) { cut(coverage: half, alpha: 1) }
+        case .under:
+            // Just the dots that the resin is on, black letters' too, so nothing pale shows around them.
+            cut(coverage: letterCoverage, alpha: alpha)
+        case .ink(isHard: false):
+            RenderText.draw(lettered(isPaper(color) ? 1 : 0, alpha: alpha), size: size, in: context)
+        case .ink(isHard: true):
+            guard let device = dots(of: bounds, in: context), let picture = bitmap(of: device, like: context),
+                  let mask = InkMask(device, coverage: letterCoverage, transform: context.ctm, draw: { RenderText.draw(lettered(0), size: size, in: $0) }) else { return }
+            RenderText.draw(lettered(isInk(color, over: mask, pass: pass, isRead: true) ? 0 : 1), size: size, in: picture)
+            PanelPixels.cutEdges(picture, coverage: letterCoverage)
+            guard let made = picture.makeImage() else { return }
+            context.saveGState()
+            context.setAlpha(alpha)
+            draw(made, onDots: device, in: context)
+            context.restoreGState()
+        }
     }
 
     /// Draws text that has one color in it, which `recolor` changes.
@@ -199,14 +243,15 @@ enum RenderInk {
         }
     }
 
-    /// Whether letters or lines of a color are ink where they go. With color on the ribbon they are unless they're white. Without,
-    /// ink and bare card are all there is to tell them from what's behind them, so the darker of the two is ink. What's to be
-    /// read (`isRead`) is never lost in solid ink: black letters on a red band that came out black are bare.
+    /// Whether letters or lines of a color are ink where they go: on the bare card, unless they're white. Ink and bare card are all
+    /// there is to tell them from any ink behind them, so there the darker of the two is ink. What's to be read (`isRead`) is never
+    /// lost in solid ink: black letters on a red band that came out black are bare.
     private static func isInk(_ color: RGBAColor, over mask: InkMask, pass: RenderPass, isRead: Bool = false) -> Bool {
-        guard pass.panel?.isResinAlone == true, !isPaper(color) else { return !isPaper(color) }
-        let own = darkness(color), under = mask.darknessUnder(in: pass.context)
-        if isRead, under >= 0.95 { return false }
-        return own >= 0.95 || own > under
+        guard pass.panel?.isResin == true, !isPaper(color) else { return !isPaper(color) }
+        // Beside them and not under them, where the same letters may be already, from a layer that's there twice.
+        let own = darkness(color), behind = mask.darknessAround(in: pass.context)
+        if isRead, behind >= 0.95 { return false }
+        return own >= 0.95 || own > behind
     }
 
     // MARK: Barcodes
@@ -215,14 +260,17 @@ enum RenderInk {
         let context = pass.context, frame = CGRect(origin: .zero, size: size)
         guard frame.width > 0, frame.height > 0, RenderBarcodes.canDraw(barcode, pass: pass) else { return }
         let background = barcode.background.flatMap { $0.alpha > 0 ? $0 : nil }
-        // Bars have to be told from what's behind them by a scanner, so there's nothing between ink and bare.
-        func isInk(_ color: RGBAColor) -> Bool { darkness(color) >= half }
+        // Bars have to be told from what's behind them by a scanner, so there's nothing between ink and bare, and the two are never
+        // the same: black bars on red are ink on the bare card, and yellow ones on black are bare on ink.
+        let own = darkness(barcode.color), isOver = background.map { darkness($0) * $0.alpha > own } ?? false
+        var isBare = isPaper(barcode.color) || isOver
         if let background {
+            let isInk = isBare && !isPaper(background)
             let color: RGBAColor? = switch part {
             case .asItLooks: background
             case .cover: isOpaque(background.alpha) ? .white : nil
-            case .under: isInk(background) ? nil : background
-            case .ink: RGBAColor(white: isInk(background) ? 0 : 1, alpha: background.alpha)
+            case .under: isInk ? nil : background
+            case .ink: RGBAColor(white: isInk ? 0 : 1, alpha: background.alpha)
             }
             if let color {
                 context.setFillColor(RenderPaint.color(color))
@@ -230,10 +278,21 @@ enum RenderInk {
             }
         }
         guard barcode.color.alpha > 0 else { return }
+        if part == .ink(isHard: true), let panel = pass.panel, panel.isResin, background.map({ isOpaque($0.alpha) }) != true {
+            // What's under them is ink too, or with nothing but resin on the ribbon a pattern of dots. Just the middle counts: a line
+            // around the bars is no trouble.
+            let under = darknessUnder(frame.insetBy(dx: frame.width / 10, dy: frame.height / 10), in: context)
+            if under >= 0.95 || panel.isResinAlone {
+                isBare = isBare || under > own
+                if under > (isBare ? own : 0) + 0.02, abs(under - (isBare ? 1 : 0)) > 0.02 {
+                    context.setFillColor(RenderPaint.color(isBare ? .black : .white))
+                    context.fill(frame)
+                }
+            }
+        }
         var bars = barcode
         bars.background = nil
         bars.color = .black
-        let isBare = isPaper(barcode.color)
         switch part {
         case .asItLooks:
             break
@@ -249,6 +308,12 @@ enum RenderInk {
             let color: RGBAColor = part == .cover || isBare ? .white : .black
             paintHard(frame, coverage: half, shade: { _ in color }, in: context) { RenderBarcodes.draw(bars, size: size, pass: pass, in: $0) }
         }
+    }
+
+    /// How dark what's drawn so far is in a frame, from 0 to 1.
+    private static func darknessUnder(_ frame: CGRect, in context: CGContext) -> Double {
+        guard let device = dots(of: frame, in: context), let mask = InkMask(device, coverage: half, transform: context.ctm, draw: { $0.fill(frame) }) else { return 0 }
+        return mask.darknessUnder(in: context)
     }
 
     // MARK: Pictures
@@ -271,12 +336,8 @@ enum RenderInk {
         case .cover:
             paintHard(frame, coverage: half, shade: { _ in .white }, in: context, draw: drawPicture)
         case .ink(isHard: true):
-            guard let device = dots(of: frame, in: context),
-                  let picture = CGContext(data: nil, width: Int(device.width), height: Int(device.height), bitsPerComponent: 8, bytesPerRow: 0,
-                                          space: RenderPaint.sRGB, bitmapInfo: CardRenderer.bitmapInfo) else { return }
+            guard let device = dots(of: frame, in: context), let picture = bitmap(of: device, like: context) else { return }
             picture.setShouldAntialias(false)
-            picture.translateBy(x: -device.minX, y: -device.minY)
-            picture.concatenate(context.ctm)
             drawPicture(in: picture)
             PanelPixels.sharpenIfTwoTone(picture)
             guard let made = picture.makeImage() else { return }
@@ -292,6 +353,15 @@ enum RenderInk {
             .intersection(CGRect(x: 0, y: 0, width: context.width, height: context.height))
         guard !device.isNull, device.width >= 1, device.height >= 1 else { return nil }
         return device
+    }
+
+    /// A bitmap of some of the context's dots with nothing on it, where drawing lands on the same ones.
+    private static func bitmap(of device: CGRect, like context: CGContext) -> CGContext? {
+        guard let bitmap = CGContext(data: nil, width: Int(device.width), height: Int(device.height), bitsPerComponent: 8, bytesPerRow: 0,
+                                     space: RenderPaint.sRGB, bitmapInfo: CardRenderer.bitmapInfo) else { return nil }
+        bitmap.translateBy(x: -device.minX, y: -device.minY)
+        bitmap.concatenate(context.ctm)
+        return bitmap
     }
 
     /// Draws a picture or a mask of whole dots exactly on them.
@@ -367,5 +437,25 @@ struct InkMask {
             }
         }
         return count > 0 ? Double(total) / Double(count) / 255 : 0
+    }
+
+    /// How dark what's drawn so far is just beside the dots, from 0 to 1.
+    func darknessAround(in context: CGContext) -> Double {
+        guard let data = context.data, context.bitsPerPixel == 32 else { return 0 }
+        let rowBytes = context.bytesPerRow, top = context.height - Int(frame.maxY), left = Int(frame.minX), reach = 2
+        let rows = max(-reach, -top)..<max(min(height + reach, context.height - top), 0)
+        let columns = max(-reach, -left)..<max(min(width + reach, context.width - left), 0)
+        var total = 0, count = 0
+        bytes.withUnsafeBufferPointer { mask in
+            func isOn(_ x: Int, _ y: Int) -> Bool { x >= 0 && y >= 0 && x < width && y < height && mask[y * width + x] == 0 }
+            for y in rows {
+                let row = data.advanced(by: (top + y) * rowBytes).assumingMemoryBound(to: UInt32.self)
+                for x in columns where !isOn(x, y) && (isOn(x - reach, y) || isOn(x + reach, y) || isOn(x, y - reach) || isOn(x, y + reach)) {
+                    total += 255 - PanelPixels.luma(row[left + x])
+                    count += 1
+                }
+            }
+        }
+        return count > 0 ? Double(total) / Double(count) / 255 : darknessUnder(in: context)
     }
 }

@@ -30,6 +30,8 @@ struct RenderPanel: Equatable {
         if case .resin = use { false } else { true }
     }
 
+    var isResin: Bool { !isSoft }
+
     var isResinAlone: Bool { use == .resin(everything: true) }
 
     /// What of a layer goes on this panel; nil for nothing.
@@ -42,6 +44,46 @@ struct RenderPanel: Equatable {
         case (.resin, .resinBlack): .ink(isHard: true)
         case let (.special(own), _) where own == channel: .ink(isHard: false)
         default: nil
+        }
+    }
+
+    /// The layers as a panel of ink has them: a group that's faded, but at least half there, is solid when it has letters or bars in
+    /// it that the panel prints. Faded along with the rest of it, they'd be full of holes.
+    func solid(_ layers: [Layer], in channel: RenderChannel = RenderChannel()) -> [Layer] {
+        guard !isColor else { return layers }
+        return layers.map { layer in
+            guard var group = layer.group else { return layer }
+            let own = channel.inside(layer)
+            var layer = layer
+            group.layers = solid(group.layers, in: own)
+            if layer.opacity >= RenderInk.half, !RenderInk.isOpaque(layer.opacity), printsLetters(in: group.layers, own) {
+                layer.opacity = 1
+                // It still hides nothing that's under it.
+                group.layers = withoutCovers(group.layers, own)
+            }
+            layer.content = .group(group)
+            return layer
+        }
+    }
+
+    private func printsLetters(in layers: [Layer], _ channel: RenderChannel) -> Bool {
+        layers.contains { layer in
+            guard !layer.isHidden, layer.channel != .previewOnly else { return false }
+            let own = channel.inside(layer)
+            if layer.group != nil { return printsLetters(in: layer.children, own) }
+            guard layer.text != nil || layer.barcode != nil, case .ink? = part(of: own) else { return false }
+            return true
+        }
+    }
+
+    private func withoutCovers(_ layers: [Layer], _ channel: RenderChannel) -> [Layer] {
+        layers.compactMap { layer in
+            let own = channel.inside(layer)
+            guard var group = layer.group else { return part(of: own) == .cover ? nil : layer }
+            var layer = layer
+            group.layers = withoutCovers(group.layers, own)
+            layer.content = .group(group)
+            return layer
         }
     }
 

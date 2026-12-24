@@ -208,6 +208,8 @@ struct PanelDrawing {
         // The card's edges are seldom between two dots. It's drawn to the end of the ones they're on, so they aren't left pale.
         let edges = onDots(design.bounds.insetBy(dx: -bleed, dy: -bleed)) { $0.rounded(.down) } _: { $0.rounded(.up) }
         let radius = design.stock.cornerRadius.isFinite && design.stock.cornerRadius > 0 ? design.stock.cornerRadius + bleed : 0
+        var design = design
+        design[side].layers = panel.solid(design[side].layers)
         CardRenderer.draw(side, of: design, assets: assets, in: context, options: options, panel: panel,
                           outline: RenderShapes.roundedRect(edges, radius: radius), reach: edges)
         return context
