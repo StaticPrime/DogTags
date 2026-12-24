@@ -13,14 +13,18 @@ public struct DataField: Identifiable, Hashable, Sendable {
     public var serial: SerialFormat?
     /// How the value is worked out, for a computed field.
     public var formula: FieldFormula?
+    /// How a date or a number is written on the card where its token has no format of its own: "MMM yyyy". Nil for the way
+    /// the Mac writes dates, and for a number as it was typed. Barcodes and lists of records don't follow it.
+    public var format: String?
 
     public init(id: FieldID = UUID(), name: String, kind: FieldKind = .text, serial: SerialFormat? = nil,
-                formula: FieldFormula? = nil) {
+                formula: FieldFormula? = nil, format: String? = nil) {
         self.id = id
         self.name = name
         self.kind = kind
         self.serial = kind == .serial ? serial ?? SerialFormat() : nil
         self.formula = kind == .computed ? formula ?? .today : nil
+        self.format = format
     }
 }
 
@@ -111,13 +115,13 @@ public enum FieldFormula: Hashable, Sendable {
 // MARK: Reading and writing
 
 extension DataField: Codable {
-    private enum CodingKeys: String, CodingKey { case id, name, kind, serial, formula }
+    private enum CodingKeys: String, CodingKey { case id, name, kind, serial, formula, format }
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         self.init(id: try container.decode(FieldID.self, forKey: .id), name: try container.decode(String.self, forKey: .name),
                   kind: container.decode(.kind, or: .text), serial: container.decode(.serial, or: nil),
-                  formula: container.decode(.formula, or: nil))
+                  formula: container.decode(.formula, or: nil), format: container.decode(.format, or: nil))
     }
 }
 

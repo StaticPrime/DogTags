@@ -85,26 +85,30 @@ extension BadgeDesign {
         }
     }
 
-    /// Puts a picture in a record. For a new field, the field is added first, and placeholders of its kind that show no field
-    /// yet show it. Returns the picture's field, or nil when the record or the field is gone.
+    /// The field for a destination. A new one is added first, and placeholders of its kind that show no field yet show it. Nil
+    /// when the field is gone, or isn't for pictures.
     @discardableResult
-    public mutating func setPicture(_ picture: RecordPicture, at destination: PictureDestination, in record: RecordID) -> FieldID? {
-        guard let index = data.index(ofRecord: record) else { return nil }
-        let id: FieldID
+    public mutating func addPictureField(for destination: PictureDestination) -> FieldID? {
         switch destination {
         case let .field(field):
-            guard data.field(id: field)?.kind == .picture else { return nil }
-            id = field
+            return data.field(id: field)?.kind == .picture ? field : nil
         case let .newField(kind):
             let field = DataField(name: pictureFieldName(of: destination), kind: .picture)
-            id = field.id
             data.fields.append(field)
             for side in sides {
                 for layer in self[side].allLayers where layer.placeholder?.kind == kind && layer.placeholder?.field == nil {
                     self[side].updateLayer(id: layer.id) { $0.placeholder?.field = field.id }
                 }
             }
+            return field.id
         }
+    }
+
+    /// Puts a picture in a record, adding its field if it's a new one (see `addPictureField`). Returns the picture's field, or
+    /// nil when the record or the field is gone.
+    @discardableResult
+    public mutating func setPicture(_ picture: RecordPicture, at destination: PictureDestination, in record: RecordID) -> FieldID? {
+        guard let index = data.index(ofRecord: record), let id = addPictureField(for: destination) else { return nil }
         data.records[index].pictures[id] = picture
         return id
     }

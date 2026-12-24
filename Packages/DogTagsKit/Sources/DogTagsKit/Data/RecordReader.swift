@@ -156,7 +156,8 @@ final class RecordReader {
             result += text[position..<token.range.lowerBound]
             position = token.range.upperBound
             guard room > 0 else { continue }
-            let value = display(field, format: token.format)
+            // On the card, a token with no format of its own takes its field's.
+            let value = display(field, format: token.format ?? (purpose == .people ? index.fields[field].format : nil))
             if value.utf8.count <= room {
                 result += value
                 room -= value.utf8.count
