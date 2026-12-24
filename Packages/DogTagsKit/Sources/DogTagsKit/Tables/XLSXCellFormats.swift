@@ -29,9 +29,10 @@ enum XLSXCellFormat: Equatable {
     }
 
     /// Reads a format code such as "[$-409]d-mmm-yy;@". Only its first section matters: that's the one for ordinary
-    /// numbers. Quoted text, escaped characters, colors and languages aren't codes.
+    /// numbers. Quoted text, escaped characters, colors and languages aren't codes. Spreadsheet apps take 255 characters at
+    /// most; only so many are read, since every cell with the format goes through them.
     init(code: String) {
-        let scalars = Array(code.unicodeScalars)
+        let scalars = Array(code.unicodeScalars.prefix(1_000))
         var hasDay = false, hasMonthOrMinute = false, hasTime = false
         var padding: XLSXZeroPadding? = XLSXZeroPadding()
         var index = 0

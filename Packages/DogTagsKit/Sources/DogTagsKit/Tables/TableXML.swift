@@ -25,7 +25,7 @@ class TablePartReader: NSObject, XMLParserDelegate {
     func characters(_ text: String) throws {}
 
     final func read(_ part: Data) throws {
-        guard !Self.declaresDocumentType(part) else { throw MalformedTablePart() }
+        guard Self.hasPlainEncoding(part), !Self.declaresDocumentType(part), !Self.hasCrowdedElement(part) else { throw MalformedTablePart() }
         let parser = XMLParser(data: part)
         parser.shouldProcessNamespaces = false
         parser.shouldResolveExternalEntities = false
@@ -79,6 +79,23 @@ class TablePartReader: NSObject, XMLParserDelegate {
         attempt(parser) { throw MalformedTablePart() }
     }
 
+    /// Whether a part's ASCII characters are what they look like, as in UTF-8 and UTF-16, which every spreadsheet app writes.
+    /// The parser knows encodings where they aren't, such as UTF-7, and the checks below would see nothing in those.
+    static func hasPlainEncoding(_ part: Data) -> Bool {
+        var bytes = part.prefix(2_000).filter { $0 != 0 }[...]
+        for mark in [[0xEF, 0xBB, 0xBF], [0xFF, 0xFE], [0xFE, 0xFF]] as [[UInt8]] where bytes.starts(with: mark) { bytes = bytes.dropFirst(mark.count) }
+        let start = String(decoding: bytes, as: UTF8.self).drop(while: \.isWhitespace)
+        guard start.hasPrefix("<") else { return start.isEmpty }
+        guard start.hasPrefix("<?xml"), start.dropFirst(5).first?.isWhitespace == true else { return true }
+        guard let end = start.range(of: "?>") else { return false }
+        let parts = start[..<end.lowerBound].components(separatedBy: "encoding")
+        guard parts.count == 2 else { return parts.count == 1 }
+        let encoding = parts[1].drop { $0.isWhitespace || "=\"'".contains($0) }.lowercased()
+        // Text that says it's UTF-16 has to be: the parser would change to it after the declaration.
+        if encoding.hasPrefix("utf-16") || encoding.hasPrefix("utf16") { return part.prefix(4).contains(0) }
+        return ["utf-8", "utf8", "us-ascii", "ascii", "iso-8859-", "windows-125"].contains { encoding.hasPrefix($0) }
+    }
+
     /// Whether something other than comments and processing instructions, such as `<!DOCTYPE`, comes before the first
     /// element. NUL bytes are passed over, so UTF-16 is checked too.
     static func declaresDocumentType(_ part: Data) -> Bool {
@@ -110,6 +127,70 @@ class TablePartReader: NSObject, XMLParserDelegate {
             }
             return false
         }
+    }
+
+    /// Whether an element has more attributes than any would (`TableLimits.attributes`). The parser compares each with all the
+    /// others before anything can stop it, so a million of them would keep it busy for minutes.
+    static func hasCrowdedElement(_ part: Data) -> Bool {
+        let start = part.prefix(4)
+        if start.contains(0) || start.starts(with: [0xFF, 0xFE]) || start.starts(with: [0xFE, 0xFF]) {
+            // UTF-16: its ASCII characters say as much.
+            let isLittleEndian = start.starts(with: [0xFF, 0xFE]) || (start.first != 0xFE && start.first != 0)
+            let ascii = part.withUnsafeBytes { bytes in
+                stride(from: 0, to: bytes.count - 1, by: 2).map { place -> UInt8 in
+                    let (low, high) = isLittleEndian ? (bytes[place], bytes[place + 1]) : (bytes[place + 1], bytes[place])
+                    return high == 0 && low < 0x80 ? low : UInt8(ascii: "x")
+                }
+            }
+            return ascii.withUnsafeBytes(hasCrowdedElement)
+        }
+        return part.withUnsafeBytes(hasCrowdedElement)
+    }
+
+    private static func hasCrowdedElement(_ bytes: UnsafeRawBufferPointer) -> Bool {
+        let count = bytes.count, open = UInt8(ascii: "<"), close = UInt8(ascii: ">")
+        /// Where what comes after `ending` starts, looking from `position` on.
+        func end(of ending: StaticString, from position: Int) -> Int {
+            let wanted = UnsafeRawBufferPointer(start: ending.utf8Start, count: ending.utf8CodeUnitCount)
+            var place = position
+            while place <= count - wanted.count {
+                if bytes[place] == wanted[0], UnsafeRawBufferPointer(rebasing: bytes[place..<(place + wanted.count)]).elementsEqual(wanted) {
+                    return place + wanted.count
+                }
+                place += 1
+            }
+            return count
+        }
+        var position = 0
+        while position < count {
+            guard bytes[position] == open else {
+                position += 1
+                continue
+            }
+            position += 1
+            guard position < count else { break }
+            if bytes[position] == UInt8(ascii: "?") {
+                position = end(of: "?>", from: position)
+                continue
+            }
+            if bytes[position] == UInt8(ascii: "!") {
+                let isComment = position + 2 < count && bytes[position + 1] == 0x2D && bytes[position + 2] == 0x2D
+                position = isComment ? end(of: "-->", from: position + 3) : end(of: "]]>", from: position)
+                continue
+            }
+            // An element's start, whose attributes' values are in quotes and can have ">" in them.
+            var attributes = 0
+            while position < count, bytes[position] != close {
+                let quote = bytes[position]
+                position += 1
+                guard quote == UInt8(ascii: "\"") || quote == UInt8(ascii: "'") else { continue }
+                attributes += 1
+                guard attributes <= TableLimits.attributes else { return true }
+                while position < count, bytes[position] != quote { position += 1 }
+                position += 1
+            }
+        }
+        return false
     }
 }
 

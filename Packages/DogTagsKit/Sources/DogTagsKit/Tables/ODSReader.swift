@@ -36,6 +36,8 @@ final class ODSContentPart: TablePartReader {
     private(set) var tables: [DataTable] = []
     private(set) var isSpreadsheet = false
     private var budget = TableBudget()
+    /// What repeated spaces may come to together: a few bytes can ask for a million, in a cell whose text isn't used.
+    private var spaces = TableBudget()
     /// How many elements deep in something that's passed over, such as a comment, a picture or a hidden sheet.
     private var skippedDepth = 0
 
@@ -123,7 +125,9 @@ final class ODSContentPart: TablePartReader {
             isInParagraph = true
             lastIsSpace = true
         case "text:s" where isInParagraph:
-            try show(String(repeating: " ", count: min(Self.count(attributes["text:c"]), TableLimits.cellText)))
+            let count = min(Self.count(attributes["text:c"]), TableLimits.cellText)
+            try spaces.spend(text: count)
+            try show(String(repeating: " ", count: count))
             lastIsSpace = true
         case "text:tab" where isInParagraph:
             try show("\t")

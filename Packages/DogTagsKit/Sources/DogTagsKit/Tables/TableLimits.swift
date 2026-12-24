@@ -5,7 +5,8 @@ import Foundation
 enum TableLimits {
     static let rows = 200_000
     static let columns = 1_000
-    /// The most cells all of a file's sheets may hold together, counting the empty ones before the last in each row.
+    /// The most cells all of a file's sheets may hold together, counting the empty ones before the last in each row, and the
+    /// empty rows before the last in each sheet as one each.
     static let cells = 5_000_000
     /// The most text all of a file's cells may hold together, in bytes.
     static let text = 128 << 20
@@ -17,6 +18,8 @@ enum TableLimits {
     /// The most XML elements read from a sheet, and from any other part of a spreadsheet.
     static let sheetElements = 30_000_000
     static let partElements = 2_000_000
+    /// The most attributes one element may have: many times what any has. The parser compares each with all the others.
+    static let attributes = 1_000
 }
 
 extension ZipLimits {
@@ -48,7 +51,11 @@ struct TableBuilder {
         guard (0..<TableLimits.rows).contains(row), (0..<TableLimits.columns).contains(column), size <= TableLimits.cellText else {
             throw TableFileError.tooLarge
         }
-        if row >= rows.count { rows.append(contentsOf: repeatElement([], count: row - rows.count + 1)) }
+        if row >= rows.count {
+            // The empty rows passed over take room too.
+            try budget.spend(cells: row - rows.count)
+            rows.append(contentsOf: repeatElement([], count: row - rows.count + 1))
+        }
         let missing = column - rows[row].count + 1
         try budget.spend(cells: max(missing, 0), text: size)
         guard missing > 0 else {

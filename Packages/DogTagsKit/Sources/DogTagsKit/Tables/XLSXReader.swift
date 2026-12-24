@@ -191,7 +191,7 @@ final class XLSXStringsPart: TablePartReader {
         self.item = nil
     }
 
-    override func characters(_ text: String) throws { item?.characters(text) }
+    override func characters(_ text: String) throws { try item?.characters(text) }
 }
 
 /// xl/worksheets/sheet1.xml and so on: a sheet's cells.
@@ -261,7 +261,12 @@ final class XLSXSheetPart: TablePartReader {
     }
 
     override func characters(_ text: String) throws {
-        if isInValue { cell?.value += text } else { cell?.inline?.characters(text) }
+        guard isInValue else {
+            try cell?.inline?.characters(text)
+            return
+        }
+        cell?.value += text
+        if let size = cell?.value.utf8.count, size > TableLimits.cellText { throw TableFileError.tooLarge }
     }
 
     /// What a cell holds; nil when it's empty or an error. A formula's cell holds its last result.

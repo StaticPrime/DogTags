@@ -49,6 +49,60 @@ struct TableHostileTests {
         #expect(throws: TableFileError.tooLarge) { try TableFile.read(Data((long + long).utf8), format: .csv) }
     }
 
+    /// Files of a few kilobytes that would take minutes, or gigabytes.
+    @Test func aFewBytesCantAskForEndlessWork() throws {
+        // Spaces in cells that are numbers, whose text isn't used.
+        let spaced = "<table:table-cell office:value-type=\"float\" office:value=\"1\"><text:p><text:s text:c=\"1048576\"/></text:p></table:table-cell>"
+        #expect(throws: TableFileError.tooLarge) { try TableTestFile.odsRows("<table:table-row>\(String(repeating: spaced, count: 200))</table:table-row>") }
+        // A number format a million characters long, for every cell.
+        let format = XLSXCellFormat(code: String(repeating: "#", count: 1_000_000) + "00")
+        #expect(format == .number)
+        // A cell in the last row of each of a thousand sheets.
+        let far = TableTestFile.worksheet("<row r=\"200000\"><c r=\"A200000\"><v>1</v></c></row>")
+        let sheets = Array(repeating: TableTestFile.Sheet(name: "A", rows: "", target: "worksheets/far.xml"), count: 1_000)
+        #expect(throws: TableFileError.tooLarge) { try TableFile.read(TableTestFile.xlsx(sheets, changing: ["xl/worksheets/far.xml": far]), format: .xlsx) }
+        // Text longer than a cell's, stopped where it's read.
+        let long = String(repeating: "_", count: 3 << 20)
+        #expect(throws: TableFileError.tooLarge) { try TableFile.read(TableTestFile.xlsx(rows: "", strings: "<si><t>\(long)</t></si>"), format: .xlsx) }
+        #expect(throws: TableFileError.tooLarge) { try TableFile.read(TableTestFile.xlsx(rows: "<row><c t=\"str\"><v>\(long)</v></c></row>"), format: .xlsx) }
+    }
+
+    /// The parser compares each of an element's attributes with all the others.
+    @Test func elementsWithEndlessAttributesAreRefused() throws {
+        func part(_ count: Int, before: String = "") -> String { "<?xml version=\"1.0\"?><!-- it's \" --><a>\(before)<b\((0..<count).map { " a\($0)='>\"'" }.joined())/></a>" }
+        for text in [part(1_001), part(1_001, before: "<![CDATA[<x y=\"]]><!-- <x y=' -->"), part(1_001, before: "isn't")] {
+            #expect(TablePartReader.hasCrowdedElement(Data(text.utf8)))
+            #expect(TablePartReader.hasCrowdedElement(Data(text.utf16.flatMap { [UInt8(truncatingIfNeeded: $0), UInt8($0 >> 8)] })))
+            #expect(TablePartReader.hasCrowdedElement(Data([0xFE, 0xFF] + text.utf16.flatMap { [UInt8($0 >> 8), UInt8(truncatingIfNeeded: $0)] })))
+        }
+        let many = part(1_000, before: String(repeating: "<c d=\"1\">it's</c>", count: 2_000) + "<![CDATA[<x y=\"]]><!-- <x y=' -->")
+        #expect(!TablePartReader.hasCrowdedElement(Data(many.utf8)))
+        try TablePartReader().read(Data(many.utf8))
+        for text in ["", "<", "<a", "<a b=\"", "<!", "<!--", "<?", "<![CDATA["] { #expect(!TablePartReader.hasCrowdedElement(Data(text.utf8))) }
+    }
+
+    /// In UTF-7 and EBCDIC, quotes and "<!DOCTYPE" can be written so that a look at the bytes doesn't find them.
+    @Test func encodingsThatHideWhatsInAPartAreRefused() throws {
+        func ebcdic(_ text: String) throws -> Data {
+            let encoding = CFStringConvertEncodingToNSStringEncoding(CFStringConvertIANACharSetNameToEncoding("IBM037" as CFString))
+            return try #require(text.data(using: String.Encoding(rawValue: encoding)))
+        }
+        let crowded = (0..<1_001).map { " a\($0)=+ACI-1+ACI-" }.joined()
+        let spaces = String(repeating: " ", count: 3_000)
+        let hidden = try [Data("<?xml version=\"1.0\" encoding=\"UTF-7\"?><a\(crowded)/>".utf8), Data("<?xml version='1.0' encoding = 'utf-7' ?><a/>".utf8),
+                          Data("<?xml version=\"1.0\"\(spaces)encoding=\"UTF-7\"?><a/>".utf8), Data("<?xml version=\"1.0\"\nencoding=\"UTF-7\"?><a/>".utf8),
+                          Data("<?xml version=\"encoding=utf-8\" encoding=\"UTF-7\"?><a/>".utf8), Data("<?xml version=\"1.0\" encoding=\"UTF-16LE\"?><a/>".utf8),
+                          ebcdic("<?xml version=\"1.0\" encoding=\"IBM037\"?><a/>")]
+        for part in hidden { #expect(throws: MalformedTablePart.self) { try TablePartReader().read(part) } }
+        for text in ["<a/>", "\n<a/>", "<?xml version=\"1.0\"?><a/>", "<?xml version='1.0' encoding='utf-8'?><a/>", "<?xml version=\"1.0\" encoding=\"ISO-8859-1\"?><a/>"] {
+            try TablePartReader().read(Data(text.utf8))
+            try TablePartReader().read(Data([0xEF, 0xBB, 0xBF] + text.utf8))
+        }
+        let wide = "<?xml version=\"1.0\" encoding=\"UTF-16\"?><a/>"
+        try TablePartReader().read(Data([0xFF, 0xFE] + wide.utf16.flatMap { [UInt8(truncatingIfNeeded: $0), UInt8($0 >> 8)] }))
+        try TablePartReader().read(Data([0xFE, 0xFF] + wide.utf16.flatMap { [UInt8($0 >> 8), UInt8(truncatingIfNeeded: $0)] }))
+    }
+
     @Test func zipBombsAreRefused() throws {
         // Parts that say they expand to 300 MB are refused before they do. (Ones that lie about it are the ZIP reader's to stop.)
         for (path, format) in [("xl/workbook.xml", TableFormat.xlsx), ("content.xml", .ods)] {

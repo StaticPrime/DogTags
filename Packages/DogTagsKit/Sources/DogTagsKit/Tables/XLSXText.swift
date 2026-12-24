@@ -90,7 +90,10 @@ struct XLSXRichText {
         text += keepsSpace ? run : XLSXText.trimmed(run)
     }
 
-    mutating func characters(_ characters: String) {
-        if isInRun { run += characters }
+    /// Throws when there's more than a cell may hold, before it's gone through any further.
+    mutating func characters(_ characters: String) throws {
+        guard isInRun else { return }
+        run += characters
+        guard text.utf8.count + run.utf8.count <= TableLimits.cellText else { throw TableFileError.tooLarge }
     }
 }
