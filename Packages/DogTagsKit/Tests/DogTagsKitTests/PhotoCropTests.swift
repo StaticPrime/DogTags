@@ -31,7 +31,7 @@ struct PhotoCropTests {
     @Test("The eyes are guessed at when they weren't found, or were found outside the face")
     func guessedEyes() {
         let guess = PhotoCrop.headAndShoulders(of: FaceMeasure(box: face.box), in: size, aspect: 0.75)
-        #expect(abs((350.0 + 200 * 0.38) / 900 - guess.y - guess.height * 0.45) < 0.001)
+        #expect(abs((350.0 + 200 * PhotoCrop.eyesInBox) / 900 - guess.y - guess.height * 0.45) < 0.001)
         for eyes in [CGPoint(x: 0.9, y: 0.9), CGPoint(x: Double.nan, y: 0.4), CGPoint(x: 0.5, y: -Double.infinity)] {
             #expect(PhotoCrop.headAndShoulders(of: FaceMeasure(box: face.box, eyes: eyes), in: size, aspect: 0.75) == guess)
         }

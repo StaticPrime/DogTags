@@ -28,7 +28,7 @@ public enum PhotoCrop {
     /// The least the photo is across, in faces, so a narrow place on the card doesn't cut into the ears.
     static let leastWidthInFaces = 1.5
     /// How far down a face's box the eyes are, when they weren't found.
-    static let eyesInBox = 0.38
+    static let eyesInBox = 0.33
 
     // MARK: Choosing one
 

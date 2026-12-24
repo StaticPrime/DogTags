@@ -36,6 +36,7 @@ enum OutputDebug {
     }
 
     private static func runIfRequested() {
+        PhotosCheck.runIfRequested()
         let defaults = UserDefaults.standard
         if let name = defaults.string(forKey: "DTTemplateChooser") {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {

@@ -159,8 +159,11 @@ public enum RecordPhotoImport {
         guard let values = try? file.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey]), values.isRegularFile == true else {
             throw RecordPhotoError.unreadableFile
         }
-        guard (values.fileSize ?? 0) <= largestFile else { throw RecordPhotoError.fileTooLarge }
-        guard let data = try? Data(contentsOf: file, options: .mappedIfSafe) else { throw RecordPhotoError.unreadableFile }
+        let size = values.fileSize ?? 0
+        guard size <= largestFile else { throw RecordPhotoError.fileTooLarge }
+        // Photos are read into memory, so one that's changed meanwhile can't pull the bytes away; only a file far larger than a
+        // photo is mapped instead.
+        guard let data = try? Data(contentsOf: file, options: size > 64 * 1024 * 1024 ? .mappedIfSafe : []) else { throw RecordPhotoError.unreadableFile }
         return data
     }
 
