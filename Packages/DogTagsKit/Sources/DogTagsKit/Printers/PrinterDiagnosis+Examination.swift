@@ -13,6 +13,7 @@ struct PrinterExamination {
     private let description: PrinterDescription?
     /// The printer's name in a sentence, and its maker's.
     private let name: String, maker: String
+    /// Whether it prints on cards: a model that does, or one that isn't known by a maker of nothing but card printers.
     private let isCardPrinter: Bool
 
     init(printer: PrinterReport, host: PrinterHost, match: CatalogMatch?) {
@@ -23,7 +24,7 @@ struct PrinterExamination {
         driver = match?.driver ?? match?.model?.driver.flatMap { id in match?.maker.drivers.first { $0.id == id } }
         name = match?.model?.name ?? Self.short(printer.name)
         maker = match?.maker.name ?? "its maker"
-        isCardPrinter = match?.model?.kind == .card
+        isCardPrinter = match.map { $0.model.map { $0.kind == .card } ?? !$0.maker.alsoMakesOtherPrinters } ?? false
     }
 
     mutating func run() {
@@ -125,11 +126,15 @@ struct PrinterExamination {
             return
         }
         if isCardPrinter, isGeneric {
-            let setUpAgain = "\(whereToGetDriver) and install it, then remove this printer in System Settings and add it again."
-            add("driver.generic", .problem, "It’s set up with a generic driver.",
-                driver == nil ? "A generic driver prints nothing on a card printer, or garbage. " + noDriverForMac
-                    : "The \(name) only prints with \(maker)’s own driver. With this one nothing prints, or garbage does. " + setUpAgain,
-                pageRemedy ?? .openPrinterSettings)
+            let setUpAgain = "install it, then remove this printer in System Settings and add it again."
+            let detail = if driver != nil {
+                "The \(name) only prints with \(maker)’s own driver. With this one nothing prints, or garbage does. \(whereToGetDriver) and \(setUpAgain)"
+            } else if match?.model != nil {
+                "A generic driver prints nothing on a card printer, or garbage. " + noDriverForMac
+            } else {
+                "A generic driver prints nothing on a card printer, or garbage. DogTags doesn’t know this model: look for its macOS driver with \(maker), \(setUpAgain)"
+            }
+            add("driver.generic", .problem, "It’s set up with a generic driver.", detail, pageRemedy ?? .openPrinterSettings)
             if let driver { checkArchitecture(of: driver, installed: nil) }
             addNotes(driver: driver)
             return
@@ -152,7 +157,7 @@ struct PrinterExamination {
         }
         if match?.model == nil {
             add("model.unknown", .note, "DogTags doesn’t know this \(match == nil ? "printer" : "model").",
-                "It prints with its driver’s own settings. If it prints on cards, print one and look at it before a batch.")
+                "It prints with its driver’s own settings. \(isCardPrinter ? "Print one card" : "If it prints on cards, print one") and look at it before a batch.")
         }
     }
 

@@ -350,6 +350,25 @@ import Testing
         #expect(ids(PrinterDiagnosis.findings(for: other, on: Samples.host, catalog: catalog)) == ["model.unknown", "ready"])
     }
 
+    /// A model that isn't known, by a maker of nothing but card printers, is a card printer all the same.
+    @Test func unknownModelByAMakerOfCardPrinters() throws {
+        var match = Samples.match(driver: nil)
+        match.model = nil
+        let generic = { (report: inout PrinterReport) in
+            report.description = try! Samples.description(lines: "*Manufacturer: \"Generic\"", "*NickName: \"Generic PCL Printer\"")
+        }
+        let found = findings(try Samples.report(generic), match)
+        #expect(ids(found) == ["driver.generic"] && found[0].severity == .problem)
+        #expect(found[0].detail.contains("doesn’t know this model") && !found[0].detail.contains("knows of no"))
+        // With a driver of its own it prints, on cards and not on paper.
+        #expect(try ids(match) { _ in } == ["model.unknown", "ready"])
+        let empty = findings(try Samples.report { $0.reasons = ["media-empty-error"] }, match)
+        #expect(empty.first { $0.id == "cards.empty" }?.title.contains("cards") == true)
+        // A maker of other printers too says nothing of what this one is.
+        match.maker.alsoMakesOtherPrinters = true
+        #expect(try ids(match, generic) == ["model.unknown", "ready"])
+    }
+
     @Test func catalogWithNothingInIt() throws {
         let report = try Samples.report()
         #expect(ids(PrinterDiagnosis.findings(for: report, on: Samples.host, catalog: PrinterCatalog(makers: []))) == ["model.unknown", "ready"])
