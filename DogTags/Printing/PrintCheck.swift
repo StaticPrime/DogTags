@@ -4,10 +4,10 @@ import DogTagsKit
 import SwiftUI
 
 /// `-DTPrintCheck YES` checks printing people's badges and laying them on sheets, on badges of its own: whose print, problems found
-/// first, the print history, sheets and backs behind fronts, aligning a printer, sheets people measure, and exports. It uses the
-/// app's own commands, screens and print operations, but every print is saved to a PDF file with no panel (`PrintRehearsal`),
-/// and the pages are read back from it. It prints a line for anything wrong, then `DTPrintCheck: n of m checks, passed`, and exits
-/// 1 if any failed. `-DTPrintCheckOnly sheets,history` runs only some sections.
+/// first, the print history, sheets and backs behind fronts, aligning a printer, sheets people measure, exports, and what goes wrong or
+/// changes along the way (`PrintTroubleCheck.swift`). It uses the app's own commands, screens and print operations, but every print is
+/// saved to a PDF file with no panel (`PrintRehearsal`), and the pages are read back from it. It prints a line for anything wrong,
+/// then `DTPrintCheck: n of m checks, passed`, and exits 1 if any failed. `-DTPrintCheckOnly sheets,history` runs only some sections.
 enum PrintCheck {
     static func runIfRequested() {
         guard UserDefaults.standard.bool(forKey: "DTPrintCheck") else { return }
@@ -23,7 +23,7 @@ enum PrintCheck {
     private static var passed = 0
     private static var failed = 0
 
-    private static func check(_ name: String, _ condition: Bool, _ detail: @autoclosure () -> String = "") {
+    static func check(_ name: String, _ condition: Bool, _ detail: @autoclosure () -> String = "") {
         if condition {
             passed += 1
         } else {
@@ -37,7 +37,7 @@ enum PrintCheck {
         let only = UserDefaults.standard.string(forKey: "DTPrintCheckOnly")?.components(separatedBy: ",")
         let sections: [(String, () async -> Void)] = [("choices", checkChoices), ("facts", checkFacts), ("printing", checkPrinting), ("many", checkMany),
                                                       ("problems", checkProblems), ("sheets", checkSheets), ("alignment", checkAlignment),
-                                                      ("measured", checkMeasuredSheets), ("history", checkHistory), ("export", checkExport)]
+                                                      ("measured", checkMeasuredSheets), ("history", checkHistory), ("export", checkExport), ("trouble", checkTrouble)]
         for (name, section) in sections where only?.contains(name) ?? true {
             let start = Date(), before = failed
             await section()
@@ -48,11 +48,11 @@ enum PrintCheck {
         print("DTPrintCheck: \(passed) of \(passed + failed) checks, " + (failed == 0 ? "passed" : "FAILED \(failed)"))
     }
 
-    private static func wait(_ seconds: Double = 30, until condition: () -> Bool) async -> Bool { await PrintBench.wait(seconds, until: condition) }
+    static func wait(_ seconds: Double = 30, until condition: () -> Bool) async -> Bool { await PrintBench.wait(seconds, until: condition) }
 
     /// Chooses File ▸ Print Badges… for the window in front, and waits for the print to be over.
     @discardableResult
-    private static func printBadges(_ bench: (document: BadgeDocument, window: BadgeWindowController)) async -> PrintedPDF? {
+    static func printBadges(_ bench: (document: BadgeDocument, window: BadgeWindowController)) async -> PrintedPDF? {
         let before = PrintRehearsal.count
         try? FileManager.default.removeItem(at: PrintBench.file)
         NSApp.sendAction(#selector(NSDocument.printDocument(_:)), to: bench.document, from: nil)
@@ -62,7 +62,7 @@ enum PrintCheck {
     }
 
     /// Lets a print that's been allowed finish and be noted.
-    private static func settle() async {
+    static func settle() async {
         _ = await wait(20) { NSPrintOperation.current == nil }
         try? await Task.sleep(for: .milliseconds(120))
     }
@@ -337,13 +337,13 @@ enum PrintCheck {
     }
 
     /// Opens Print on Sheets… from the menu bar's command.
-    private static func openSheets(_ bench: (document: BadgeDocument, window: BadgeWindowController)) async -> SheetPrintFlow? {
+    static func openSheets(_ bench: (document: BadgeDocument, window: BadgeWindowController)) async -> SheetPrintFlow? {
         bench.window.dtPrintSheets(nil)
         _ = await wait(10) { bench.window.window?.attachedSheet != nil && SheetPrintFlow.latest?.sheet?.window === bench.window.window?.attachedSheet }
         return SheetPrintFlow.latest
     }
 
-    private static func printSheets(_ bench: (document: BadgeDocument, window: BadgeWindowController), _ flow: SheetPrintFlow) async -> PrintedPDF? {
+    static func printSheets(_ bench: (document: BadgeDocument, window: BadgeWindowController), _ flow: SheetPrintFlow) async -> PrintedPDF? {
         let before = PrintRehearsal.count
         try? FileManager.default.removeItem(at: PrintBench.file)
         check("Print… is there", await PrintBench.press("Print…", in: flow.sheet?.window))
@@ -373,10 +373,12 @@ enum PrintCheck {
         model.sheetID = "letter-badge-4x3"
         let sheet = model.sheet
         await previewIsStill(in: flow.sheet?.window)
-        let clicked = clickPlace(3, model: model, in: flow.sheet?.window)
-        // SwiftUI answers a click in its own time.
-        _ = await wait(3) { model.start == 3 }
-        check("clicking a place in the preview starts there", clicked && model.start == 3, "place \(model.start + 1)")
+        if await takesClicks(flow.sheet?.window) {
+            let clicked = clickPlace(3, model: model, in: flow.sheet?.window)
+            // SwiftUI answers a click in its own time.
+            _ = await wait(3) { model.start == 3 }
+            check("clicking a place in the preview starts there", clicked && model.start == 3, "place \(model.start + 1)")
+        }
         model.startCell = 3
         check("the summary counts them", model.summary == "5 badges on 2 sheets, printed on both sides" && model.pageTitle == "Sheet 1 of 2, front", model.summary)
         model.pageIndex = 1
@@ -437,12 +439,12 @@ enum PrintCheck {
     }
 
     /// Where the preview is on the screen.
-    private static func previewFrame(in window: NSWindow?) -> CGRect? {
+    static func previewFrame(in window: NSWindow?) -> CGRect? {
         window.flatMap { PrintBench.controls(in: $0).first { $0.label.hasPrefix("Preview. ") }?.frame }
     }
 
     /// Waits for the sheet to have slid in and been laid out, however busy the Mac is.
-    private static func previewIsStill(in window: NSWindow?) async {
+    static func previewIsStill(in window: NSWindow?) async {
         var last: CGRect?, still = 0
         for _ in 0..<100 where still < 3 {
             try? await Task.sleep(for: .milliseconds(100))
@@ -452,8 +454,17 @@ enum PrintCheck {
         }
     }
 
+    /// Whether a click in a window would reach what's in it. macOS keeps back the click that brings an app forward, so with another
+    /// app in front there's nothing to check, and this says so.
+    static func takesClicks(_ window: NSWindow?) async -> Bool {
+        if !NSApp.isActive { NSApp.activate() }
+        if await wait(3, until: { NSApp.isActive && window?.isKeyWindow == true }) { return true }
+        print("DTPrintCheck: another app is in front, so clicks weren't checked")
+        return false
+    }
+
     /// Clicks the middle of a place in the preview.
-    private static func clickPlace(_ cell: Int, model: PrintSheetsModel, in window: NSWindow?) -> Bool {
+    static func clickPlace(_ cell: Int, model: PrintSheetsModel, in window: NSWindow?) -> Bool {
         guard let window, let content = window.contentView,
               let preview = previewFrame(in: window) else { return false }
         let page = window.convertFromScreen(preview), frame = model.sheet.cellFrame(cell)

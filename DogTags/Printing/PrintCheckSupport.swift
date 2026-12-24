@@ -157,12 +157,15 @@ enum PrintBench {
     }
 
     static func click(at point: CGPoint, in window: NSWindow) {
-        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
-            guard let event = NSEvent.mouseEvent(with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
-                                                 windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1,
-                                                 pressure: type == .leftMouseDown ? 1 : 0) else { continue }
-            window.sendEvent(event)
-        }
+        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] { mouse(type, at: point, in: window) }
+    }
+
+    /// One part of a click, or of a drag.
+    static func mouse(_ type: NSEvent.EventType, at point: CGPoint, in window: NSWindow) {
+        guard let event = NSEvent.mouseEvent(with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                             windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1,
+                                             pressure: type == .leftMouseUp ? 0 : 1) else { return }
+        window.sendEvent(event)
     }
 }
 
