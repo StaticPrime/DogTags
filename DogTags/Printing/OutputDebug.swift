@@ -24,6 +24,8 @@ import DogTagsKit
 /// - `-DTMenuCheck YES` (with `-DTSample YES`) types every menu shortcut on a copy of the menu bar and checks for clashes,
 ///   a second Open Recent, missing standard items, actions with no responder and titles out of Title Case (see
 ///   `MenuCheck`), exiting 1 if anything's wrong.
+/// - `-DTPrintCheck YES` checks printing people's badges, sheets, alignment, the print history and exports (see `PrintCheck`), and
+///   `-DTPrintSnapshots YES` pictures their screens (see `PrintSnapshots`).
 /// - `-DTDocumentCheck YES` checks saving, reading, Revert, damaged files and the missing-picture warning through
 ///   AppKit's document code (see `DocumentCheck`), exiting 1 if anything's wrong.
 enum OutputDebug {
@@ -37,6 +39,8 @@ enum OutputDebug {
 
     private static func runIfRequested() {
         PhotosCheck.runIfRequested()
+        PrintCheck.runIfRequested()
+        PrintSnapshots.runIfRequested()
         let defaults = UserDefaults.standard
         if let name = defaults.string(forKey: "DTTemplateChooser") {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
