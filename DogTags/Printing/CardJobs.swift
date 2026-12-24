@@ -53,35 +53,40 @@ nonisolated struct CardJobs: Equatable, Sendable {
         }
         if isReversed { cards.reverse() }
         let copies = max(copies, 1), hasStripe = stripeSide != nil
-        /// A job for each card, or as few as there can be.
+        /// An encoder writes on the side of the card that isn't being printed, so it can't when that's all that prints.
+        func isWritten(_ card: Card) -> Bool { hasStripe && card.sides.contains { $0 != stripeSide } }
+        /// A job for each card with a stripe to write, and as few as there can be for the others.
         func jobs(_ cards: [Card]) -> [Job] {
-            if hasStripe {
-                return cards.map { card in Job(pages: (0..<copies).flatMap { _ in card.pages }, sides: card.sides, card: card.index, hasStripe: true) }
-            }
             // Cards with the same sides go together.
             var groups: [[Card]] = []
             for card in cards {
-                if groups.last?.last?.sides == card.sides { groups[groups.count - 1].append(card) } else { groups.append([card]) }
+                if let last = groups.last?.last, last.sides == card.sides, !isWritten(card) { groups[groups.count - 1].append(card) } else { groups.append([card]) }
             }
-            return groups.map { group in Job(pages: (0..<copies).flatMap { _ in group.flatMap(\.pages) }, sides: group[0].sides) }
+            return groups.map { group in
+                let isWritten = isWritten(group[0])
+                return Job(pages: (0..<copies).flatMap { _ in group.flatMap(\.pages) }, sides: group[0].sides, card: isWritten ? group[0].index : nil, hasStripe: isWritten)
+            }
         }
 
         guard way == .backsAfter else {
             // A printer that turns cards over takes pages in twos, so a range that starts or ends in the middle of a card would put
             // someone's back on someone else's card.
             let isUneven = way == .atOnce && cards.contains { $0.sides.count != sides.count }
-            guard hasStripe || isUneven else { return nil }
+            // macOS prints the last page first, not the last card, so each back would go in as a front.
+            let isBackFirst = way == .atOnce && isReversed && sides.count > 1
+            guard isUneven || isBackFirst || cards.contains(where: isWritten) else { return nil }
             first = jobs(cards)
             return
         }
         let whole = cards.filter { $0.sides.count > 1 }, single = cards.filter { $0.sides.count < 2 }
         guard !whole.isEmpty else {
-            guard hasStripe || Set(single.map(\.sides)).count > 1 else { return nil }
+            // Fronts are what the panel's settings are for. A back by itself has some of its own.
+            guard single.contains(where: { isWritten($0) || $0.sides != [sides[0]] }) else { return nil }
             first = jobs(single)
             return
         }
         stripeIsWithBacks = hasStripe && stripeSide == .front
-        // An encoder writes on the side of the card that isn't being printed, so a stripe on the back goes with the front.
+        // A stripe on the back is written as the front prints.
         let isWithFronts = hasStripe && !stripeIsWithBacks
         if isWithFronts {
             first = whole.map { card in Job(pages: Array(repeating: card.pages[0], count: copies), sides: [card.sides[0]], card: card.index, hasStripe: true) }
@@ -117,6 +122,11 @@ struct ChosenPages {
     /// Whether they print from the last to the first.
     var isReversed: Bool
 
+    /// Where macOS's panel puts the pages that are left when some are skipped in its list, as ranges that count from zero. It has no name
+    /// in AppKit's headers. AppKit prints the pages that are in both these and the range.
+    private static let keptPagesKey = "PMPageRangesKey"
+    private static let rangeType = String(cString: NSValue(range: NSRange()).objCType)
+
     /// - Parameter count: How many pages there are to choose from.
     init(count: Int, in info: NSPrintInfo) {
         let settings = info.dictionary()
@@ -128,19 +138,30 @@ struct ChosenPages {
         } else {
             pages = count > 0 ? Array(range) : []
         }
-        switch info.printSettings[kPMPageSetStr] as? String {
-        case "odd": pages.removeAll { $0.isMultiple(of: 2) }
-        case "even": pages.removeAll { !$0.isMultiple(of: 2) }
-        default: break
+        if let kept = settings[Self.keptPagesKey] as? [NSValue], kept.allSatisfy({ String(cString: $0.objCType) == Self.rangeType }) {
+            pages.removeAll { page in !kept.contains { NSLocationInRange(page - 1, $0.rangeValue) } }
         }
+        pages = Self.picked(from: pages, in: info)
         copies = min(max(number(.copies) ?? 1, 1), 1_000)
         isReversed = info.printSettings[kPMOutputOrderStr] as? String == "Reverse"
+    }
+
+    /// The pages left of a print when only its odd or even ones were asked for, which macOS counts from the first that prints,
+    /// whatever its number.
+    static func picked(from pages: [Int], in info: NSPrintInfo) -> [Int] {
+        let start = switch info.printSettings[kPMPageSetStr] as? String {
+        case "odd": 0
+        case "even": 1
+        default: -1
+        }
+        return start < 0 ? pages : stride(from: start, to: pages.count, by: 2).map { pages[$0] }
     }
 
     /// Sets a job's own settings to print just the pages it's given, once, in their order.
     static func reset(in info: NSPrintInfo) {
         info.dictionary().addEntries(from: [NSPrintInfo.AttributeKey.allPages.rawValue: true, NSPrintInfo.AttributeKey.firstPage.rawValue: 1,
                                             NSPrintInfo.AttributeKey.lastPage.rawValue: Int(Int32.max), NSPrintInfo.AttributeKey.copies.rawValue: 1])
+        info.dictionary().removeObject(forKey: keptPagesKey)
         info.printSettings.removeObject(forKey: kPMPageSetStr)
         info.printSettings[kPMOutputOrderStr] = "Normal"
     }

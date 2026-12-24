@@ -37,12 +37,16 @@ struct DrawnPages {
     mutating func begin() { pages = [] }
     mutating func insert(_ page: Int) { if page > 0 { pages.insert(page) } }
 
-    /// The pages sent with a print's settings, which name the range when it isn't every page.
+    /// The pages sent with a print's settings, which name the range when it isn't every page. All of them are drawn when only the odd
+    /// or even ones print: the printing system leaves the others out.
     func sent(with info: NSPrintInfo?) -> IndexSet {
-        guard let settings = info?.dictionary(), settings[NSPrintInfo.AttributeKey.allPages.rawValue] as? Bool == false,
-              let first = settings[NSPrintInfo.AttributeKey.firstPage.rawValue] as? Int, let last = settings[NSPrintInfo.AttributeKey.lastPage.rawValue] as? Int,
-              first >= 1, last >= first else { return pages }
-        return pages.intersection(IndexSet(integersIn: first...last))
+        guard let info else { return pages }
+        var pages = pages
+        let settings = info.dictionary()
+        if settings[NSPrintInfo.AttributeKey.allPages.rawValue] as? Bool == false,
+           let first = settings[NSPrintInfo.AttributeKey.firstPage.rawValue] as? Int, let last = settings[NSPrintInfo.AttributeKey.lastPage.rawValue] as? Int,
+           first >= 1, last >= first { pages = pages.intersection(IndexSet(integersIn: first...last)) }
+        return IndexSet(ChosenPages.picked(from: Array(pages), in: info))
     }
 }
 

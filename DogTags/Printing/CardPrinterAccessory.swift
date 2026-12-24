@@ -143,7 +143,8 @@ struct CardPrinterSection: View {
         if model.writesStripe {
             note("Each card is a print job of its own, with what goes on its magnetic stripe. It’s written if there’s a stripe encoder in the printer.")
         } else if !model.stripeTracks.isEmpty {
-            note("Nothing is written on the magnetic stripe when the design prints with no one’s details.")
+            note(model.printsBesideStripe ? "Nothing is written on the magnetic stripe when the design prints with no one’s details."
+                : "Nothing is written on the magnetic stripe when only the side it’s on prints, because printers write it from the other side.")
         }
         // An inkjet's card tray takes some knowing about.
         if !profile.isCardPrinter, let tips = profile.match?.model?.notes { ForEach(tips, id: \.self) { note($0) } }

@@ -48,15 +48,23 @@ enum BadgePrint {
             if operation.showsPrintPanel { view.printer?.settle() }
             view.follow(info)
             view.isOnItsWay = true
+            // Several jobs start from the settings with DogTags' notes still in them, so what one side needed is taken out for the other.
+            let own = info.copy() as? NSPrintInfo
             DriverOptions.forgetSent(in: info)
             // A PDF is one file, however many jobs the cards would take.
             guard PrintRecorder.wasSentToPrinter(info) else { return false }
             view.printer?.remember()
-            // Copies of cards with two sides go as whole sets, so a back always follows its own front, however the driver makes copies.
-            if view.printer?.way == .atOnce { PMSetCollate(OpaquePointer(info.pmPrintSettings()), true) }
-            guard let printer = view.printer, let jobs = jobs(of: view, with: info), let own = info.copy() as? NSPrintInfo else { return false }
-            flow = CardPrintFlow(jobs, of: view, printer: printer, info: own, title: operation.jobTitle ?? "Badge", window: window, note: note)
-            return true
+            if let printer = view.printer, let jobs = jobs(of: view, with: info), let own {
+                flow = CardPrintFlow(jobs, of: view, printer: printer, info: own, title: operation.jobTitle ?? "Badge", window: window, note: note)
+                return true
+            }
+            if view.printer?.mayTurnCards == true {
+                // Copies of cards with two sides go as whole sets, so a back always follows its own front, however the driver makes copies.
+                PMSetCollate(OpaquePointer(info.pmPrintSettings()), true)
+                // Left unsaid, a driver's description can have the last page go first, which is a back.
+                info.printSettings[kPMOutputOrderStr] = "Normal"
+            }
+            return false
         }
         func finish(_ success: Bool) {
             guard let flow else {
@@ -79,7 +87,8 @@ enum BadgePrint {
     private static func jobs(of view: BadgePrintView, with info: NSPrintInfo) -> CardJobs? {
         guard let printer = view.printer else { return nil }
         let chosen = ChosenPages(count: view.pages.count, in: info)
-        return CardJobs(chosen.pages, sides: view.pages.sides, copies: chosen.copies, isReversed: chosen.isReversed, way: printer.way,
+        // One whose driver may be set to turn cards over is sent nothing that would go wrong if it is.
+        return CardJobs(chosen.pages, sides: view.pages.sides, copies: chosen.copies, isReversed: chosen.isReversed, way: printer.mayTurnCards ? .atOnce : printer.way,
                         stripeSide: printer.writesStripe ? view.run.design.stripeSide : nil)
     }
 }

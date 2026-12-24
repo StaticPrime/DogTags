@@ -212,6 +212,9 @@ final class CardPrinterModel {
         return printsBacksAfter ? .backsAfter : .apart
     }
 
+    /// Whether two pages may end up on one card: the printer turns cards over, or it's a card printer whose driver may be set to.
+    var mayTurnCards: Bool { way == .atOnce || way == .unknown && printer?.profile.isCardPrinter == true }
+
     // MARK: Pages
 
     /// How the pages are drawn dot by dot, for a driver whose rule for resin is known; nil for one that's sent text and shapes.
@@ -248,9 +251,12 @@ final class CardPrinterModel {
         return tracks
     }
 
+    /// Whether a side prints that has the stripe behind it. An encoder writes on the side of the card that isn't being printed.
+    var printsBesideStripe: Bool { sides.contains { $0 != run.design.stripeSide } }
+
     /// Whether any card of this print gets a stripe. The design alone has only its fields' names, which a stripe can't hold.
     var writesStripe: Bool {
-        guard !stripeTracks.isEmpty else { return false }
+        guard !stripeTracks.isEmpty, printsBesideStripe else { return false }
         return run.count(pages.badges) > 0 && (pages.badges != .design || !tracks(of: run.design).isEmpty)
     }
 
