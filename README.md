@@ -2,7 +2,7 @@
 
 **ID badges, designed your way.**
 
-DogTags is an ID badge designer for the Mac. Lay out the front and back of a card with text, pictures and shapes, stack them in layers with real transparency and blend modes, then print your badges or save them as PDF and PNG.
+DogTags is an ID badge designer for the Mac. Lay out the front and back of a card with text, pictures, shapes and barcodes, stack them in layers with real transparency and blend modes, bring in your list of people, and print everyone's badge or save them as PDF and PNG.
 
 - Front and back of the card, each with its own background, layers and zones
 - Text typed right on the card, pictures, shapes and gradients, with opacity, shadows and 17 blend modes
@@ -10,9 +10,13 @@ DogTags is an ID badge designer for the Mac. Lay out the front and back of a car
 - Standard card sizes (CR80, CR79, CR100, CR50, ID-2 and ID-3), event badges and custom sizes, landscape or portrait
 - Zones that mark where a magnetic stripe, a contact chip, a slot punch, a signature panel or a hologram patch goes, so artwork can keep clear of them
 - Templates of DogTags' own to start from, for workplaces, events, schools and clubs
-- Printing with the card size set for the printer
+- One design for everybody: names, numbers, dates and photos kept as records and put in their places on the card
+- Records from CSV, TSV, Excel (.xlsx) and OpenDocument (.ods) files, once or kept up to date with the file
+- Barcodes of 13 kinds, from QR Code and PDF417 to Code 128 and EAN-13
+- Photos from the camera, a file or the Photos library, cropped to the face, with the background taken away if you like, and signatures
+- Printing with the card size set for the printer, or on sheets of name badges, labels or plain paper, with a history of who's been printed
 
-It saves badges as DogTags files (.dogtags) and exports PDF and PNG.
+It saves badges as DogTags files (.dogtags), exports badges as PDF and PNG, and exports records as spreadsheets and text files.
 
 DogTags is free, needs no account and has no tracking. It runs inside Apple's app sandbox, and the only connection it makes itself is to GitHub, as it opens and when you ask, to see whether there's a new version. It runs on Macs with Apple silicon and macOS 14 Sonoma or later. It's written in Swift with AppKit and SwiftUI, and is part of the PuggleSoft family with [PuggleDocs](https://github.com/StaticPrime/PuggleDocs), [PuggleSheets](https://github.com/StaticPrime/PuggleSheets) and [PuggleSlides](https://github.com/StaticPrime/PuggleSlides).
 
@@ -38,6 +42,34 @@ DogTags is free, needs no account and has no tracking. It runs inside Apple's ap
 - **VoiceOver.** VoiceOver reads the layers on the card where they're drawn, each by its name, its kind, its text and whether it's locked, and pressing one selects it.
 - **Undo.** Undo and redo for every change, each named in the Edit menu. A drag is one step, recorded when the mouse comes up, and so are quick nudges in a row and a slider, color well or stepper moved through many values.
 
+### People and their fields
+
+- **Fields.** Fields are what a badge keeps about each person. Data ▸ Edit Fields… adds, renames, reorders and deletes them. Each is one of six kinds: text, a number, a date, a picture, a serial number (with a prefix, a suffix, a number of digits and the next number, given to each record as it's added) or computed (worked out for each person: text combined from other fields, today's date, or a date some years, months and days after another). Renaming a field renames it everywhere on the card; deleting one that's in use says where first.
+- **Fields on the card.** Text shows a field by its name in braces, like {Full Name}: type it, or choose Insert Field in the inspector or Insert ▸ Field. A format can follow the name after a bar: {Full Name|upper}, {Number|0000} or {Expires|MMM d, yyyy}. Insert ▸ Placeholder adds a place for a photo or a signature, which a picture field fills, square-cornered, or cut to a rounded rectangle or an oval.
+- **Records.** The sidebar's Records tab lists the people, each with their photo and a mark once they've been printed. Data ▸ Add Record (⌘K) adds one and puts the keyboard in its first field; Tab goes on to the next. Select a record to see it on the card and its fields in the inspector; select several to change them all at once. Search by any value, drag records to reorder them, and duplicate or delete them from the Data menu or with a right-click.
+- **Seeing each person's badge.** The control under the card, Data ▸ Show Next Record (⌥⌘→) and Show Previous Record (⌥⌘←) go through the badges one by one, and Show Design (⌥⌘D) goes back to the fields' names. Whichever is showing, changes to the card are changes to the design, for everyone.
+- **Show When.** In the inspector, a layer can be shown only for some people: when a field is, isn't, contains, begins or ends with, comes before or after, or is or isn't empty, by all or any of its conditions. Layers with a rule are marked in the layers list.
+- **Problems.** The inspector says what would print wrong for a person, such as an empty field, a missing photo, text that doesn't fit its box or a barcode that can't be made, and printing says it for everyone before it starts.
+
+### Importing and exporting records
+
+- **Import Records.** Data ▸ Import Records… (⌃⌘I), or a file dropped on the Records tab, reads CSV, TSV, Excel (.xlsx) and OpenDocument (.ods) files. A sheet shows each column with some of its values and the field it will go in, already matched by name; choose another, make a new field, or leave the column out. Rows are added as new records, or update the ones with the same value in a field you choose, such as an ID number. It says how many records will be added and changed before anything is, and it's one undo step.
+- **Linked files.** Data ▸ Link to File… imports the same way and remembers the file. Refresh from Linked File (⌥⌘R) reads it again and brings the records up to date by the field you chose, keeping their photos and print history. It happens only when you ask. If the file has moved, DogTags asks where it is; if its columns have changed, it asks where they go; and before deleting people who are no longer in it, it says who.
+- **Match Photos.** Data ▸ Match Photos… takes a folder of pictures, or pictures, and pairs each with the person its file is named for, by name or ID number: "Ana Silva.jpg", "silva_ana.png" or "E-00101.heic". A name that could be two people's is left for you to choose. The pairs are shown before anything is added.
+- **Export Records.** Data ▸ Export Records… saves the records selected, or all of them, in the same four kinds of file. Pictures aren't in them.
+
+### Photos and signatures
+
+- **Take Photo.** Data ▸ Take Photo… uses the Mac's camera, one that's plugged in, or an iPhone nearby (Continuity Camera), with the photo's place on the card framed over the picture. Space takes the photo; retake it, or move and zoom it in its frame.
+- **Choose Photo.** Data ▸ Choose Photo… takes a picture from a file or from the Photos library, and a picture can be dropped on a person in the list or on the photo in the inspector. Photos are framed around the face, and turned the right way up.
+- **Edit Picture.** Data ▸ Edit Picture… chooses the part of a picture that shows, centers it on the face, takes its background away or puts it back, or puts another in its place.
+- **Signatures.** Data ▸ Draw Signature… is a pad to sign on with a mouse, a pen tablet, or a finger on the trackpad. It's kept as black ink with nothing behind it.
+
+### Barcodes
+
+- **Kinds.** Insert ▸ Barcode has QR Code, Data Matrix, Aztec, PDF417, Code 128, Code 39, Code 93, Codabar, Interleaved 2 of 5, EAN-13, EAN-8, UPC-A and UPC-E. The value is text, a field, or both, and the inspector sets how much damage it can take (for the kinds that can), whether the value shows under the bars, the colors and the quiet zone.
+- **Made to scan.** Bars are drawn as shapes, not pictures, and land on whole dots at the printer's resolution. When a value can't be made into the kind chosen, the inspector says why, and for how many people. A barcode that can't be made is never printed as something else.
+
 ### Cards
 
 - **Front and back.** Card ▸ Add Back Side gives a badge a back (the item then reads Remove Back Side), as do the toolbar's Back button and the card inspector's "Print on both sides". Card ▸ Front (⌘1) and Back (⌘2) switch between the sides. Each side has its own background, layers and zones.
@@ -46,17 +78,21 @@ DogTags is free, needs no account and has no tracking. It runs inside Apple's ap
 
 ### Templates
 
-- **New from Template.** File ▸ New (⌘N) starts a blank CR80 card, landscape. File ▸ New from Template… (⇧⌘N) offers blank CR80 cards and event badges, landscape or portrait, then DogTags' own templates by category, each pictured front and back: Employee ID, Visitor Pass and Contractor under Workplace; Event Badge, Conference Speaker and Volunteer under Events; Student ID under Education; and Membership Card under Clubs. Choose one, or double-click it, for a new untitled badge made from it, ready to make your own. The templates are drawn with shapes, gradients and text, with placeholder words to replace.
+- **New from Template.** File ▸ New (⌘N) starts a blank CR80 card, landscape. File ▸ New from Template… (⇧⌘N) offers blank CR80 cards and event badges, landscape or portrait, then DogTags' own templates by category, each pictured front and back: Employee ID, Visitor Pass and Contractor under Workplace; Event Badge, Conference Speaker and Volunteer under Events; Student ID under Education; and Membership Card under Clubs. Choose one, or double-click it, for a new untitled badge made from it, ready to make your own. The templates are drawn with shapes, gradients and text, and have fields ready for the people you add or import, with places for their photos.
 
 ### Files and output
 
-- **DogTags files.** A badge is saved as a .dogtags file with its pictures inside, so it opens the same on another Mac. DogTags saves as you work, as Mac apps do, and File ▸ Duplicate (⇧⌘S), Rename…, Move To… and Revert to Saved work as they do in other Mac apps.
+- **DogTags files.** A badge is saved as a .dogtags file with its pictures inside, so it opens the same on another Mac: the design, the fields and records with their photos, and who's been printed. DogTags saves as you work, as Mac apps do, and File ▸ Duplicate (⇧⌘S), Rename…, Move To… and Revert to Saved work as they do in other Mac apps.
 - **Damaged files.** A damaged badge opens with what can still be read of it. One that can't be read at all doesn't open, and DogTags says why: the file isn't a DogTags badge, or it's too damaged to open. When a picture in a badge can't be read, the badge opens anyway, the layers that use it show a gray placeholder, and a sheet says so; Replace Image… in the inspector puts the picture back.
-- **PDF and PNG.** File ▸ Export as PDF… (⌥⌘E) saves a page for the front, the back or both, with or without the bleed, with text and shapes kept as vectors. Export as PNG… saves the side shown or both sides at 300 or 600 dpi, with the card's rounded corners transparent; both sides go in a folder you choose, as "Name – Front.png" and "Name – Back.png". DogTags remembers the bleed and the resolution you chose.
+- **PDF and PNG.** File ▸ Export as PDF… (⌥⌘E) saves a page for the front, the back or both, with or without the bleed, with text and shapes kept as vectors. Export as PNG… saves the side shown or both sides at 300 or 600 dpi, with the card's rounded corners transparent; both sides go in a folder you choose, as "Name – Front.png" and "Name – Back.png". With records in the badge, either can save the design, the people selected or everyone: in one PDF, a PDF each, or a PNG for each person's sides, named after them. DogTags remembers the bleed and the resolution you chose.
 
 ### Printing
 
-- **Print Badges.** File ▸ Print Badges… (⌘P) prints on any printer macOS can print to, through the printer's own macOS driver, a page for each side. DogTags sets the paper size to the card's size for the printer, so badges print at their real size instead of shrunk onto a page: the printer's own paper of that size when it has one, and otherwise a custom paper the size of the card with no margins, turned to match the card. The print panel's DogTags section chooses the sides (front, back or both) and whether the artwork runs into the bleed, and a preset keeps the choice.
+- **Print Badges.** File ▸ Print Badges… (⌘P) prints on any printer macOS can print to, through the printer's own macOS driver, a page for each side. DogTags sets the paper size to the card's size for the printer, so badges print at their real size instead of shrunk onto a page: the printer's own paper of that size when it has one, and otherwise a custom paper the size of the card with no margins, turned to match the card. The print panel's DogTags section chooses whose badges print (everyone, the people selected, those not printed yet, or the design on its own), the sides (front, back or both) and whether the artwork runs into the bleed, and a preset keeps the choice.
+- **What's missing.** Before printing, DogTags looks for badges with something missing or that won't print right, and lists them person by person: go to one to put it right, or print them all as they are.
+- **Print on Sheets.** File ▸ Print on Sheets… (⌥⌘P) lays badges out on an office printer's paper: name badges, labels and business cards on US Letter and A4 sheets, named with the product numbers they fit, or plain paper to cut. Click a place in the preview to start there, on a sheet that's been started. Backs print behind their fronts, whichever way the paper turns over, with crop marks if you like, and New Sheet… takes the measurements of any other sheet. Save as PDF… makes a file of the pages instead.
+- **Align.** When a printer prints a little to one side, Align… prints a test page and asks for a few numbers read off it, then corrects for that printer and that size of paper from then on. Print a test page, or a sheet on plain paper held against the labels, before using good stock.
+- **Print History.** File ▸ Print History lists what's been sent to a printer from the badge, and who was in it. Choose people to print again, or mark a card that jammed as not printed. It's kept in the badge, and Undo doesn't change it.
 
 ### Updates
 
@@ -73,7 +109,9 @@ Help ▸ Keyboard Shortcuts (⌘/) lists every keyboard shortcut, the ones on th
 
 ## Privacy
 
-Your badges and their pictures stay on your Mac, in the files you save. DogTags has no account, no analytics and no tracking.
+Your badges, the people in them and their photos stay on your Mac, in the files you save. DogTags has no account, no analytics and no tracking.
+
+A .dogtags file holds the records and photos of everyone in it, and isn't encrypted: keep it, and the files you export, as carefully as the list they came from. DogTags takes the place a picture was taken out of it as it's added. Faces and backgrounds are found by macOS on your Mac. The camera is on only while Take Photo is open, and macOS asks you before DogTags first uses it. Choosing from the Photos library uses macOS's own picker, which gives DogTags only the pictures you choose. A linked spreadsheet is read when you ask, and never changed.
 
 The only connection DogTags makes itself is the update check. As it opens, and when you choose Check for Updates…, it reads a small file from GitHub that describes the newest release; if you install that version, the installer comes from GitHub too. The check sends nothing about you or your badges. A copy from the App Store asks the App Store instead. Printing goes through macOS to the printer you choose.
 
@@ -137,23 +175,23 @@ To sign and notarize releases, add these secrets under the repository's Settings
 
 ## Tests
 
-DogTagsKit, the package with the badge model, the .dogtags format and the renderer, has its own unit tests (Swift Testing): arranging, aligning, flipping, turning and grouping layers; the model, and the numbers a damaged file can hold; reading and writing .dogtags files, damaged, cut-short and re-zipped ones among them; ZIP reading and writing, with zip bombs turned down; drawing (opacity, blend modes, gradients, shadows, shapes, pictures, text and its fitting, and PDF and PNG output); every template; and where zones go on a card. The update check lives there too, as PuggleUpdate, with tests of its own: versions, `update.json`, the App Store's answer, when to install, the installer's progress and who signed a package, among them the command that installs updates, run without an administrator, which must turn down an unsigned package.
+DogTagsKit, the package with the badge model, the .dogtags format and the renderer, has its own unit tests (Swift Testing): arranging, aligning, flipping, turning and grouping layers; the model, and the numbers a damaged file can hold; reading and writing .dogtags files, damaged, cut-short and re-zipped ones among them; ZIP reading and writing, with zip bombs turned down; drawing (opacity, blend modes, gradients, shadows, shapes, pictures, text and its fitting, and PDF and PNG output); every template; where zones go on a card; fields, formats, computed values, rules and what would print wrong; reading and writing CSV, TSV, .xlsx and .ods files, and importing, updating and refreshing from them; matching photos to people; every kind of barcode, read back with macOS's own barcode reader where it can read the kind; photos, faces' frames and signatures; and the places on every sheet, with corrections. Tests that time something count the work done, so a busy Mac doesn't fail them. The update check lives there too, as PuggleUpdate, with tests of its own: versions, `update.json`, the App Store's answer, when to install, the installer's progress and who signed a package, among them the command that installs updates, run without an administrator, which must turn down an unsigned package.
 
 ```sh
 swift test --package-path Packages/DogTagsKit
 ```
 
-Debug builds also include an end-to-end self-test that drives a real badge window with real key and mouse events, as a person would, and prints a `SELFTEST PASS` or `SELFTEST FAIL` line for each check. It covers File ▸ New; Insert ▸ Text and typing on the card, with its undo and redo; a rectangle moved with a ⌘-drag, resized by a corner handle and turned in 15° steps with Shift; the marquee, Group and Ungroup, clicks, Shift-clicks and Escape; nudges, quick ones making one undo step; guides dragged out of the top ruler, moved, dragged back onto it, undone and redone; Add Back Side, ⌘1 and ⌘2; card size and orientation and their undo; pictures dropped on the card, sized by their pixels and stored once; saving, closing, opening again and Revert; a file that isn't a badge; a badge with a missing picture, and its sheet; PDF and PNG exports; printing to a PDF file; and New from Template. Build the Debug app (Building and running, above), then:
+Debug builds also include an end-to-end self-test that drives a real badge window with real key and mouse events, as a person would, and prints a `SELFTEST PASS` or `SELFTEST FAIL` line for each check. It covers File ▸ New; Insert ▸ Text and typing on the card, with its undo and redo; a rectangle moved with a ⌘-drag, resized by a corner handle and turned in 15° steps with Shift; the marquee, Group and Ungroup, clicks, Shift-clicks and Escape; nudges, quick ones making one undo step; guides dragged out of the top ruler, moved, dragged back onto it, undone and redone; Add Back Side, ⌘1 and ⌘2; card size and orientation and their undo; pictures dropped on the card, sized by their pixels and stored once; saving, closing, opening again and Revert; a file that isn't a badge; a badge with a missing picture, and its sheet; PDF and PNG exports; printing to a PDF file; New from Template; showing people on the card one after another, editing with one shown, a person's photo, and saving and opening a badge with its records and print history; importing a file, adding someone by hand with Tab between fields, and undoing it; and printing everyone on cards and on sheets, to PDF files, with the prints in the history. Build the Debug app (Building and running, above), then:
 
 ```sh
 build/DerivedData/Build/Products/Debug/DogTags.app/Contents/MacOS/DogTags -DTSelfTest YES -ApplePersistenceIgnoreState YES
 ```
 
-It ends with `SELFTEST DONE n passed, m failed` and quits with 0 when every check passes, and 1 otherwise; if something hangs, it stops by itself after 55 seconds. Like a person using it, it needs DogTags to be the active app, so leave the Mac alone while it runs: if another app keeps the keyboard for 10 seconds, the test stops with a failure. Its files go in a folder of their own in the app's temporary folder and are deleted at the end, and it prints only to a PDF file there, never to a printer.
+It ends with `SELFTEST DONE n passed, m failed` and quits with 0 when every check passes, and 1 otherwise; if something hangs, it stops by itself after two minutes. Like a person using it, it needs DogTags to be the active app, so leave the Mac alone while it runs: if another app keeps the keyboard for 10 seconds, the test stops with a failure. Its files go in a folder of their own in the app's temporary folder and are deleted at the end, and it prints only to PDF files, never to a printer.
 
 Other debug launch arguments:
 
-- **To start from.** `-DTSample YES` fills new badges with a sample design, front and back. `-DTOpenFile name.dogtags` opens a file from the app's temporary folder. `-DTTemplateSamples YES` adds the sample badge to New from Template, under two categories.
+- **To start from.** `-DTSample YES` fills new badges with a sample design, front and back, and `-DTSampleRecords 120` with the same design made for people, and 120 invented ones (`-DTSidebarTab records` shows their list, and `-DTShowRecord 3` the third on the card). `-DTOpenFile name.dogtags` opens a file from the app's temporary folder. `-DTTemplateSamples YES` adds the sample badge to New from Template, under two categories.
 - **Pictures of the window.** `-DTSnapshot name.png` saves a picture of the badge's window (or of the About window) to the app's temporary folder and quits; `-DTSnapshotPrint YES` prints it too, in base64, for when that folder can't be read from outside. Combine it with `-DTWindowWidth 1200`, `-DTWindowHeight 800`, `-DTZoom 4` (400%), `-DTSide back`, `-DTSelect 2` (the second layer from the back), `-DTAppearance dark` (or `light`), `-DTHideSidebar YES`, `-DTHideInspector YES` and `-DTShowAbout YES`, which opens the About window. `-DTBehind colors` (or `dark`) puts a window of colors under the pictured one, to show the glass, and `-DTFrostedGlass YES` shows the glass as macOS 14 and 15 do.
 - **The canvas.** `-DTOverlays all` (or `none`) turns every overlay on (or off), and `-DTUnits inches` shows inches, both for that run only. `-DTEditText 4` starts typing into the fourth layer from the back, and `-DTDropHighlight YES` lights the card up as if pictures were dragged over it. With `-DTSample YES`, `-DTCanvasPose several` shows several layers selected, one of them locked, and a hover outline; `drag` a move snapped to the guide; and `inside` a layer selected inside a group. `-DTCanvasPerf YES` times dragging a layer over 150 others, then quits.
 - **The panels.** `-DTInspectorImage YES` adds a cropped, masked picture and selects it, `-DTInspectorSelect 4,5` selects several layers, counted as `-DTSelect` counts, `-DTInspectorScroll 400` scrolls the inspector down 400 points, and `-DTInspectorShowPanes YES` opens the sidebar and the inspector if an earlier run left them closed. With `-DTSample YES`, `-DTPanelsDemo groups` groups two layers, hides one and locks another; `rename` starts renaming the top layer; `card` makes a custom-size card with a signature panel and a hologram patch; `many` adds 150 shapes and a picture, and times changes to the bottom layer; and `selftest` checks the layers list (restacking, renaming, Return, Escape, Delete, clicks and the right-click menu) and the card inspector's rules, printing `SidebarDemo:` lines, then quits, with 1 if anything was wrong. `-DTInspectorCheck YES` runs the inspector's edits on the badge shown and undoes them, printing `InspectorCheck:` lines, then quits, with 1 if anything was wrong (with `-DTSnapshot` too, the snapshot quits instead).
@@ -165,6 +203,10 @@ Other debug launch arguments:
   - `-DTDocumentCheck YES` checks untitled names, saving and reading back, Revert, damaged files and the missing-picture sheet through AppKit's document code (add `-ShowsSplash NO` to start sooner).
   - `-DTPrintToFile name.pdf` prints the badge through the real print operation to a PDF in the app's temporary folder, never to a printer, and checks the paper it chose and the pages (one a side, each the card's size), and how paper is matched on made-up paper lists. `-DTPrintSides front|back|both` and `-DTPrintBleed YES` choose what prints, `-DTPrintStock badge4x3` with `-DTPrintOrientation portrait` prints a blank card of that kind instead, and `-DTSnapshotPrint YES` prints the PDF in base64 too.
   - `-DTExportCheck YES` makes the PDF exports, with and without the bleed, and each side's PNGs at 300 and 600 dpi, and checks their sizes, resolutions and transparent corners.
+  - `-DTRecordsCheck YES` works the records list and inspector, importing, exporting, linking and refreshing, and matching photos, on files of its own. `-DTRecordsCheckOnly "link"` runs one section, and `-DTRecordsSheet import` (or `update`, `link`, `match` and others) opens a sheet on made-up files, for a snapshot.
+  - `-DTFieldsCheck YES` works Edit Fields, Insert Field and the inspector's Barcode, Placeholder and Show When sections, and `-DTFieldsSnapshots YES` pictures them.
+  - `-DTPhotosCheck YES` checks every way a picture gets into a record, with a drawing in place of the camera: it never turns a camera on or opens the Photos library. `-DTPhotosSnapshots YES` pictures the sheets.
+  - `-DTPrintCheck YES` prints badges and sheets to PDF files through the app's own commands, with no panels, and reads them back: who's on each page, where, the backs, the alignment and the history. `-DTPrintCheckOnly sheets,history` runs some sections, and `-DTPrintSnapshots YES` pictures the screens.
 
 For updates: `-UpdateDemo splash|downloading|waiting|installing|restarting|banner|appstore` shows that part of updating with made-up values and no network (combine `banner` with `-DTSnapshot`), and `-UpdateDemo relaunch` opens a new copy of the app and quits, as the end of an update does. `-UpdateFeedURL <address of an update.json>` makes a debug build check there (a server on this Mac can serve one over plain HTTP); with `-UpdateDryRun YES` too, the update installer only checks the downloaded package, as it does before asking for a password, then the installation is acted out without the password dialog (nothing is installed) and the app opens a new copy of itself, as it does after a real update. `-UpdateAppStoreBundleID <bundle identifier>` asks the App Store about that app instead, as a copy from the App Store would. `-ShowsSplash NO` opens without the splash screen, as the self-test and snapshots do.
 
@@ -177,13 +219,17 @@ DogTags/                  the app
   Document/               the badge document and the document controller, printing a badge, and the document check
   Editor/                 DesignController (every change, and undo), EditorState (what the panels watch), the
                           clipboard, and bringing pictures in
+  Records/                the records list and inspector, importing, exporting, linked files and matching photos
+  Fields/                 Edit Fields, Insert Field, and what the rules say
+  Photos/                 the camera, choosing and cropping pictures, faces and backgrounds, and signatures
   Canvas/                 the card canvas: drawing, the handles, the mouse and keyboard, typing on the card,
                           snapping, guides, the rulers, the zoom control, overlays, drops, VoiceOver, and the
                           canvas check
   Sidebar/                the layers list
-  Inspector/              the inspector: the card, and the Arrange, Layer, Text, Shape and Image sections
-  Printing/               printing on the card's own paper, the print panel's section, the PDF and PNG exports, and
-                          the output checks
+  Inspector/              the inspector: the card, and the Arrange, Layer, Text, Shape, Image, Barcode, Placeholder
+                          and Show When sections
+  Printing/               printing on the card's own paper and on sheets, aligning a printer, what would print
+                          wrong, the print history, the PDF and PNG exports, and the output checks
   UI/                     the window, its toolbar and commands, the menu bar and its check, the template chooser,
                           the custom size sheet, the shortcuts panel, glass, About and Settings
   Updates/                the update check, the splash screen and the update banner
@@ -192,6 +238,13 @@ Packages/DogTagsKit/      the badge model, the .dogtags format and the renderer,
   Sources/DogTagsKit/
     Model/                the design, its sides and layers, fills, colors, card stocks and units, and reading
                           them from a file
+    Data/                 fields, records, formats, computed values, rules, importing, searching, matching
+                          photos by name, and what would print wrong
+    Tables/               reading and writing CSV, TSV, .xlsx and .ods
+    Barcodes/             making every kind of barcode, and how fine its bars are
+    Photos/               a photo's frame around a face, preparing pictures, and signatures' ink
+    Sheets/               sheets of badges and labels, where each place is, and correcting a printer
+    Output/               exported files' names, and PDF pages
     Editing/              arranging, aligning, flipping, turning and grouping layers
     Library/              DogTags' templates, and where zones go on a card
     Render/               the renderer: layers, text, shapes, pictures and paint
@@ -210,9 +263,12 @@ Tools/                    make-icons.swift, make-installer.sh and release.sh
 
 - **The model** measures in millimeters from the card's top-left corner, with y running down; type sizes and line widths are in points. A design holds the card's size and orientation, its safe area and bleed, its guides, the front and, if it has one, the back; each side holds its background, its layers from back to front, and its zones. A layer has its name and content (text, a picture, a shape or a group), its place (frame, rotation and flips), opacity, blend mode, shadow, and whether it's locked or hidden.
 - **Drawing** is one renderer for the canvas, the thumbnails, copying, export and printing, so what's on screen is what prints. It draws into any Core Graphics context set up in millimeters: the window, a picture at 300 or 600 dpi, a PDF page or a printer's page.
+- **Everyone's badge** comes from one design. For a record, the design's fields are filled in, its photos put in their places and its rules worked out, which gives an ordinary design with nobody's fields left in it, and the same renderer draws that. The card, the thumbnails, exports, cards and sheets all go through it, a person at a time as their page is drawn, so 5,000 people are ready to print at once.
+- **Values** are kept as text, as they were typed or imported, with dates as 2026-12-24 and zeros in front left alone. A value that isn't the number or date its field asks for is kept and marked, never changed or dropped.
+- **Linked files.** The badge keeps the file's name, its table and which column goes in which field. The permission to read the file is this Mac's own, so it stays in the app's preferences and never goes in the badge: opened on another Mac, the badge asks where the file is.
 - **Typing on the card** is a text view laid over the layer, in its font at the size the card draws it and turned with it. Its lines sit where the renderer puts them, so the text doesn't move as typing starts and ends, and the renderer leaves the layer out while the text view shows it. The text view keeps its own undo while you type; when typing ends, the text goes into the badge as one undo step, and the document has typing finish before it saves, closes, duplicates or prints.
 - **Edits** go through one controller that records the design, the side shown and the selection before and after, so undo and redo restore exactly what was there. Dragging updates live and records one step when the mouse comes up. Controls that change a value many times in a row record their first change as a step and move that step on, so one Undo takes it all back: a dragged slider, dial or gradient stop until it's let go, and color wells, held steppers and the arrow keys until they stop for a moment. Anything else, such as choosing another layer, ends the step. Reverting the badge drops what was typed into a field or a layer's name and not yet entered, rather than putting it into what was read back.
-- **DogTags files** are ZIP archives holding the design as JSON, the pictures it uses, each kept once under the SHA-256 of its bytes, and a small picture of the front. Reading is careful with damaged files: a value that can't be read takes its default, a layer that can't be read is left out, numbers are kept to ranges far past anything a badge needs, an archive cut short is read from its local headers, and limits on sizes and compression keep zip bombs out. A file from a newer version opens with what this one knows.
+- **DogTags files** are ZIP archives holding the design with its fields and records as JSON, the print history, the pictures it uses, each kept once under the SHA-256 of its bytes, and a small picture of the front. Reading is careful with damaged files: a value that can't be read takes its default, a layer that can't be read is left out, numbers are kept to ranges far past anything a badge needs, an archive cut short is read from its local headers, and limits on sizes and compression keep zip bombs out. A file from a newer version opens with what this one knows.
 - **Updates.** The splash screen holds back what opening would do (an untitled badge, or badges opened from the Finder) until the update check is done. The check reads the newest release's `update.json`, with a 5-second limit and nothing cached. A newer version's installer is downloaded into the app's own container and checked against the size and SHA-256 in `update.json`. The sandboxed app can't change /Applications, so it hands the file to the update installer, an XPC service inside the app that runs outside the sandbox and takes connections only from the app it's inside. The service checks that the package is signed with a Developer ID Installer certificate of the same team as itself and that Gatekeeper accepts it (it's notarized), then runs AppleScript's `do shell script … with administrator privileges`, which is where macOS asks for the password. That command, as root, copies the package into a new folder only root can change, checks it again there, and runs macOS's `installer`, whose progress the service passes to the "Updating…" bar. Afterwards the service makes sure /Applications holds the new version, and DogTags opens it in place of itself.
 
 ## Contributing
