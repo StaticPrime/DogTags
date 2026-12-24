@@ -33,6 +33,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         UpdateController.shared.launchIsDefault = notification.userInfo?[NSApplication.launchIsDefaultUserInfoKey] as? Bool ?? false
         #if DEBUG
         DebugLaunchOptions.runIfRequested()
+        RecordsCheck.runIfRequested()
         AboutWindowController.showIfRequested()
         #endif
     }
