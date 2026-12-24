@@ -20,19 +20,23 @@ public struct PrinterMaker: Hashable, Identifiable, Codable, Sendable {
     public var usbVendors: [Int]
     public var drivers: [PrinterDriver]
     public var models: [PrinterModel]
+    /// Whether it makes office or label printers too, so one that isn't in `models` is left alone rather than taken for a card printer.
+    public var alsoMakesOtherPrinters: Bool
 
-    public init(id: String, name: String, matches: [String], usbVendors: [Int] = [], drivers: [PrinterDriver] = [], models: [PrinterModel] = []) {
+    public init(id: String, name: String, matches: [String], usbVendors: [Int] = [], drivers: [PrinterDriver] = [], models: [PrinterModel] = [],
+                alsoMakesOtherPrinters: Bool = false) {
         self.id = id
         self.name = name
         self.matches = matches
         self.usbVendors = usbVendors
         self.drivers = drivers
         self.models = models
+        self.alsoMakesOtherPrinters = alsoMakesOtherPrinters
     }
 }
 
 /// How sure DogTags is of what it says about a driver or a printer.
-public enum PrinterEvidence: String, Codable, Sendable {
+public enum PrinterEvidence: String, CaseIterable, Codable, Sendable {
     /// Cards were printed and looked at.
     case printed
     /// The driver itself was run or its description read, but no card was printed.
@@ -43,7 +47,7 @@ public enum PrinterEvidence: String, Codable, Sendable {
 
 /// A maker's macOS driver.
 public struct PrinterDriver: Hashable, Identifiable, Codable, Sendable {
-    public enum Architecture: String, Codable, Sendable { case arm64, x86_64 }
+    public enum Architecture: String, CaseIterable, Codable, Sendable { case arm64, x86_64 }
 
     public var id: String
     public var name: String
@@ -219,7 +223,7 @@ public enum Panel: String, Codable, CaseIterable, Sendable {
 }
 
 /// How black areas are printed.
-public enum BlackUse: String, Codable, Sendable {
+public enum BlackUse: String, CaseIterable, Codable, Sendable {
     /// In resin, with the color panels under it.
     case resinOverColor
     /// In resin alone: the sharpest.
@@ -229,19 +233,19 @@ public enum BlackUse: String, Codable, Sendable {
 }
 
 /// A part of the card a clear coat can leave bare.
-public enum CoatGap: String, Codable, Sendable {
+public enum CoatGap: String, CaseIterable, Codable, Sendable {
     case magneticStripe, chip, everything
 }
 
 public struct PrinterModel: Hashable, Identifiable, Codable, Sendable {
-    public enum Kind: String, Codable, Sendable {
+    public enum Kind: String, CaseIterable, Codable, Sendable {
         /// Prints on plastic cards, one at a time.
         case card
         /// An inkjet with a tray for cards.
         case inkjetTray
     }
 
-    public enum Method: String, Codable, Sendable { case dyeSublimation, retransfer, resin, rewritable, inkjet }
+    public enum Method: String, CaseIterable, Codable, Sendable { case dyeSublimation, retransfer, resin, rewritable, inkjet }
 
     public var id: String
     public var name: String

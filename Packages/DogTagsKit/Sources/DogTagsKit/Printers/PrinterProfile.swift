@@ -35,10 +35,33 @@ public struct PrinterProfile: Hashable, Sendable {
 
     /// Whether it prints on cards rather than paper.
     public var isCardPrinter: Bool { match?.model?.kind == .card }
-    /// Whether it turns cards over by itself.
-    public var printsBothSides: Bool { (match?.model?.sides ?? 1) > 1 }
+    /// Whether it prints both sides of a card in one pass: it turns cards over by itself, and its driver has everything the catalog
+    /// says that takes. Without that, a card's back would come out on a second card.
+    public var printsBothSides: Bool {
+        guard let match, let model = match.model, model.sides > 1 else { return false }
+        guard let description else { return true }
+        guard usesMakersDriver, let needed = match.driver?.twoSided, !needed.isEmpty else { return false }
+        return needed.allSatisfy { description.option($0.key)?.offers($0.value) == true }
+    }
+
+    /// Whether the printer is set up with the driver the catalog knows, rather than a general one or AirPrint. Without a
+    /// description to go by, it's taken to be.
+    public var usesMakersDriver: Bool {
+        guard let match, let driver = match.driver else { return false }
+        guard let description else { return true }
+        let known = driver.settings.filter { !$0.role.isTrack }
+        if known.contains(where: { description.option($0.keyword) != nil }) { return true }
+        let name = NameWords([description.manufacturer, description.nickName, description.modelName])
+        return known.isEmpty && !description.isAirPrint && match.maker.matches.contains { name.contains(NameWords($0)) }
+    }
 
     public func setting(_ role: SettingRole) -> Setting? { settings.first { $0.role == role } }
+
+    /// What a setting is set to: the choice made, or the driver's default when there's none or the driver doesn't have it.
+    public func choice(_ role: SettingRole, in choices: PrinterChoices) -> DriverChoice? {
+        guard let setting = setting(role) else { return nil }
+        return setting.choices.first { $0.id == choices[role] } ?? setting.choices.first { $0.id == setting.defaultChoice }
+    }
 }
 
 /// What someone chose for a printer: a driver's choice for each setting. Settings left out keep the driver's default.
@@ -50,6 +73,12 @@ public struct PrinterChoices: Hashable, Codable, Sendable {
     public subscript(role: SettingRole) -> String? {
         get { values[role] }
         set { values[role] = newValue }
+    }
+
+    /// Leaves out what can't be read, so choices saved by a newer DogTags keep the ones this one knows.
+    public init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self).decode([String: String].self, forKey: .values)
+        self.init(Dictionary(uniqueKeysWithValues: values.compactMap { name, value in SettingRole(rawValue: name).map { ($0, value) } }))
     }
 }
 
@@ -94,23 +123,123 @@ public struct CardPlan: Hashable, Sendable {
     }
 }
 
+// MARK: - From a description and the catalog
+
 extension PrinterProfile {
-    // PLACEHOLDER (catalog worker)
     /// Puts a printer's description together with what the catalog says of it.
     public static func make(name: String, description: PrinterDescription?, address: String? = nil, catalog: PrinterCatalog = .standard) -> PrinterProfile {
-        PrinterProfile(name: name, description: description)
+        var profile = PrinterProfile(name: name, match: catalog.match(name: name, description: description, address: address), description: description)
+        guard let description, let driver = profile.match?.driver, profile.usesMakersDriver else { return profile }
+        profile.settings = driver.settings.compactMap { setting in
+            // A track's text goes with a print whether or not the description lists an option for it.
+            if setting.role.isTrack { return Setting(role: setting.role, keyword: setting.keyword, choices: []) }
+            guard let option = description.option(setting.keyword) else { return nil }
+            let choices = setting.choices.filter { option.offers($0.id) }
+            guard !choices.isEmpty else { return nil }
+            return Setting(role: setting.role, keyword: setting.keyword, choices: choices,
+                           defaultChoice: choices.first { $0.id == option.defaultChoice }?.id)
+        }
+        return profile
+    }
+}
+
+extension PrinterCatalog {
+    /// The printer with a driver's description, trying each name the description gives it, or its queue's name when there's none.
+    func match(name: String, description: PrinterDescription?, address: String?) -> CatalogMatch? {
+        guard let description else { return match(PrinterIdentity(model: name, address: address)) }
+        let id = description.deviceID, names = [description.nickName, description.modelName, id["MDL"] ?? id["MODEL"] ?? ""]
+        let maker = description.manufacturer.isEmpty ? id["MFG"] ?? id["MANUFACTURER"] : description.manufacturer
+        let matches = names.compactMap { match(PrinterIdentity(manufacturer: maker, model: $0, address: address)) }
+        return matches.first { $0.model != nil } ?? matches.first
+    }
+}
+
+// MARK: - Options for a print
+
+extension PrinterProfile {
+    /// The options to send with a print, by the driver's words: the choices, what they need set with them, and what one or both
+    /// sides need. Only options and choices the driver has, except tracks. A printer that turns no cards over prints fronts and
+    /// backs in two passes, each with these options for its own side.
+    public func options(for choices: PrinterChoices, sides: [SideKind]) -> [String: String] {
+        guard let driver = match?.driver, usesMakersDriver else { return [:] }
+        let both = turnsCards(for: sides), backAlone = !sides.contains(.front) && sides.contains(.back)
+        var options = both ? driver.twoSided : driver.oneSided
+        var chosen: [(keyword: String, choice: DriverChoice)] = []
+        for setting in settings where !setting.role.isTrack {
+            // Printed by itself, a card's back is the side the printer takes for the front.
+            if backAlone, setting.role == .frontCoat, self.setting(.backCoat) != nil {
+                guard let bare = choice(.backCoat, in: choices)?.bare,
+                      let same = setting.choices.first(where: { $0.bare.map(Set.init) == Set(bare) }), same.id != setting.defaultChoice else { continue }
+                chosen.append((setting.keyword, same))
+            } else if let choice = setting.choices.first(where: { $0.id == choices[setting.role] }) {
+                chosen.append((setting.keyword, choice))
+            }
+        }
+        for also in chosen.compactMap(\.choice.also) { options.merge(also) { $1 } }
+        options = options.filter { description?.option($0.key)?.offers($0.value) == true }
+        for (keyword, choice) in chosen { options[keyword] = choice.id }
+        for setting in settings where setting.role.isTrack {
+            if let text = choices[setting.role], !text.isEmpty { options[setting.keyword] = text }
+        }
+        return options
     }
 
-    // PLACEHOLDER (catalog worker)
-    /// The options to send with a print, by the driver's words: the choices, what they need set with them, and what one or both
-    /// sides need. Only options and choices the driver has, except tracks.
-    public func options(for choices: PrinterChoices, sides: [SideKind]) -> [String: String] { [:] }
-
-    // PLACEHOLDER (catalog worker)
-    /// How cards are drawn for the printer with these choices; nil for a printer that isn't a known card printer.
-    public func plan(for choices: PrinterChoices) -> CardPlan? { nil }
-
-    // PLACEHOLDER (catalog worker)
     /// The choices a print's options stand for, the other way round from `options(for:sides:)`, for options set somewhere else.
-    public func choices(from options: [String: String]) -> PrinterChoices { PrinterChoices() }
+    public func choices(from options: [String: String]) -> PrinterChoices {
+        var choices = PrinterChoices()
+        for setting in settings {
+            guard let value = options[setting.keyword] else { continue }
+            if setting.role.isTrack ? !value.isEmpty : setting.choices.contains(where: { $0.id == value }) { choices[setting.role] = value }
+        }
+        return choices
+    }
+
+    /// Whether a print of these sides has the printer turn each card over.
+    private func turnsCards(for sides: [SideKind]) -> Bool { printsBothSides && sides.contains(.front) && sides.contains(.back) }
+}
+
+// MARK: - How cards are drawn
+
+extension PrinterProfile {
+    /// How cards are drawn for the printer with these choices; nil for a printer that isn't a known card printer.
+    public func plan(for choices: PrinterChoices) -> CardPlan? { plan(for: choices, sides: SideKind.allCases) }
+
+    /// The same for a print of some sides: a back printed by itself is the side the printer takes for the front, and gets the
+    /// front's panels.
+    public func plan(for choices: PrinterChoices, sides: [SideKind]) -> CardPlan? {
+        guard isCardPrinter, let model = match?.model else { return nil }
+        let both = turnsCards(for: sides), ribbon = choice(.ribbon, in: choices), usual = model.method.usualPanels
+        let front = ribbon?.front.map(Set.init) ?? usual
+        let back = both ? ribbon?.back.map(Set.init) ?? usual : front
+        let black = choice(.black, in: choices)?.black ?? .resinOverColor
+        let frontGaps = choice(.frontCoat, in: choices)?.bare ?? []
+        let backGaps = setting(.backCoat) == nil && !both ? frontGaps : choice(.backCoat, in: choices)?.bare ?? []
+
+        /// A side's panels as these choices use them. Black in colors needs color panels, so a side without them still gets its resin.
+        func used(_ panels: Set<Panel>, gaps: [CoatGap]) -> Set<Panel> {
+            var panels = panels
+            if black == .color, panels.contains(.color) { panels.remove(.resinBlack) }
+            if gaps.contains(.everything) { panels.remove(.overlay) }
+            return panels
+        }
+        return CardPlan(dotsPerInch: model.dotsPerInch, front: used(front, gaps: frontGaps), back: used(back, gaps: backGaps),
+                        resin: usesMakersDriver ? match?.driver?.resin : nil, black: black, margin: model.margin, frontGaps: frontGaps, backGaps: backGaps)
+    }
+}
+
+extension SettingRole {
+    /// Whether it's a track of a magnetic stripe, whose value is the track's text rather than one of a list of choices.
+    public var isTrack: Bool { self == .track1 || self == .track2 || self == .track3 }
+}
+
+private extension PrinterModel.Method {
+    /// What such a printer puts on a card when its ribbon isn't known.
+    var usualPanels: Set<Panel> {
+        switch self {
+        case .dyeSublimation: [.color, .resinBlack, .overlay]
+        case .retransfer: [.color, .resinBlack]
+        case .resin, .rewritable: [.resinBlack]
+        case .inkjet: [.color]
+        }
+    }
 }
