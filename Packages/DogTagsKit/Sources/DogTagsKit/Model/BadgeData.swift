@@ -45,11 +45,21 @@ public struct BadgeData: Hashable, Sendable {
         records.reduce(into: Set<AssetID>()) { $0.formUnion($1.assetIDs) }
     }
 
-    /// An empty record, with the next serial numbers. It isn't added; the serial numbers are taken.
+    /// An empty record, with the next serial numbers that no record has (one can be typed as well as given). It isn't added;
+    /// the serial numbers are taken.
     public mutating func makeRecord() -> BadgeRecord {
         var record = BadgeRecord()
         for index in fields.indices where fields[index].kind == .serial {
-            record.values[fields[index].id] = fields[index].serial?.take()
+            guard var serial = fields[index].serial else { continue }
+            let id = fields[index].id, before = serial
+            var number = serial.take()
+            if records.contains(where: { $0.values[id] == number }) {
+                var taken = Set(records.compactMap { $0.values[id] })
+                serial = before
+                number = serial.takeUnused(&taken)
+            }
+            record.values[id] = number
+            fields[index].serial = serial
         }
         return record
     }

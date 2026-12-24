@@ -142,6 +142,16 @@ import Testing
         #expect(SerialFormat(digits: .min).text(for: 12) == "12" && SerialFormat(digits: .max).text(for: 12).count == 30)
     }
 
+    /// A serial number typed by hand isn't given to somebody else.
+    @Test func serialNumbersInUseArePassedOver() {
+        let id = DataField(name: "ID", kind: .serial, serial: SerialFormat(digits: 3))
+        var data = BadgeData(fields: [id], records: ["002", "003"].map { BadgeRecord(values: [id.id: $0]) })
+        for _ in 0..<3 { data.records.append(data.makeRecord()) }
+        #expect(data.records.map { $0[id.id] } == ["002", "003", "001", "004", "005"] && data.fields[0].serial?.next == 6)
+        data.fields[0].serial = SerialFormat(digits: 3, next: 4, step: 0)
+        #expect(data.makeRecord()[id.id] == "004")
+    }
+
     @Test func fieldsAreFoundWhateverTheirCase() {
         let data = BadgeData(fields: [DataField(name: "Full Name"), DataField(name: "Straße")])
         #expect(data.field(named: " full name ")?.name == "Full Name")
