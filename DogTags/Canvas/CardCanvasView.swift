@@ -6,7 +6,7 @@ import DogTagsKit
 ///
 /// Parts of it live beside this file: the mouse and keyboard (`+Mouse`, `+Keyboard`), selection drawing
 /// (`+Selection`, with `SelectionHandles` and `SmartGuides`), VoiceOver (`CanvasAccessibility`), overlays
-/// (`+Overlays`), dropped files (`+Drop`) and typing text on the card (`+TextEditing`).
+/// (`+Overlays`), dropped files (`+Drop`) and typing text on the card (`+TextEditing`). The preview as printed is in `Preview`.
 final class CardCanvasView: NSView {
     let controller: DesignController
     /// View points per millimeter: the zoom times the points in a millimeter. Set by `CanvasViewController`.
@@ -17,6 +17,8 @@ final class CardCanvasView: NSView {
     let chrome = CanvasChrome()
     /// State kept by selecting and dragging: the layer under the pointer, the drag under way, the marquee.
     let interaction = CanvasInteraction()
+    /// The card as a printer will make it, drawn in place of the design while View ▸ Preview as Printed is on.
+    private(set) lazy var preview = PrintedPreview(canvas: self, controller: controller)
     /// Called as the pointer moves over the canvas with where it is on the card, in millimeters, and with nil as it
     /// leaves (for the rulers to follow it).
     var onPointerMove: ((CGPoint?) -> Void)?
@@ -91,7 +93,7 @@ final class CardCanvasView: NSView {
         drawInteraction(in: context)
     }
 
-    /// The card itself, with a soft shadow under it.
+    /// The card itself, with a soft shadow under it: the design, or a picture of it as printed.
     func drawCard(in context: CGContext) {
         let radius = design.stock.cornerRadius * scale
         let outline = CGPath(roundedRect: cardRect, cornerWidth: radius, cornerHeight: radius, transform: nil)
@@ -101,6 +103,7 @@ final class CardCanvasView: NSView {
         context.setFillColor(NSColor.white.cgColor)
         context.fillPath()
         context.restoreGState()
+        if drawPrintedCard(in: context) { return }
 
         context.saveGState()
         context.concatenate(cardTransform)
@@ -115,12 +118,19 @@ final class CardCanvasView: NSView {
         needsDisplay = true
     }
 
+    /// Moved to a screen with other pixels, the preview needs a picture made for them.
+    override func viewDidChangeBackingProperties() {
+        super.viewDidChangeBackingProperties()
+        needsDisplay = true
+    }
+
     // MARK: Updates
 
     /// Called by the window after every change to the design. A change of selection alone redraws only the
     /// selection's part of the view; anything else redraws it all.
     func designDidUpdate(_ update: DesignUpdate) {
         reconcileInteraction(with: update)
+        preview.designDidUpdate(update)
         if update.isSubset(of: .selection) {
             invalidateSelectionDrawing()
         } else {

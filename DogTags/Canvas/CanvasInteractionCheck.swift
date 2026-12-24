@@ -45,14 +45,17 @@ extension CardCanvasView {
         }
         Task {
             await check.runEventChecks()
+            check.failures += await CanvasInteractionCheck.runPreviewChecks()
             check.finish()
+            // The sample's own copy too: the check quits without closing it.
+            if let copy = check.controller.document?.autosavedContentsFileURL { try? FileManager.default.removeItem(at: copy) }
             CanvasInteractionCheck.quitUnlessSnapshotting(failures: check.failures)
         }
     }
 }
 
 /// The steps of `-DTCanvasCheck`.
-private final class CanvasInteractionCheck {
+final class CanvasInteractionCheck {
     let canvas: CardCanvasView
     var failures = 0
 
@@ -632,7 +635,8 @@ private final class CanvasInteractionCheck {
         }
         canvas.endTextEditing(commit: false)
 
-        measureTextEditor(name: name)
+        // The preview as printed draws text in a printer's dots, which aren't quite where the screen's are.
+        if !canvas.preview.isOn { measureTextEditor(name: name) }
     }
 
     /// What a look at the window found: ruler labels cut off by the corner, zone tags hard to read or over the artwork,
@@ -686,7 +690,7 @@ private final class CanvasInteractionCheck {
 
         // Frosted glass's zoom control has an edge and a shadow, to show on a pale canvas.
         if !GlassLook.isLiquid, let window = canvas.window?.windowController as? BadgeWindowController,
-           let zoom = window.canvasController.view.subviews.first(where: { $0 is ZoomControl }) as? ZoomControl {
+           let zoom = window.canvasController.zoomControl {
             zoom.layoutSubtreeIfNeeded()
             zoom.updateLayer()
             let layer = zoom.layer
@@ -948,7 +952,7 @@ private final class CanvasInteractionCheck {
         undoTyping()
 
         // A picture dropped on the zoom control lands on the card under it.
-        let zoomControl = window.canvasController.view.subviews.flatMap { [$0] + $0.subviews }.first { $0 is ZoomControl }
+        let zoomControl = window.canvasController.zoomControl
         let layersBefore = side.layers.count
         let controlPoint = zoomControl.map { $0.convert(NSPoint(x: $0.bounds.midX, y: $0.bounds.midY), to: nil) } ?? .zero
         let accepted = zoomControl?.performDragOperation(CheckDraggingInfo(pasteboard: pasteboard, location: controlPoint, window: canvas.window))
@@ -1170,14 +1174,16 @@ private final class CanvasInteractionCheck {
 
     // MARK: Dragging speed
 
-    /// `-DTCanvasPerf YES`: drags a layer across a side with 150 more layers on it and prints how long each step took,
-    /// the run loop going round after each (the panels following, the canvas drawing), and how long the canvas takes
-    /// to draw all of it.
+    /// `-DTCanvasPerf YES`: drags a layer across the sample badge, then across it with 150 more layers on it, showing the design and
+    /// showing it as printed, and prints how long each step took, the run loop going round after each (the panels following, the canvas
+    /// drawing), and how long the canvas takes to draw all of it.
     func measureDragging() async {
-        guard let undoManager = controller.undoManager, let photo = layer(named: "Photo Frame") else {
+        guard let undoManager = controller.undoManager, let window = canvas.window?.windowController as? BadgeWindowController, layer(named: "Photo Frame") != nil else {
             print("DTCanvasPerf: needs the sample badge (-DTSample YES)")
             return
         }
+        let source = canvas.preview.source
+        canvas.preview.source = PreviewSamples([PreviewSamples.badger])
         let card = controller.design.size
         let crowd = (0..<150).map { index -> Layer in
             let x = Double(index % 15) * card.width / 15, y = Double(index / 15) * card.height / 10
@@ -1188,35 +1194,73 @@ private final class CanvasInteractionCheck {
             let shape = ShapeContent(kind: index % 2 == 0 ? .ellipse : .roundedRectangle, fill: .solid(RGBAColor(white: Double(index % 10) / 10)))
             return Layer(name: "Shape \(index)", content: .shape(shape), placement: placement)
         }
-        controller.insert(crowd, actionName: "Add Layers")
+        for isCrowded in [false, true] {
+            if isCrowded { controller.insert(crowd, actionName: "Add Layers") }
+            for isPrinted in [false, true] {
+                window.canvasController.setPreviewOn(isPrinted)
+                await measureDrag(isPrinted ? "as printed" : "the design")
+            }
+            // On a screen with a pixel to the point, twice the size takes the pixels a Retina display would.
+            guard canvas.window?.backingScaleFactor == 1 else { continue }
+            window.canvasController.setZoom(canvas.scale / Units.pointsPerMillimeter * 2)
+            await measureDrag("as printed, twice the size")
+            window.canvasController.zoomToFit()
+        }
+        window.canvasController.setPreviewOn(false)
+        canvas.preview.source = source
+        while undoManager.canUndo { undoManager.undo() }
+        print("DTCanvasPerf: done, \(side.allLayers.count) layers again")
+    }
+
+    private func measureDrag(_ name: String) async {
+        guard let photo = layer(named: "Photo Frame") else { return }
         await pause(0.3)
-        canvas.display()
+        await settle()
         var started = ProcessInfo.processInfo.systemUptime
         for _ in 0..<5 { canvas.display() }
         let fullDraw = (ProcessInfo.processInfo.systemUptime - started) / 5
-
+        // A few edits first, so what's timed isn't the first picture's reading of fonts.
+        for step in 1...4 {
+            controller.editLayers([photo.id], "Move") { $0.placement.y += step % 2 == 0 ? -1 : 1 }
+            await settle()
+        }
+        await endEvent()
         controller.select([photo.id])
         let from = CGPoint(x: photo.placement.frame.midX, y: photo.placement.frame.midY)
         canvas.mouseDown(with: mouse(.leftMouseDown, at: from))
         await pause(0.05)
-        var steps: [Double] = []
+        var steps: [Double] = [], lags: [Double] = [], asked: [(count: Int, time: Double)] = []
+        let pictures = canvas.preview.onPicture, before = canvas.preview.count
+        canvas.preview.onPicture = { [canvas] in
+            pictures?()
+            if let number = canvas.preview.number, let request = asked.first(where: { $0.count >= number }) { lags.append(ProcessInfo.processInfo.systemUptime - request.time) }
+        }
         for index in 1...60 {
             let point = CGPoint(x: from.x + Double(index) * 0.6, y: from.y + sin(Double(index) / 6) * 4)
             started = ProcessInfo.processInfo.systemUptime
             canvas.mouseDragged(with: mouse(.leftMouseDragged, at: point, modifiers: .command))
+            asked.append((canvas.preview.count, started))
             // One pass of the run loop: panels, drawing.
             await pause(0.001)
             steps.append(ProcessInfo.processInfo.systemUptime - started)
+            // As often as the pointer moves.
+            await pause(max(0.0083 - steps[steps.count - 1], 0))
         }
+        let showsPictures = canvas.preview.hasPicture
         canvas.mouseUp(with: mouse(.leftMouseUp, at: CGPoint(x: from.x + 36, y: from.y), modifiers: .command))
-        await pause(0.05)
-        let sorted = steps.sorted()
-        print(String(format: "DTCanvasPerf: %d layers, the whole canvas draws in %.1f ms", side.allLayers.count, fullDraw * 1000))
-        print(String(format: "DTCanvasPerf: drag steps (event, panels, drawing) median %.1f ms, slowest %.1f ms, mean %.1f ms",
-                     sorted[sorted.count / 2] * 1000, (sorted.last ?? 0) * 1000, steps.reduce(0, +) / Double(steps.count) * 1000))
-        undoManager.undo()
-        undoManager.undo()
-        print("DTCanvasPerf: done, \(side.allLayers.count) layers again")
+        await settle()
+        canvas.preview.onPicture = pictures
+        func sorted(_ times: [Double]) -> (median: Double, most: Double) { (times.sorted()[times.count / 2] * 1000, (times.max() ?? 0) * 1000) }
+        print(String(format: "DTCanvasPerf: %d layers, %@: the whole canvas draws in %.1f ms", side.allLayers.count, name, fullDraw * 1000))
+        print(String(format: "DTCanvasPerf:   drag steps (event, panels, drawing) median %.1f ms, slowest %.1f ms", sorted(steps).median, sorted(steps).most))
+        if canvas.preview.isOn {
+            print(showsPictures && !lags.isEmpty
+                  ? String(format: "DTCanvasPerf:   %d pictures asked for, %d shown, median %.1f ms after the pointer moved, latest %.1f ms", canvas.preview.count - before, lags.count, sorted(lags).median, sorted(lags).most)
+                  : "DTCanvasPerf:   the drag shows the design, as pictures take longer than \(Int(PrintedPreview.slowestToDrag * 1000)) ms")
+        }
+        controller.undoManager?.undo()
+        while layer(named: "Photo Frame")?.placement != photo.placement, controller.undoManager?.canUndo == true { controller.undoManager?.undo() }
+        await settle()
     }
 }
 

@@ -91,7 +91,7 @@ extension CardCanvasView {
     override func isAccessibilityElement() -> Bool { true }
     override func accessibilityRole() -> NSAccessibility.Role? { .group }
     override func accessibilityRoleDescription() -> String? { "card" }
-    override func accessibilityLabel() -> String? { "\(controller.currentSide.title) of the card" }
+    override func accessibilityLabel() -> String? { "\(controller.currentSide.title) of the card" + (preview.isOn ? ", as printed" : "") }
 
     /// The side's visible layers, back to front (the order Tab moves through them), and the text being typed on the
     /// card, if any.

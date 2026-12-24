@@ -1,7 +1,7 @@
 import AppKit
 import DogTagsKit
 
-// The View menu's canvas commands: zoom, rulers, guides, overlays and units.
+// The View menu's canvas commands: zoom, the preview as printed, rulers, guides, overlays and units.
 
 extension BadgeWindowController {
     // MARK: Zoom
@@ -14,6 +14,15 @@ extension BadgeWindowController {
     @objc func dtActualSize(_ sender: Any?) { canvasController.setZoom(1) }
 
     @objc func dtZoomToFit(_ sender: Any?) { canvasController.zoomToFit() }
+
+    // MARK: Preview as printed
+
+    @objc func dtTogglePrintedPreview(_ sender: Any?) { canvasController.setPreviewOn(state.previewMode != .printed) }
+
+    /// View ▸ Show Panel: the item's `representedObject` is a `Panel` raw value, or nil for the whole card. It turns the preview on.
+    @objc func dtShowPanel(_ sender: Any?) { canvas.preview.show(panel(of: sender)) }
+
+    private func panel(of sender: Any?) -> Panel? { ((sender as? NSMenuItem)?.representedObject as? String).flatMap(Panel.init(rawValue:)) }
 
     // MARK: Rulers and guides
 
@@ -74,6 +83,12 @@ extension BadgeWindowController {
         case #selector(BadgeCommands.dtZoomIn(_:)): return canvasController.canZoomIn
         case #selector(BadgeCommands.dtZoomOut(_:)): return canvasController.canZoomOut
         case #selector(BadgeCommands.dtActualSize(_:)), #selector(BadgeCommands.dtZoomToFit(_:)): return true
+        case #selector(BadgeCommands.dtTogglePrintedPreview(_:)): return checked(state.previewMode == .printed)
+        case #selector(BadgeCommands.dtShowPanel(_:)):
+            let panel = panel(of: item), preview = canvas.preview
+            _ = checked(preview.isOn && panel == preview.panel)
+            // Only what the ribbon has on this side.
+            return panel.map(preview.panels.contains) ?? true
         case #selector(BadgeCommands.dtToggleRulers(_:)): return checked(overlays.showsRulers)
         case #selector(BadgeCommands.dtToggleGuides(_:)): return checked(overlays.showsGuides)
         case #selector(BadgeCommands.dtToggleSnapping(_:)): return checked(overlays.snapsToGuides)

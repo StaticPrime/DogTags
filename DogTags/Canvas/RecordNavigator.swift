@@ -7,6 +7,9 @@ final class RecordNavigator: CanvasControl {
     var onNext: (() -> Void)?
     var onToggle: (() -> Void)?
 
+    /// How much narrower than it would be it can get, in points, and still show most names whole.
+    static let give: CGFloat = 40
+
     private let previous = CanvasControl.symbolButton("chevron.left", label: "Previous Record", help: "Show the previous record (⌥⌘←)")
     private let next = CanvasControl.symbolButton("chevron.right", label: "Next Record", help: "Show the next record (⌥⌘→)")
     private let name = NSButton(title: "Design", target: nil, action: nil)
