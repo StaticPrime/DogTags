@@ -27,7 +27,8 @@ struct FieldDetails: View {
             }
             switch field.kind {
             case .text, .picture: EmptyView()
-            case .number, .date: Section { FieldFormatRows(model: model, field: field) }
+            // Each kind's own: a pattern being typed for numbers isn't one for dates.
+            case .number, .date: Section { FieldFormatRows(model: model, field: field).id(field.kind) }
             case .serial: SerialRows(model: model, field: field)
             case .computed: FormulaRows(model: model, field: field)
             }

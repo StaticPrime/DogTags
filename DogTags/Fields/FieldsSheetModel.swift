@@ -86,10 +86,19 @@ final class FieldsSheetModel {
 
     func rename(_ id: FieldID, to name: String) { draft.rename(id, to: name) }
 
-    /// Makes the field another kind, asking first when what records have for it would go.
+    /// Makes the field another kind, asking first when what records have for it would go, or a placeholder would lose it.
     func setKind(_ kind: FieldKind, of id: FieldID) {
         guard draft.field(id)?.kind != kind else { return }
-        if let detail = draft.kindWarning(for: id, to: kind) { question = .change(id, kind, detail: detail) } else { change(id, to: kind) }
+        let detail = [draft.kindWarning(for: id, to: kind), lostPlaceholders(of: id, to: kind)].compactMap(\.self).joined(separator: " ")
+        if detail.isEmpty { change(id, to: kind) } else { question = .change(id, kind, detail: detail) }
+    }
+
+    /// The placeholders that would have no field, once theirs isn't for pictures.
+    private func lostPlaceholders(of id: FieldID, to kind: FieldKind) -> String? {
+        guard draft.field(id)?.kind == .picture, kind != .picture else { return nil }
+        let places = draft.uses(of: id).compactMap { use in if case .placeholder = use { use.place } else { nil } }
+        let named = places.count > 3 ? Array(places.prefix(2)) + ["\((places.count - 2).formatted()) more places"] : places
+        return places.isEmpty ? nil : "It’s used by \(named.formatted(.list(type: .and))), which will be left without a field."
     }
 
     private func change(_ id: FieldID, to kind: FieldKind) {
@@ -133,7 +142,7 @@ final class FieldsSheetModel {
         let places = uses.count > 3 ? uses.prefix(2).map(\.place) + ["\(uses.count - 2) more places"] : uses.map(\.place)
         var sentences = [uses.isEmpty ? "Not used on the card yet." : "Used by \(places.formatted(.list(type: .and)))."]
         if recordCount > 0, field.kind != .computed {
-            let count = filledCount(of: field.id), what = field.kind == .picture ? "a picture" : "a value"
+            let count = keptCount(of: field), what = field.kind == .picture ? "a picture" : "a value"
             sentences.append(count == recordCount ? "Every record has \(what)."
                 : "\(count.formatted()) of \(recordCount.formatted()) records \(count == 1 ? "has" : "have") \(what).")
         }
@@ -144,6 +153,13 @@ final class FieldsSheetModel {
     func unnumberedCount(of id: FieldID) -> Int {
         let hadValues = draft.design.data.field(id: id)?.kind.isTyped == true
         return hadValues ? recordCount - filledCount(of: id) : recordCount
+    }
+
+    /// How many records will have something for the field: none once it's been made one for pictures, or from one, as what they
+    /// had goes then.
+    private func keptCount(of field: DataField) -> Int {
+        let wasPicture = draft.design.data.field(id: field.id)?.kind == .picture
+        return wasPicture == (field.kind == .picture) ? filledCount(of: field.id) : 0
     }
 
     func filledCount(of id: FieldID) -> Int {
