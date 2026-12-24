@@ -14,8 +14,9 @@ public struct BadgeFileContents: Sendable {
     public var missingAssets: Set<AssetID>
     /// What's been printed from the badge.
     public var history: PrintHistory
-    /// Whether the file has records that couldn't be read, or not all of them. The design opens without them, and saving it
-    /// over the file would lose them for good, so the app opens such a badge as an untitled copy.
+    /// Whether the file has records, or a note of what's been printed, that couldn't be read or not all of them, or whether
+    /// it's been cut short before them. The design opens without them, and saving it over the file would lose them for good,
+    /// so the app opens such a badge as an untitled copy.
     public var isMissingRecords: Bool
 
     /// Makes the contents of a badge file.
@@ -54,7 +55,8 @@ public enum BadgeFileError: Error, LocalizedError, Equatable {
 /// this order:
 ///
 /// - `badge.json`: the `BadgeDesign` as JSON with sorted keys, deflated. Its `formatVersion` is what marks the file as a
-///   badge, so there's no `mimetype` entry.
+///   badge, so there's no `mimetype` entry. For a badge with records or a print history it also says how many there are, under
+///   `contents`, so a file that has lost them is noticed.
 /// - `assets/<asset id>`: each file in the design's `AssetStore`, named by its id (the SHA-256 of its bytes, then its
 ///   extension). Pictures that are compressed already (PNG, JPEG, HEIC…) are stored as they are; others are deflated
 ///   when that saves space. A picture whose name isn't the hash of its bytes is read under the name it should have,
@@ -72,10 +74,11 @@ public enum BadgeFileError: Error, LocalizedError, Equatable {
 /// Reading is careful with damaged and hostile files. A file that isn't a ZIP archive, has no `badge.json`, or whose
 /// `badge.json` isn't a JSON object with a `formatVersion`, is `notABadge`; a `badge.json` that can't be read (a wrong
 /// checksum, broken compressed data, past the limits) is `damaged`. A picture that can't be read is left out and listed
-/// in `missingAssets`, and the design still opens; so does one whose records can't be read, with `isMissingRecords` set. The design's numbers are kept to ranges far past anything a badge
-/// needs (`DecodingLimits`). An archive whose central directory is missing or broken (a file cut short, say) is read
-/// from its local headers. `ZipLimits` caps the entry count, each entry's size, the total size and the compression
-/// ratio, against zip bombs; writing keeps to the same limits, so whatever DogTags saves it can open.
+/// in `missingAssets`, and the design still opens; so does one whose records or print history can't be read, with
+/// `isMissingRecords` set. The design's numbers are kept to ranges far past anything a badge needs (`DecodingLimits`). An
+/// archive whose central directory is missing or broken (a file cut short, say) is read from its local headers. `ZipLimits`
+/// caps the entry count, each entry's size, the total size and the compression ratio, against zip bombs; writing keeps to the
+/// same limits, so whatever DogTags saves it can open.
 public enum BadgeFile {
     /// The file name extension, without the dot.
     public static let fileExtension = "dogtags"
@@ -96,6 +99,8 @@ public enum BadgeFile {
     static let designSizeLimit = 32 << 20
     /// The most the records, or the history, may expand to: hundreds of thousands of people.
     static let recordsSizeLimit = 128 << 20
+    /// The most records, or prints, read from a file: more than have room in the size when there's anything in them.
+    static let recordCountLimit = 1_000_000
     /// Picture formats that are compressed already, so deflating them again would only cost time.
     static let compressedExtensions: Set<String> = ["png", "jpg", "jpeg", "heic", "heif", "gif", "webp", "avif"]
 
@@ -128,12 +133,12 @@ public enum BadgeFile {
             throw BadgeFileError.damaged("Its design can’t be read.")
         }
 
-        var isMissingRecords = false
+        var isMissingRecords = false, recordCount = 0
         if let entry = archive.entry(recordsEntry) {
             if entry.uncompressedSize <= recordsSizeLimit, let json = try? archive.read(entry),
                let file = try? JSONDecoder.badge.decode(RecordsFile.self, from: json) {
                 var seen = Set<RecordID>()
-                design.data.records = file.records.compactMap(\.value).map { record in
+                design.data.records = file.records.map { record in
                     // Records are found by their ids, so ones that share one (in a damaged file) each get their own.
                     var record = record
                     if !seen.insert(record.id).inserted {
@@ -142,15 +147,25 @@ public enum BadgeFile {
                     }
                     return record
                 }
-                isMissingRecords = design.data.records.count < file.records.count
+                isMissingRecords = !file.isWhole
+                recordCount = file.records.count
             } else {
                 isMissingRecords = true
             }
         }
         var history = PrintHistory()
-        if let entry = archive.entry(historyEntry), entry.uncompressedSize <= recordsSizeLimit, let json = try? archive.read(entry) {
-            history = (try? JSONDecoder.badge.decode(PrintHistory.self, from: json)) ?? history
+        if let entry = archive.entry(historyEntry) {
+            if entry.uncompressedSize <= recordsSizeLimit, let json = try? archive.read(entry),
+               let file = try? JSONDecoder.badge.decode(HistoryFile.self, from: json) {
+                history.jobs = file.jobs
+                if !file.isWhole { isMissingRecords = true }
+            } else {
+                isMissingRecords = true
+            }
         }
+        // An entry that's gone altogether, from a file cut short or with its list of entries damaged.
+        if let contents = (try? JSONDecoder().decode(ContentsProbe.self, from: json))?.contents,
+           recordCount < contents.records ?? 0 || history.jobs.count < contents.prints ?? 0 { isMissingRecords = true }
 
         // Only the pictures the design uses: anything else would be dropped at the next save anyway. Each is kept under
         // the hash of its bytes, whatever the file names it: pictures are told apart by their ids, so two files naming
@@ -172,7 +187,50 @@ public enum BadgeFile {
 
     /// What `records.json` holds. A record that can't be read is passed over, and noticed.
     private struct RecordsFile: Decodable {
-        var records: [Lossy<BadgeRecord>]
+        var records: [BadgeRecord] = []
+        var isWhole = true
+
+        private enum CodingKeys: String, CodingKey { case records }
+
+        init(from decoder: Decoder) throws {
+            isWhole = try decoder.container(keyedBy: CodingKeys.self).decodeAll(.records, into: &records)
+        }
+    }
+
+    /// What `history.json` holds, read as the records are.
+    private struct HistoryFile: Decodable {
+        var jobs: [PrintJob] = []
+        var isWhole = true
+
+        private enum CodingKeys: String, CodingKey { case jobs }
+
+        init(from decoder: Decoder) throws {
+            isWhole = try decoder.container(keyedBy: CodingKeys.self).decodeAll(.jobs, into: &jobs)
+        }
+    }
+
+    /// How many records and prints a file was written with.
+    private struct Contents: Codable {
+        var records: Int?
+        var prints: Int?
+    }
+
+    private struct ContentsProbe: Decodable {
+        var contents: Contents?
+    }
+
+    /// `badge.json`: the design's own JSON, and what's in the file besides.
+    private struct DesignToWrite: Encodable {
+        var design: BadgeDesign
+        var contents: Contents?
+
+        private enum CodingKeys: String, CodingKey { case contents }
+
+        func encode(to encoder: Encoder) throws {
+            try design.encode(to: encoder)
+            var container = encoder.container(keyedBy: CodingKeys.self)
+            try container.encodeIfPresent(contents, forKey: .contents)
+        }
     }
 
     private struct RecordsToWrite: Encodable {
@@ -197,7 +255,11 @@ public enum BadgeFile {
         // over it for the value's default.
         encoder.nonConformingFloatEncodingStrategy = .convertToString(positiveInfinity: "Infinity", negativeInfinity: "-Infinity",
                                                                       nan: "NaN")
-        let json = try encoder.encode(design)
+        let recordCount = design.data.records.count, printCount = history.jobs.count
+        guard recordCount <= recordCountLimit, printCount <= recordCountLimit else { throw BadgeFileError.tooLarge }
+        let contents = recordCount + printCount == 0 ? nil
+            : Contents(records: recordCount == 0 ? nil : recordCount, prints: printCount == 0 ? nil : printCount)
+        let json = try encoder.encode(DesignToWrite(design: design, contents: contents))
         guard json.count <= designSizeLimit else { throw BadgeFileError.tooLarge }
         // Records are many and alike: without the line breaks, a large list is written and read much faster.
         encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
@@ -232,6 +294,19 @@ public enum BadgeFile {
         guard let destination = CGImageDestinationCreateWithData(data, UTType.png.identifier as CFString, 1, nil) else { return nil }
         CGImageDestinationAddImage(destination, image, nil)
         return CGImageDestinationFinalize(destination) ? data as Data : nil
+    }
+}
+
+private extension KeyedDecodingContainer {
+    /// Reads an array's elements, passing over the ones that can't be read. Returns whether they all could. It stops at the most
+    /// a file may have, and once a thousand can't be read: a damaged file can say there are millions, each slow to refuse.
+    func decodeAll<Element: Decodable>(_ key: Key, into elements: inout [Element]) throws -> Bool {
+        var list = try nestedUnkeyedContainer(forKey: key), unreadable = 0
+        while !list.isAtEnd {
+            guard elements.count < BadgeFile.recordCountLimit, unreadable < 1_000 else { return false }
+            if let element = try list.decode(Lossy<Element>.self).value { elements.append(element) } else { unreadable += 1 }
+        }
+        return unreadable == 0
     }
 }
 

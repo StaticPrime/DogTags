@@ -94,9 +94,41 @@ import Testing
         #expect(Set(contents.design.data.records.map(\.id)).count == 2 && !contents.isMissingRecords)
     }
 
-    @Test func damagedHistoryIsLeftOut() throws {
-        let contents = try BadgeFile.read(file(replacing: "records/history.json", with: Data("[]".utf8)))
-        #expect(contents.history.isEmpty && contents.design.data.records.count == 2)
+    @Test func damagedHistoryIsLeftOutAndNoticed() throws {
+        for damage in ["[]", "{\"jobs\": [4]}", "{\"jobs\": ["] {
+            let contents = try BadgeFile.read(file(replacing: "records/history.json", with: Data(damage.utf8)))
+            #expect(contents.history.isEmpty && contents.design.data.records.count == 2 && contents.isMissingRecords, "\(damage)")
+        }
+    }
+
+    /// Wherever a file is cut short, or whichever of its entries is lost, what's gone of the records and the history is noticed.
+    @Test func lostRecordsAreNoticed() throws {
+        let (design, assets, history) = Self.sample()
+        let file = try BadgeFile.write(design, assets: assets, history: history, includesPreview: false)
+        var opened = 0
+        for length in stride(from: 0, to: file.count, by: 7) {
+            guard let contents = try? BadgeFile.read(file.prefix(length)) else { continue }
+            opened += 1
+            #expect(contents.isMissingRecords == (contents.design.data.records != design.data.records || contents.history != history), "\(length)")
+        }
+        #expect(opened > 100)
+        let archive = try ZipReader(data: file)
+        for lost in ["records/records.json", "records/history.json"] {
+            var writer = ZipWriter()
+            for entry in archive.entries where entry.path != lost { try writer.add(entry.path, archive.read(entry)) }
+            #expect(try BadgeFile.read(writer.finish()).isMissingRecords, "\(lost)")
+        }
+    }
+
+    /// Millions of records that can't be read are given up on, not gone through one by one.
+    @Test func endlessDamagedRecordsAreGivenUpOn() throws {
+        let list = Data("{\"records\": [\((0..<200_000).map { $0 % 7 == 0 ? "[]" : "\($0 % 10)" }.joined(separator: ","))]}".utf8)
+        var contents: BadgeFileContents?
+        let seconds = try WorkTimer.seconds { contents = try BadgeFile.read(file(replacing: "records/records.json", with: list)) }
+        #expect(contents?.isMissingRecords == true && contents?.design.data.records.isEmpty == true)
+        #if !DEBUG
+        #expect(seconds < 0.15, "read in \(seconds) seconds")
+        #endif
     }
 
     @Test func serialNumbersCountOn() {
