@@ -92,9 +92,9 @@ import Testing
         func message(_ track: StripeTrack, _ text: String) -> String {
             do { return try track.marked(text) } catch { return error.localizedDescription }
         }
-        #expect(message(.two, "12A") == "Track 2 takes digits only, not “A”.")
-        #expect(message(.three, "1 2") == "Track 3 takes digits only, not spaces.")
-        #expect(message(.two, "1\n2") == "Track 2 takes digits only, not line breaks.")
+        #expect(message(.two, "12A") == "Track 2 takes only digits and : < = >, not “A”.")
+        #expect(message(.three, "1 2") == "Track 3 takes only digits and : < = >, not spaces.")
+        #expect(message(.two, "1\n2") == "Track 2 takes only digits and : < = >, not line breaks.")
         #expect(message(.one, "José") == "Track 1 takes plain letters, digits and most punctuation, not “é”.")
         #expect(message(.one, "%ANA?") == "Track 1 can’t have “%” in it: it marks where the track starts, and is added for you.")
         #expect(message(.two, "12?") == "Track 2 can’t have “?” in it: it marks where the track ends, and is added for you.")

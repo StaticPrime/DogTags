@@ -30,7 +30,7 @@ import Testing
         let found = problems(design(MagneticStripe(track1: "{Full Name}", track2: "{ID Number}"), ["José Costa", "E-0001"]))
         #expect(found.map(\.kind) == [.stripe(.characterNotAllowed("é", .one)), .stripe(.characterNotAllowed("E", .two))])
         #expect(found.map(\.message) == ["José Costa’s magnetic stripe can’t be written. Track 1 takes plain letters, digits and most punctuation, not “é”.",
-                                         "José Costa’s magnetic stripe can’t be written. Track 2 takes digits only, not “E”."])
+                                         "José Costa’s magnetic stripe can’t be written. Track 2 takes only digits and : < = >, not “E”."])
         #expect(found.allSatisfy { $0.layer == nil && $0.side == .back })
         let long = problems(design(MagneticStripe(track2: "{ID Number}{ID Number}"), ["Ana Silva", String(repeating: "7", count: 20)]))
         #expect(long.map(\.kind) == [.stripe(.tooLong(.two, count: 40, most: 37))])

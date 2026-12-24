@@ -77,14 +77,14 @@ extension StripeTrack {
 }
 
 extension StripeError: LocalizedError {
-    /// A sentence for the screen: "Track 2 takes digits only, not “A”."
+    /// A sentence for the screen: "Track 2 takes only digits and : < = >, not “A”."
     public var errorDescription: String? {
         switch self {
         case let .characterNotAllowed(character, track) where character == track.startMark || character == StripeTrack.endMark:
             "\(track.title) can’t have “\(character)” in it: it marks where the track \(character == track.startMark ? "starts" : "ends"), and is added for you."
         case let .characterNotAllowed(character, .one):
             "\(StripeTrack.one.title) takes plain letters, digits and most punctuation, not \(BarcodeError.name(of: character))."
-        case let .characterNotAllowed(character, track): "\(track.title) takes digits only, not \(BarcodeError.name(of: character))."
+        case let .characterNotAllowed(character, track): "\(track.title) takes only digits and : < = >, not \(BarcodeError.name(of: character))."
         case let .tooLong(track, count, most): "\(track.title) holds \(most) characters, and this is \(count.formatted())."
         case let .notMarked(track): "\(track.title) needs its start and end marks."
         }
