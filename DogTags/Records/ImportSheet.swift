@@ -56,6 +56,14 @@ struct ImportSheet: View {
                 }
                 .frame(maxWidth: 280, alignment: .leading)
             }
+            if model.file.asksForEncoding {
+                Picker("Text:", selection: Binding(get: { model.encoding }, set: { if let encoding = $0 { model.choose(encoding: encoding) } })) {
+                    ForEach(TableEncoding.allCases, id: \.self) { Text($0.title).tag(TableEncoding?.some($0)) }
+                }
+                .frame(maxWidth: 280, alignment: .leading)
+                .help("How the file’s letters are stored. Choose another if names look wrong.")
+                .accessibilityLabel("Text Encoding")
+            }
             Toggle("First row is headings", isOn: Binding(get: { model.plan?.hasHeader ?? true }, set: { model.setHasHeader($0) }))
                 .disabled(model.plan == nil)
             Spacer(minLength: 0)

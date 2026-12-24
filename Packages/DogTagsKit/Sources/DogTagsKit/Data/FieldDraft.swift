@@ -201,6 +201,7 @@ public struct FieldDraft: Sendable {
         if let format = field.format, !field.canUse(format) {
             return field.isDate ? "That isn’t a way to write a date, so the usual one is used." : "That isn’t a way to write a number, so it’s shown as typed."
         }
+        if field.hasUnknownFormula { return "It was made with a newer version of DogTags, and this one can’t work it out, so it’s blank." }
         let index = FieldIndex.index(for: fields)
         if let place = index.index(of: id), index.isCircular(place) { return "It’s worked out from itself, so it has no value." }
         switch field.formula {
@@ -340,15 +341,19 @@ public struct FieldDraft: Sendable {
     /// Keeps the records in step with a field that's now another kind.
     private static func convert(_ design: inout BadgeDesign, field id: FieldID, from old: FieldKind, to new: FieldKind, context: ValueContext) {
         let isLost = Store(old) != Store(new)
-        // A date is written out for fields that keep what's typed, and read for one that keeps dates.
+        // A date or a number is written out for fields that keep what's typed, and read for one that keeps dates or numbers.
         let dates = BadgeData(fields: [DataField(id: id, name: "", kind: .date)])
         for index in design.data.records.indices {
             if isLost {
                 if design.data.records[index].values[id] != nil { design.data.records[index].values[id] = nil }
                 if design.data.records[index].pictures[id] != nil { design.data.records[index].pictures[id] = nil }
-            } else if old == .date || new == .date, let value = design.data.records[index].values[id] {
-                design.data.records[index][id] = new == .date ? BadgeData.storedDate(from: value, context: context) ?? value
-                    : dates.displayValue(of: dates.fields[0], in: design.data.records[index], context: context)
+            } else if let value = design.data.records[index].values[id] {
+                let typed = switch old {
+                case .date where new != .date: dates.displayValue(of: dates.fields[0], in: design.data.records[index], context: context)
+                case .number: BadgeData.shownNumber(from: value, context: context) ?? value
+                default: value
+                }
+                design.data.records[index][id] = BadgeData.storedValue(from: typed, kind: new, context: context)
             }
         }
         guard old == .picture else { return }

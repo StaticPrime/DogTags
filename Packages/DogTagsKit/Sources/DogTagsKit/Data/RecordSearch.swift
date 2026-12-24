@@ -30,8 +30,8 @@ public struct RecordSearch: Sendable {
             let value = reader.value(field)
             guard !value.isEmpty else { continue }
             lines.append(value)
-            // A date is found as it's shown, too.
-            if reader.isDate(field) { lines.append(reader.display(field)) }
+            // A date or a number is found as it's shown, too.
+            if reader.isDate(field) || index.fields[field].kind == .number { lines.append(reader.display(field)) }
         }
         return Array(lines.joined(separator: "\n").withoutAccents.utf8)
     }

@@ -399,7 +399,7 @@ enum RecordsCheck {
         check("saving has what's typed", saved(bench)?.design.data.records.first?[Bench.name.id] == "Ana Marek")
         check("the list follows", await wait(3) { bench.list.rows[0].title == "Ana Marek" }, bench.list.rows[0].title)
         let problems = RecordInspectorShown(bench.controller).problems
-        check("what's wrong with the record is listed", problems == bench.controller.design.problems(for: bench.records[0]).map(\.message) && problems.contains { $0.contains("photo") }, "\(problems)")
+        check("what's wrong with the record is listed", problems == bench.controller.design.problems(for: bench.records[0], assets: bench.controller.assets).map(\.message) && problems.contains { $0.contains("photo") }, "\(problems)")
         // Autosaved in the middle, there's still more to save after the next key.
         bench.document.updateChangeCount(.changeCleared)
         check("typing goes on", await type("Ana Park", in: bench) && bench.names[0] == "Ana Park")
@@ -433,7 +433,9 @@ enum RecordsCheck {
 
         // Kinds.
         check("a word in a number field is kept", await type("ten", over: "3", in: bench) && bench.records[2][Bench.level.id] == "ten")
-        check("and it's marked", RecordValues.problem(with: "ten", kind: .number) != nil && RecordValues.problem(with: "1,200.5", kind: .number) == nil)
+        check("and it's marked", RecordValues.problem(with: "ten", kind: .number) != nil && RecordValues.problem(with: RecordValues.stored("1200.5", kind: .number), kind: .number) == nil)
+        check("a number is kept the same on every Mac, and shown this one's way", RecordValues.stored(1200.5.formatted(), kind: .number) == "1200.5"
+              && RecordValues.stored(RecordValues.shown("1200.5", kind: .number), kind: .number) == "1200.5")
         check("a serial number can be typed", await type("X-9", over: "E-003", in: bench) && bench.records[2][Bench.number.id] == "X-9")
         check("a date is kept so it sorts", RecordValues.stored("12/24/2026", kind: .date) == "2026-12-24" || RecordValues.stored("24/12/2026", kind: .date) == "2026-12-24",
               RecordValues.stored("12/24/2026", kind: .date))
@@ -698,6 +700,28 @@ enum RecordsCheck {
         check("a link remembers the sheet", two.finished(in: bench.controller.data)?.data.source?.sheetName == "Staff" && book.table(named: "Staff")?.rows.count == 3 && book.table(named: "Gone") == nil)
         press("\u{1B}", 53, in: bench.sheet)
         await wait(5) { bench.sheet == nil }
+
+        // A list from an older app. Its letters are worked out, and can be read another way.
+        let older = "Full Name,ID Number\nŁucja Żak,E-030\nMałgorzata Wójcik,E-031\nGrażyna Dąbrowska,E-032\n"
+        let list = write(older.data(using: .windowsCP1250) ?? Data(), to: "Older.csv")
+        guard let polish = await open(list, isLink: true, in: bench) else { return check("a list from an older app opens", false) }
+        check("it asks how the letters are stored", polish.file.asksForEncoding && !polish.file.isEncodingChosen)
+        polish.choose(encoding: .westernWindows)
+        check("it isn't ready while it's read again", polish.plan == nil && polish.outcome == nil)
+        await polish.settle()
+        check("read the wrong way the names are wrong", polish.plan?.columns.first?.samples.contains("Łucja Żak") == false)
+        polish.choose(encoding: .centralEuropeanWindows)
+        await polish.settle()
+        check("read the right way they're right", polish.plan?.columns.first?.samples.first == "Łucja Żak", "\(polish.plan?.columns.first?.samples ?? [])")
+        polish.edit { $0.updates = true; $0.key = Bench.number.id }
+        check("it links", await press(polish, in: bench))
+        check("a link remembers how", bench.controller.data.source?.encoding == .centralEuropeanWindows && bench.names.contains("Grażyna Dąbrowska"), "\(bench.names)")
+        await endEvent()
+        _ = write((older + "Zdzisław Gołąb,E-033\n").data(using: .windowsCP1250) ?? Data(), to: "Older.csv")
+        bench.window.dtRefreshLinkedFile(nil)
+        check("and refreshes the same way", await wait(5) { bench.names.contains("Zdzisław Gołąb") }, "\(bench.names)")
+        let unicode = try? ReadTable.read(write("Name\nŁucja Żak\n", to: "New.csv"))
+        check("Unicode needs no asking", unicode?.asksForEncoding == false && unicode?.tables.first?.rows.last?.first?.text == "Łucja Żak")
         bench.end()
     }
 
@@ -1046,6 +1070,9 @@ enum RecordsDemo {
         case "update":
             let table = "ID Number,First Name,Last Name,Department,Level,Shirt Size\nE-00101,Ana,Silva,Research,3,M\nE-00102,Bo,Chen,Security,high,\nE-09000,Hana,Sato,Research,2,S\n"
             window.recordsImport(from: RecordsCheck.write(table, to: "Staff.csv"))
+        case "letters":
+            let table = "Imię,Nazwisko,Dział,Numer\nŁucja,Żak,Badania,E-00201\nMałgorzata,Wójcik,Ochrona,E-00202\nGrażyna,Dąbrowska,Recepcja,E-00203\n"
+            window.recordsImport(from: RecordsCheck.write(table.data(using: .windowsCP1250) ?? Data(), to: "Pracownicy.csv"))
         case "link", "linked", "remap":
             let file = RecordsCheck.write("ID Number,First Name,Last Name,Department\nE-00101,Ana,Silva,Research\nE-00102,Bo,Chen,Security\n", to: "Staff and Contractors.csv")
             window.recordsImport(from: file, isLink: true)

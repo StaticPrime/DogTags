@@ -87,7 +87,7 @@ public struct ImportPlan: Sendable {
         }
         updates = false
         key = suggestedKey
-        updates = key.map(hasRecordsInTable) ?? false
+        updates = key.map { hasRecordsInTable($0, context: context) } ?? false
     }
 
     /// The plan for a linked file whose columns aren't the ones it was linked with: the ones that are still there go where they
@@ -224,10 +224,11 @@ public struct ImportPlan: Sendable {
     }
 
     /// Whether any row is about a record there is.
-    private func hasRecordsInTable(_ field: FieldID) -> Bool {
+    private func hasRecordsInTable(_ field: FieldID, context: ValueContext) -> Bool {
+        let kind = data.field(id: field)?.kind ?? .text
         let known = Set(data.records.map { BadgeData.key(for: $0[field]) }).subtracting([""])
         guard !known.isEmpty, let column = columns.first(where: { $0.field == field }) else { return false }
-        return values(of: column.id).contains { known.contains(BadgeData.key(for: $0)) }
+        return values(of: column.id).contains { known.contains(BadgeData.key(for: BadgeData.storedValue(from: $0, kind: kind, context: context))) }
     }
 
     // MARK: Doing it

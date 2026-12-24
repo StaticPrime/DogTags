@@ -94,7 +94,7 @@ struct RecordInspectorShown {
             let place = (data.index(ofRecord: records[0].id) ?? 0) + 1
             let printed = history.lastPrinted(records[0].id).map { "Printed \($0.formatted(date: .abbreviated, time: .shortened))" }
             subtitle = ["\(place) of \(data.records.count)", printed].compactMap(\.self).joined(separator: " · ")
-            problems = Self.withoutRepeats(controller.design.problems(for: records[0]).map(\.message))
+            problems = Self.withoutRepeats(controller.design.problems(for: records[0], assets: controller.assets).map(\.message))
         } else {
             title = "\(records.count) Records"
             subtitle = "Changes go to all of them."
@@ -266,6 +266,7 @@ struct RecordCalendar: View {
 /// Values as the inspector shows them, and as records keep them.
 enum RecordValues {
     static func shown(_ value: String, kind: FieldKind) -> String {
+        if kind == .number { return BadgeData.shownNumber(from: value) ?? value }
         guard kind == .date, let date = BadgeData.storedDate(from: value).flatMap(date) else { return value }
         // As the card shows a date with no format of its own.
         var style = Date.FormatStyle(date: .abbreviated, time: .omitted)
@@ -275,16 +276,15 @@ enum RecordValues {
         return BadgeData.storedDate(from: text) == BadgeData.storedDate(from: value) ? text : value
     }
 
-    /// What's typed as it's kept: a date as "2026-12-24", and anything else, or a date that can't be read, as it is.
-    static func stored(_ typed: String, kind: FieldKind) -> String {
-        kind == .date ? BadgeData.storedDate(from: typed) ?? typed : typed
-    }
+    /// What's typed as it's kept: a date as "2026-12-24", a number as "1250.5", and anything else, or one that can't be read,
+    /// as it is.
+    static func stored(_ typed: String, kind: FieldKind) -> String { BadgeData.storedValue(from: typed, kind: kind) }
 
-    /// What's wrong with a value, if anything is.
+    /// What's wrong with a value as it's kept, if anything is.
     static func problem(with value: String, kind: FieldKind) -> String? {
         guard value.contains(where: { !$0.isWhitespace }) else { return nil }
         switch kind {
-        case .number: return BadgeData.isNumber(value) ? nil : "This isn’t a number."
+        case .number: return BadgeData.shownNumber(from: value) == nil ? "This isn’t a number." : nil
         case .date: return BadgeData.storedDate(from: value) == nil ? "This isn’t a date." : nil
         case .text, .serial, .picture, .computed: return nil
         }

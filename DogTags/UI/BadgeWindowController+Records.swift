@@ -166,9 +166,9 @@ extension BadgeWindowController {
     }
 
     /// Reads a file's tables, or says why it can't.
-    private func recordsRead(_ file: URL) async -> ReadTable? {
+    private func recordsRead(_ file: URL, encoding: TableEncoding? = nil) async -> ReadTable? {
         do {
-            return try await recordsWork("Reading “\(file.lastPathComponent)”…") { try ReadTable.read(file) }
+            return try await recordsWork("Reading “\(file.lastPathComponent)”…") { try ReadTable.read(file, encoding: encoding) }
         } catch is CancellationError {
             return nil
         } catch {
@@ -240,7 +240,7 @@ extension BadgeWindowController {
     /// Brings the records up to date with a linked file. One that has just been located is remembered, once it's been read.
     func recordsRefresh(from file: URL, source: LinkedSource, isLocated: Bool = false) async {
         // It can be unlinked while it's read.
-        guard let read = await recordsRead(file), controller.data.source?.id == source.id else { return }
+        guard let read = await recordsRead(file, encoding: source.encoding), controller.data.source?.id == source.id else { return }
         var source = source
         source.fileName = read.fileName
         guard let table = read.table(named: source.sheetName), var options = RecordImport.realigned(source.options, to: table) else {

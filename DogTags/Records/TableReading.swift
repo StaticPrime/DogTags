@@ -6,12 +6,19 @@ import SwiftUI
 nonisolated struct ReadTable: Sendable {
     var fileName: String
     var tables: [DataTable]
+    /// A text file's bytes, to read again another way; nil for a spreadsheet, which says how its text is stored.
+    private(set) var text: Data?
+    /// How a text file's characters were taken to be stored.
+    private(set) var encoding: TableEncoding?
+    /// Whether someone chose `encoding`, rather than it being worked out.
+    private(set) var isEncodingChosen = false
 
     /// The largest file taken on, in bytes: past the largest the package reads.
     private static let largestFile = 256 << 20
 
-    /// Reads a file's tables. It can take seconds for a large one: call it off the main thread.
-    static func read(_ file: URL) throws -> ReadTable {
+    /// Reads a file's tables, a text file's characters the way someone chose if they did. It can take seconds for a large one:
+    /// call it off the main thread.
+    static func read(_ file: URL, encoding: TableEncoding? = nil) throws -> ReadTable {
         let isScoped = file.startAccessingSecurityScopedResource()
         defer { if isScoped { file.stopAccessingSecurityScopedResource() } }
         guard let format = TableFormat(fileExtension: file.pathExtension) else { throw RecordsProblem.notATable }
@@ -24,7 +31,26 @@ nonisolated struct ReadTable: Sendable {
         } catch {
             throw RecordsProblem.cantOpen(error.localizedDescription)
         }
-        return ReadTable(fileName: file.lastPathComponent, tables: try TableFile.read(data, format: format))
+        var read = ReadTable(fileName: file.lastPathComponent, tables: try TableFile.read(data, format: format, encoding: encoding))
+        if format == .csv || format == .tsv {
+            read.text = data
+            read.encoding = encoding ?? TableFile.detectedEncoding(of: data)
+            read.isEncodingChosen = encoding != nil
+        }
+        return read
+    }
+
+    /// Whether it's worth asking how the characters are stored: Unicode can be told for certain, and the rest can't.
+    var asksForEncoding: Bool { text != nil && (isEncodingChosen || encoding != .utf8 && encoding != .utf16) }
+
+    /// The same file with its characters read another way.
+    func read(as encoding: TableEncoding) -> ReadTable {
+        guard let text, let tables = try? TableFile.read(text, format: .csv, encoding: encoding) else { return self }
+        var read = self
+        read.tables = tables
+        read.encoding = encoding
+        read.isEncodingChosen = true
+        return read
     }
 
     /// The sheet with this name; with no name, or in a file with only one sheet, the first.

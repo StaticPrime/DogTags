@@ -18,7 +18,9 @@ final class ImportSheetModel {
     }
 
     let purpose: Purpose
-    let file: ReadTable
+    private(set) var file: ReadTable
+    /// How the file's text is taken to be stored: as chosen, at once.
+    private(set) var encoding: TableEncoding?
     /// The badge's data as it was when the plan was made.
     private(set) var data: BadgeData
     private(set) var tableIndex: Int
@@ -37,6 +39,7 @@ final class ImportSheetModel {
 
     init(_ file: ReadTable, data: BadgeData, purpose: Purpose) {
         self.file = file
+        encoding = file.encoding
         self.data = data
         self.purpose = purpose
         if case let .remapping(source) = purpose, let name = source.sheetName, let same = file.tables.firstIndex(where: { $0.name == name }) {
@@ -69,6 +72,23 @@ final class ImportSheetModel {
         guard file.tables.indices.contains(index), index != tableIndex else { return }
         tableIndex = index
         look(hasHeader: nil)
+    }
+
+    /// Reads a text file's characters another way, which can change its headings, and so makes the likeliest choices again.
+    func choose(encoding: TableEncoding) {
+        guard self.encoding != encoding else { return }
+        self.encoding = encoding
+        planning?.cancel()
+        forecasting?.cancel()
+        plan = nil
+        outcome = nil
+        let file = file
+        planning = Task { [weak self] in
+            let read = await Task.detached(priority: .userInitiated) { file.read(as: encoding) }.value
+            guard !Task.isCancelled, let self else { return }
+            self.file = read
+            self.look(hasHeader: nil)
+        }
     }
 
     /// Says whether the first row is headings, which makes the likeliest choices again.
@@ -126,7 +146,12 @@ final class ImportSheetModel {
 
     /// Waits until the plan and what it does are worked out.
     func settle() async {
-        await planning?.value
+        // Reading the file another way goes on to plan again.
+        var last: Task<Void, Never>?
+        while planning != last {
+            last = planning
+            await last?.value
+        }
         await forecasting?.value
     }
 
@@ -154,11 +179,12 @@ final class ImportSheetModel {
         let name = file.tables.count > 1 ? file.tables[tableIndex].name : nil
         if case var .remapping(source) = purpose {
             source.sheetName = name
+            source.encoding = file.isEncodingChosen ? file.encoding : nil
             source.options = plan.options
             source.refreshed = date
             outcome.data.source = source
         } else {
-            outcome.data.source = LinkedSource(fileName: file.fileName, sheetName: name, options: plan.options, refreshed: date)
+            outcome.data.source = LinkedSource(fileName: file.fileName, sheetName: name, encoding: file.isEncodingChosen ? file.encoding : nil, options: plan.options, refreshed: date)
         }
         return outcome
     }
