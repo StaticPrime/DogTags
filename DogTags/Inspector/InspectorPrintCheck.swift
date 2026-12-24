@@ -80,6 +80,31 @@ extension InspectorSelfCheck {
         await endEvent()
         while controller.design != start, undo.canUndo { undo.undo() }
 
+        // What's said of resin black is what the engine makes of it.
+        func ink(_ content: LayerContent) -> Double {
+            var layer = a
+            (layer.content, layer.channel) = (content, .resinBlack)
+            layer.placement = Placement(x: 10, y: 10, width: 60, height: 30)
+            let design = BadgeDesign(front: CardSide(layers: [layer])), plan = CardPlan(resin: ResinRule(threshold: 55))
+            let raster = CardRaster(card: design.size, dotsPerInch: 300)
+            guard let page = CardComposer.panels(.front, of: design, assets: AssetStore(), plan: plan, raster: raster)?.others[.resinBlack], let bytes = page.dataProvider?.data as Data? else { return 0 }
+            let across = page.bitsPerPixel / 8
+            var count = 0
+            for y in 0..<page.height { for x in 0..<page.width where bytes[y * page.bytesPerRow + x * across] < 128 { count += 1 } }
+            return Double(count)
+        }
+        func words(_ color: RGBAColor) -> Double { ink(.text(TextContent(string: "HHH", font: .bold.withSize(60), color: color))) }
+        func fill(_ color: RGBAColor) -> Double { ink(.shape(ShapeContent(kind: .rectangle, fill: .solid(color)))) }
+        let yellow = RGBAColor(hex: "#FFE000")!, gray = RGBAColor(hex: "#C0C0C0")!
+        InspectorPrinting.setChannel(.resinBlack, of: target([a.id]))
+        let said = notes([a.id]).joined(separator: " ")
+        check("resin black is solid whatever the color of the letters", words(.black) > 1_000 && words(yellow) == words(.black) && said.contains("solid black") && said.contains("whatever color"),
+              "\(words(.black)) \(words(yellow)) \(said)")
+        check("but it says that white isn't printed", words(.white) == 0 && fill(.white) == 0 && said.contains("White isn’t printed"), "\(words(.white)) \(fill(.white)) \(said)")
+        check("and that light fills are dots", fill(gray) > 1_000 && fill(gray) < fill(.black) / 2 && said.contains("dots"), "\(fill(gray)) \(fill(.black)) \(said)")
+        await endEvent()
+        while controller.design != start, undo.canUndo { undo.undo() }
+
         // Groups.
         InspectorPrinting.setChannel(.resinBlack, of: target([group]))
         check("a group takes it for all it holds", layer(group)?.channel == .resinBlack && layer(c.id)?.channel == .color && controller.side.groupChannels(of: [c.id, a.id]) == [.resinBlack, .color])
@@ -91,6 +116,20 @@ extension InspectorSelfCheck {
         await endEvent()
         InspectorPrinting.setChannel(.previewOnly, of: target([group]))
         check("nothing prints in a group that isn't printed", marks()[c.id]?.sentence == "Not printed, like its group" && notes([c.id]).last == "Its group isn’t printed, so neither is this.", "\(notes([c.id]))")
+        check("and nothing else is said of them", notes([c.id]) == ["Its group isn’t printed, so neither is this."] && notes([c.id, d.id]) == ["Their group isn’t printed, so neither are these."],
+              "\(notes([c.id])) \(notes([c.id, d.id]))")
+        await endEvent()
+        while controller.design != start, undo.canUndo { undo.undo() }
+
+        // A group for a panel no driver can print: what's in it goes the way of the group, off the card to begin with.
+        InspectorPrinting.setChannel(.uv, of: target([group]))
+        let plan = CardPlan(resin: ResinRule(threshold: 55)), raster = CardRaster(card: controller.design.size, dotsPerInch: 100)
+        func page() -> Data? { CardComposer.page(controller.currentSide, of: controller.design, assets: controller.assets, plan: plan, raster: raster)?.dataProvider?.data as Data? }
+        let without = page()
+        controller.editLayers([c.id, d.id], "Move") { $0.placement.y += 15 }
+        check("a layer in a UV group isn't said to be printed with UV", page() == without && notes([c.id]).first == "Its group is for a UV panel, and so is this."
+              && notes([c.id]).last?.contains("left out or printed in color, as chosen for the group") == true && notes([c.id, d.id]).first == "Their group is for a UV panel, and so are these.",
+              "\(notes([c.id])) \(notes([c.id, d.id]))")
         await endEvent()
         while controller.design != start, undo.canUndo { undo.undo() }
 

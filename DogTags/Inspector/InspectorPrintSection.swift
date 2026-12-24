@@ -50,11 +50,15 @@ enum InspectorPrinting {
         guard let first = layers.first else { return [] }
         var notes: [String] = []
         let it = layers.count == 1
+        // Nothing in a group that isn't printed is, whatever it was given itself.
+        if groups.count == layers.count, groups.allSatisfy({ $0 == .previewOnly }) {
+            return [it ? "Its group isn’t printed, so neither is this." : "Their group isn’t printed, so neither are these."]
+        }
         let special = layers.filter(\.channel.isSpecial)
         if layers.allSatisfy({ $0.channel == first.channel }) {
             switch first.channel {
             case .color: break
-            case .resinBlack: notes.append("Prints solid black with sharp edges, whatever color it is here. Best for text and barcodes.")
+            case .resinBlack: notes.append("Prints solid black with sharp edges, whatever color it is here. White isn’t printed, and light fills and pictures come out as dots. Best for text and barcodes.")
             case .uv: notes.append("Shows only under a black light.")
             case .overlayMask: notes.append("Marks where the clear coat goes.")
             case .metallic: notes.append("For ribbons with a metallic or pearl panel.")
@@ -68,8 +72,17 @@ enum InspectorPrinting {
             notes.append("No printer maker’s Mac driver can be told about \(special.count == 1 ? "this" : "these") yet, so for now \(outcome).")
         }
         // Groups pass theirs on, and what's in them can have its own.
-        if it, let group = groups.first, group != .color, first.channel.inGroup(group) != first.channel {
-            notes.append(group == .previewOnly ? "Its group isn’t printed, so neither is this." : "Its group is printed with \(name(of: group)), and so is this.")
+        if let group = groups.first, group != .color, zip(layers, groups).allSatisfy({ $1 == group && $0.channel.inGroup($1) != $0.channel }) {
+            let its = it ? "Its" : "Their", so = it ? "so is this" : "so are these"
+            switch group {
+            case .uv: notes.append("\(its) group is for a UV panel, and \(so).")
+            case .metallic: notes.append("\(its) group is for a metallic panel, and \(so).")
+            case .overlayMask: notes.append("\(its) group marks where the clear coat goes, and so \(it ? "does this" : "do these").")
+            default: notes.append("\(its) group is printed with \(group.title.lowercased()), and \(so).")
+            }
+            if group.isSpecial {
+                notes.append("No printer maker’s Mac driver can be told about that yet, so for now \(it ? "it’s" : "they’re") left out or printed in color, as chosen for the group.")
+            }
         }
         if layers.contains(where: { $0.channel != .previewOnly && hasOwnChoices($0) }) {
             notes.append("Layers in the group with a choice of their own keep it.")
@@ -79,7 +92,4 @@ enum InspectorPrinting {
 
     /// Whether anything in a group is printed with something it was given itself.
     private static func hasOwnChoices(_ group: Layer) -> Bool { group.children.contains { $0.channel != .color || hasOwnChoices($0) } }
-
-    /// A panel's name in the middle of a sentence.
-    private static func name(of channel: PrintChannel) -> String { channel == .uv ? channel.title : channel.title.lowercased() }
 }
