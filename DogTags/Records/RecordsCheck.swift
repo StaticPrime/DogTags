@@ -349,8 +349,8 @@ enum RecordsCheck {
         let ids = bench.records.map(\.id)
         check("nothing to delete at first", item(#selector(BadgeCommands.dtDeleteRecords(_:)), in: bench) == (false, "Delete Record"))
         bench.controller.selectRecords([ids[0], ids[1]])
-        check("Delete Records with several", item(#selector(BadgeCommands.dtDeleteRecords(_:)), in: bench) == (true, "Delete Records"))
-        check("Duplicate Records with several", item(#selector(BadgeCommands.dtDuplicateRecords(_:)), in: bench) == (true, "Duplicate Records"))
+        check("Delete Records with several says how many", item(#selector(BadgeCommands.dtDeleteRecords(_:)), in: bench) == (true, "Delete 2 Records"))
+        check("Duplicate Records with several does too", item(#selector(BadgeCommands.dtDuplicateRecords(_:)), in: bench) == (true, "Duplicate 2 Records"))
         bench.controller.showRecord(ids[2])
         await wait(3) { bench.state.selectedRecordIDs == [ids[2]] }
         check("Duplicate Record with one", item(#selector(BadgeCommands.dtDuplicateRecords(_:)), in: bench) == (true, "Duplicate Record"))
@@ -797,6 +797,14 @@ enum RecordsCheck {
         _ = write((older + "Zdzisław Gołąb,E-033\n").data(using: .windowsCP1250) ?? Data(), to: "Older.csv")
         bench.window.dtRefreshLinkedFile(nil)
         check("and refreshes the same way", await wait(5) { bench.names.contains("Zdzisław Gołąb") }, "\(bench.names)")
+        // Saved again by another app, as Unicode, with and without the mark that says so.
+        for (mark, name) in [("", "Wanda Żuk"), ("\u{FEFF}", "Kazimierz Pióro")] {
+            await endEvent()
+            _ = write(mark + older + "\(name),E-034\n", to: "Older.csv")
+            bench.window.dtRefreshLinkedFile(nil)
+            check("it refreshes when the file has become Unicode\(mark.isEmpty ? "" : " with a mark")", await wait(5) { bench.names.contains(name) } && bench.names.contains("Łucja Żak"), "\(bench.names)")
+        }
+
         let unicode = try? ReadTable.read(write("Name\nŁucja Żak\n", to: "New.csv"))
         check("Unicode needs no asking", unicode?.asksForEncoding == false && unicode?.tables.first?.rows.last?.first?.text == "Łucja Żak")
         bench.end()

@@ -993,6 +993,17 @@ private final class CanvasInteractionCheck {
         undoManager.undo()
         expect(angle() == 10, "changes that pause, with no drag going on, are undo steps of their own", "angle \(angle()) after one undo")
         undoTurns()
+        // When macOS saves the badge in the middle of a drag, there's still more to save after it.
+        controller.beginContinuousGesture()
+        await turn(10)
+        controller.document?.updateChangeCount(.changeCleared)
+        await turn(20)
+        await turn(30)
+        controller.stopContinuousEdit()
+        expect(controller.document?.hasUnautosavedChanges == true, "what's changed after a save in the middle of a drag needs saving")
+        undoManager.undo()
+        expect(angle() == 10 && controller.document?.hasUnautosavedChanges == false, "and is an undo step of its own, back to what was saved", "angle \(angle()) after one undo")
+        undoTurns()
         // A drag cut short (its control gone with the selection, before its end came) doesn't hold later changes together.
         controller.beginContinuousGesture()
         await turn(10)

@@ -16,8 +16,8 @@ nonisolated struct ReadTable: Sendable {
     /// The largest file taken on, in bytes: past the largest the package reads.
     private static let largestFile = 256 << 20
 
-    /// Reads a file's tables, a text file's characters the way someone chose if they did. It can take seconds for a large one:
-    /// call it off the main thread.
+    /// Reads a file's tables, a text file's characters the way someone chose if they did, unless they're plainly Unicode: a linked
+    /// file can have been saved again that way since. It can take seconds for a large one: call it off the main thread.
     static func read(_ file: URL, encoding: TableEncoding? = nil) throws -> ReadTable {
         let isScoped = file.startAccessingSecurityScopedResource()
         defer { if isScoped { file.stopAccessingSecurityScopedResource() } }
@@ -31,17 +31,21 @@ nonisolated struct ReadTable: Sendable {
         } catch {
             throw RecordsProblem.cantOpen(error.localizedDescription)
         }
+        let isText = format == .csv || format == .tsv, detected = isText ? TableFile.detectedEncoding(of: data) : nil
+        let encoding = isUnicode(detected) ? nil : encoding
         var read = ReadTable(fileName: file.lastPathComponent, tables: try TableFile.read(data, format: format, encoding: encoding))
-        if format == .csv || format == .tsv {
+        if isText {
             read.text = data
-            read.encoding = encoding ?? TableFile.detectedEncoding(of: data)
+            read.encoding = encoding ?? detected
             read.isEncodingChosen = encoding != nil
         }
         return read
     }
 
     /// Whether it's worth asking how the characters are stored: Unicode can be told for certain, and the rest can't.
-    var asksForEncoding: Bool { text != nil && (isEncodingChosen || encoding != .utf8 && encoding != .utf16) }
+    var asksForEncoding: Bool { text != nil && (isEncodingChosen || !Self.isUnicode(encoding)) }
+
+    private static func isUnicode(_ encoding: TableEncoding?) -> Bool { encoding == .utf8 || encoding == .utf16 }
 
     /// The same file with its characters read another way.
     func read(as encoding: TableEncoding) -> ReadTable {

@@ -13,8 +13,6 @@ final class RecordTyping {
     private var current: (field: FieldID, records: Set<RecordID>)?
     /// The field being typed in.
     var field: FieldID? { current?.field }
-    /// Whether anything has gone in for `current`.
-    private var hasBegun = false
     private var waiting: (() -> Void)?
     private var timer: Timer?
     private let observers = Observers()
@@ -69,7 +67,6 @@ final class RecordTyping {
             // One step until the typing ends, however long the pauses in it.
             controller.beginContinuousGesture()
             current = (field.id, records)
-            hasBegun = false
         }
         waiting = { [weak self] in self?.apply(value, to: field, of: records) }
         guard records.count > Self.mostAtOnce else { return flush() }
@@ -105,12 +102,6 @@ final class RecordTyping {
 
     private func apply(_ value: String, to field: DataField, of records: Set<RecordID>) {
         guard let controller, controller.data.field(id: field.id) != nil else { return }
-        // When macOS has saved in the middle of the typing, what's typed from there is a step of its own. A step is what tells
-        // the badge there's more to save, both as it's made and as it's undone.
-        if hasBegun, controller.document?.hasUnautosavedChanges == false {
-            controller.stopContinuousEdit()
-            controller.beginContinuousGesture()
-        }
         controller.editContinuously("Change \(field.name)", key: "record.\(field.id)", update: [.data, .content]) { design in
             if records.count == 1, let record = records.first {
                 if let index = design.data.index(ofRecord: record) { design.data.records[index][field.id] = value }
@@ -118,7 +109,6 @@ final class RecordTyping {
                 for index in design.data.records.indices where records.contains(design.data.records[index].id) { design.data.records[index][field.id] = value }
             }
         }
-        hasBegun = true
     }
 }
 

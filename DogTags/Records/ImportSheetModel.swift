@@ -89,6 +89,7 @@ final class ImportSheetModel {
             let read = await Task.detached(priority: .userInitiated) { file.read(as: encoding) }.value
             guard !Task.isCancelled, let self else { return }
             self.file = read
+            self.encoding = read.encoding
             self.look(hasHeader: nil)
         }
     }

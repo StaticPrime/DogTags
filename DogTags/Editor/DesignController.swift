@@ -288,8 +288,11 @@ final class DesignController {
     /// later changes with the same `key`, until the changes stop for a moment (or, for a control being dragged, until
     /// the drag ends: see `beginContinuousGesture`) or anything else is edited, move that step on instead of adding
     /// steps of their own. So undo takes the whole change back, whenever it's chosen.
+    ///
+    /// When macOS saves the badge in the middle, what's changed from there is a step of its own. A step is what tells the
+    /// badge there's more to save, both as it's made and as it's undone.
     func editContinuously(_ actionName: String, key: String, update: DesignUpdate = .content, _ edit: (inout BadgeDesign) -> Void) {
-        if let pending = continuous, pending.key == key {
+        if let pending = continuous, pending.key == key, document?.hasUnautosavedChanges != false {
             var design = self.design
             edit(&design)
             store(design)

@@ -38,11 +38,11 @@ extension BadgeWindowController {
             return isFree
         case #selector(BadgeCommands.dtDuplicateRecords(_:)):
             let ids = controller.commandRecordIDs
-            item.title = ids.count > 1 ? "Duplicate Records" : "Duplicate Record"
+            item.title = ids.count > 1 ? "Duplicate \(ids.count.formatted()) Records" : "Duplicate Record"
             return isFree && !ids.isEmpty
         case #selector(BadgeCommands.dtDeleteRecords(_:)):
             let ids = controller.commandRecordIDs
-            item.title = ids.count > 1 ? "Delete Records" : "Delete Record"
+            item.title = ids.count > 1 ? "Delete \(ids.count.formatted()) Records" : "Delete Record"
             return isFree && !ids.isEmpty
         case #selector(BadgeCommands.dtExportRecords(_:)), #selector(BadgeCommands.dtMatchPhotos(_:)):
             return isFree && !data.records.isEmpty
