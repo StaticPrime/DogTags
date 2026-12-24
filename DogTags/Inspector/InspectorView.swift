@@ -34,6 +34,7 @@ struct InspectorView: View {
             .onAppear {
                 InspectorDebugOptions.runIfRequested(controller)
                 FieldsCheck.runIfRequested()
+                StripeCheck.runIfRequested()
             }
             #endif
     }

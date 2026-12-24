@@ -1,7 +1,7 @@
 import AppKit
 import DogTagsKit
 
-// The Card menu: the side shown, the back, the card's size and orientation, and zones. The changes go through
+// The Card menu: the side shown, the back, the card's size and orientation, zones, and the magnetic stripe. The changes go through
 // `DesignController+Card`, shared with the toolbar and the inspector.
 
 extension BadgeWindowController {
@@ -64,5 +64,29 @@ extension BadgeWindowController {
         guard let kind = commandsValue(of: sender).flatMap(ZoneKind.init(rawValue:)) else { return }
         commandsFinishTyping()
         controller.toggleZone(kind)
+    }
+
+    // MARK: The magnetic stripe
+
+    /// What's written to the card's magnetic stripe, in a sheet. Done, or Remove, is one undo step.
+    @objc func dtEditStripe(_ sender: Any?) {
+        commandsFinishTyping()
+        guard let window, window.attachedSheet == nil else { return }
+        // Anything typed in a panel goes to the badge first.
+        window.makeFirstResponder(canvas)
+        let model = StripeSheetModel(design: controller.design, shown: controller.shownRecord)
+        StripeSheet.present(on: window, model: model) { [weak self] removes in
+            if removes { self?.removeStripe() } else { self?.applyStripe(model) }
+        }
+    }
+
+    /// Puts an edited stripe in the badge.
+    func applyStripe(_ model: StripeSheetModel) {
+        controller.perform(model.actionName) { model.apply(to: &$0) }
+    }
+
+    /// Takes the stripe's data out of the badge. Its place on the card stays marked: the cards still have one.
+    func removeStripe() {
+        controller.perform("Remove Magnetic Stripe") { $0.stripe = nil }
     }
 }
