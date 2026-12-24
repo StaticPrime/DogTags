@@ -13,15 +13,14 @@ import Testing
     private let context = RecordSamples.context()
     private var rows: Int { Self.isTimed ? 5_000 : 200 }
 
-    /// Runs `body` a few times and checks the quickest. It's the thread's own time that's measured, so other work on the Mac
-    /// doesn't count.
+    /// Runs `body` a few times and checks the quickest.
     private func time<Result>(_ name: String, under limit: Double, _ body: () -> Result) -> Result {
         var best = Double.infinity, result: Result
         var runs = 0
         repeat {
-            let start = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
-            result = body()
-            best = min(best, Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - start) / 1e9)
+            var made: Result?
+            best = min(best, WorkTimer.seconds { made = body() })
+            result = made!
             runs += 1
         } while Self.isTimed && runs < 5 && (runs < 2 || best > limit)
         if Self.isTimed {

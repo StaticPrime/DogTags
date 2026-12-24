@@ -253,8 +253,6 @@ import Testing
         #expect(png("https://example.org/{ID Number|0000}", .qr, .screen) == png("000123", .qr, .screen))
         // In print the value is drawn as it's given.
         #expect(png("{ID}", .qr, .print) != png("000123", .qr, .print))
-        #expect(RenderBarcodes.namesField("A{B}") && RenderBarcodes.namesField("{{B}") && RenderBarcodes.namesField("{}{x}"))
-        #expect(!RenderBarcodes.namesField("{}") && !RenderBarcodes.namesField("}{") && !RenderBarcodes.namesField("{ID") && !RenderBarcodes.namesField("{a\nb}"))
     }
 
     // MARK: Cache

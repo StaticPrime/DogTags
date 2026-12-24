@@ -107,6 +107,7 @@ import Testing
         var last = SerialFormat(digits: 1, next: .max)
         #expect(last.take() == String(Int.max) && last.next == .max)
         #expect(SerialFormat(digits: 4).text(for: -12) == "-0012")
+        #expect(SerialFormat(digits: .min).text(for: 12) == "12" && SerialFormat(digits: .max).text(for: 12).count == 30)
     }
 
     @Test func fieldsAreFoundWhateverTheirCase() {

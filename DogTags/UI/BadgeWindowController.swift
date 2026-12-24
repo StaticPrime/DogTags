@@ -84,6 +84,7 @@ final class BadgeWindowController: NSWindowController, NSWindowDelegate, NSMenuI
         if let result = validateRecordItem(item) { return result }
         if let result = validateDataLayerItem(item) { return result }
         if let result = validateBatchItem(item) { return result }
+        if let result = validatePhotoItem(item) { return result }
         return true
     }
 }

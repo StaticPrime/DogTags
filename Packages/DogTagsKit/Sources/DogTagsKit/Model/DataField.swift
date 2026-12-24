@@ -85,7 +85,7 @@ public struct SerialFormat: Hashable, Sendable {
     /// `number` as it's written on a badge.
     public func text(for number: Int) -> String {
         let count = String(number.magnitude)
-        let zeros = String(repeating: "0", count: max(min(digits, 30) - count.count, 0))
+        let zeros = String(repeating: "0", count: max(min(max(digits, 0), 30) - count.count, 0))
         return prefix + (number < 0 ? "-" : "") + zeros + count + suffix
     }
 

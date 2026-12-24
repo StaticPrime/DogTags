@@ -10,29 +10,13 @@ enum RenderBarcodes {
     static func draw(_ barcode: BarcodeContent, size: CGSize, dotsPerMillimeter: Double?, showsProblems: Bool, in context: CGContext) {
         guard size.width > 0, size.height > 0, size.width.isFinite, size.height.isFinite else { return }
         // A design shown without a record still names its fields. A code of the right kind stands in for theirs.
-        let value = showsProblems && namesField(barcode.value) ? BarcodeEncoder.sample(for: barcode.symbology) : barcode.value
+        let value = showsProblems && !FieldTokens.tokens(in: barcode.value).isEmpty ? BarcodeEncoder.sample(for: barcode.symbology) : barcode.value
         switch RenderBarcodeCache.shared.code(value, symbology: barcode.symbology, correction: barcode.correction) {
         case let .success(code):
             draw(code, barcode: barcode, size: size, dotsPerMillimeter: dotsPerMillimeter, in: context)
         case let .failure(error):
             if showsProblems { drawProblem(error, size: size, in: context) }
         }
-    }
-
-    /// Whether some text has a field's token in it, "{ID}": braces round a name, which has no braces or line breaks itself.
-    static func namesField(_ value: String) -> Bool {
-        var length: Int?
-        for scalar in value.unicodeScalars {
-            switch scalar {
-            case "{": length = 0
-            case "}":
-                if let length, length > 0 { return true }
-                length = nil
-            case "\n", "\r": length = nil
-            default: length = length.map { $0 + 1 }
-            }
-        }
-        return false
     }
 
     private static func draw(_ code: RenderBarcode, barcode: BarcodeContent, size: CGSize, dotsPerMillimeter: Double?, in context: CGContext) {

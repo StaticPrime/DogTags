@@ -205,21 +205,14 @@ struct TableHostileTests {
             }
         })
         var data = Data(), tables: [DataTable] = []
-        let writing = try processorSeconds { data = try TableFile.write(table, format: format) }
-        let reading = try processorSeconds { tables = try TableFile.read(data, format: format) }
+        let writing = try WorkTimer.seconds { data = try TableFile.write(table, format: format) }
+        let reading = try WorkTimer.seconds { tables = try TableFile.read(data, format: format) }
         print("\(table.cellCount) cells of \(format): \(data.count >> 10) KB, written in \(writing) seconds, read in \(reading) seconds")
         #expect(tables[0].texts == table.texts)
-        // About a quarter of a second at most on a Mac at rest, and over one on a busy Mac's slower cores.
+        // About a quarter of a second at most on a Mac at rest.
         #if !DEBUG
-        #expect(reading < 3)
-        #expect(writing < 3)
+        #expect(reading < 1, "read in \(reading) seconds")
+        #expect(writing < 1, "written in \(writing) seconds")
         #endif
-    }
-
-    /// The time this thread spends working, without its waits for other tests and apps.
-    private func processorSeconds(_ work: () throws -> Void) rethrows -> Double {
-        let start = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
-        try work()
-        return Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - start) / 1e9
     }
 }
