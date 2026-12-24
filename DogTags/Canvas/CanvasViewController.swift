@@ -8,7 +8,8 @@ final class CanvasViewController: NSViewController {
     private(set) var scrollView: CanvasScrollView!
     private(set) var canvas: CardCanvasView!
     private var zoomControl: ZoomControl!
-    private var zoomControlCenter: NSLayoutConstraint!
+    private var recordNavigator: RecordNavigator!
+    private var controlsCenter: NSLayoutConstraint!
     /// The size of what's visible when the canvas was last sized to it.
     private var sizedForVisible = NSSize.zero
 
@@ -53,23 +54,42 @@ final class CanvasViewController: NSViewController {
         zoomControl.onFit = { [weak self] in self?.zoomToFit() }
         self.zoomControl = zoomControl
 
+        let recordNavigator = RecordNavigator()
+        recordNavigator.scrollTarget = scrollView
+        recordNavigator.dropTarget = canvas
+        recordNavigator.onPrevious = { [weak self] in self?.controller.stepRecord(by: -1) }
+        recordNavigator.onNext = { [weak self] in self?.controller.stepRecord(by: 1) }
+        recordNavigator.onToggle = { [weak self] in self?.controller.toggleShownRecord() }
+        self.recordNavigator = recordNavigator
+        // Side by side in the middle; the record's control goes away for a badge with no records.
+        let controls = NSStackView(views: [recordNavigator, zoomControl])
+        controls.orientation = .horizontal
+        controls.spacing = 10
+        // Weaker than the width the record's name asks for, so the name is only cut short when there's no room.
+        controls.setHuggingPriority(.init(1), for: .horizontal)
+        controls.translatesAutoresizingMaskIntoConstraints = false
+
         let area = CanvasAreaView()
         scrollView.translatesAutoresizingMaskIntoConstraints = false
         area.addSubview(scrollView)
-        area.addSubview(zoomControl)
-        zoomControlCenter = zoomControl.centerXAnchor.constraint(equalTo: scrollView.centerXAnchor)
+        area.addSubview(controls)
+        controlsCenter = controls.centerXAnchor.constraint(equalTo: scrollView.centerXAnchor)
         NSLayoutConstraint.activate([
             // Below the toolbar, so the rulers are too.
             scrollView.topAnchor.constraint(equalTo: area.safeAreaLayoutGuide.topAnchor),
             scrollView.leadingAnchor.constraint(equalTo: area.leadingAnchor),
             scrollView.trailingAnchor.constraint(equalTo: area.trailingAnchor),
             scrollView.bottomAnchor.constraint(equalTo: area.bottomAnchor),
-            zoomControlCenter,
-            zoomControl.bottomAnchor.constraint(equalTo: scrollView.bottomAnchor, constant: -Self.zoomControlInset),
+            controlsCenter,
+            controls.bottomAnchor.constraint(equalTo: scrollView.bottomAnchor, constant: -Self.zoomControlInset),
+            // In a narrow window the record's name gives way.
+            controls.leadingAnchor.constraint(greaterThanOrEqualTo: scrollView.leadingAnchor, constant: CanvasRulerView.thickness + Self.zoomControlInset),
+            controls.trailingAnchor.constraint(lessThanOrEqualTo: scrollView.trailingAnchor, constant: -Self.zoomControlInset),
         ])
         view = area
         updateRulers()
         updateZoomControl()
+        updateRecordNavigator()
         #if DEBUG
         Self.applyDebugLaunchOptions(to: self)
         #endif
@@ -172,14 +192,24 @@ final class CanvasViewController: NSViewController {
         zoomControl?.update(zoom: state.zoom, canZoomIn: canZoomIn, canZoomOut: canZoomOut)
     }
 
+    /// Shows which record is on the card, if the badge has any.
+    private func updateRecordNavigator() {
+        let data = controller.data
+        recordNavigator?.isHidden = data.records.isEmpty
+        guard !data.records.isEmpty else { return }
+        let shown = controller.shownRecord
+        recordNavigator?.update(title: shown.map { data.title(of: $0) }, index: shown.flatMap { data.index(ofRecord: $0.id) },
+                                count: data.records.count)
+    }
+
     // MARK: Rulers
 
     /// Shows or hides the rulers as View ▸ Show Rulers says, and redraws them (after the units change, say).
     func updateRulers() {
         let shows = state.overlays.showsRulers
         if scrollView.rulersVisible != shows { scrollView.rulersVisible = shows }
-        // The zoom control sits in the middle of the canvas, not of the canvas and the left ruler.
-        zoomControlCenter?.constant = shows ? CanvasRulerView.thickness / 2 : 0
+        // The controls sit in the middle of the canvas, not of the canvas and the left ruler.
+        controlsCenter?.constant = shows ? CanvasRulerView.thickness / 2 : 0
         scrollView.horizontalRulerView?.needsDisplay = true
         scrollView.verticalRulerView?.needsDisplay = true
     }
@@ -211,6 +241,7 @@ final class CanvasViewController: NSViewController {
             if state.zoomIsFit { zoomToFit() } else { sizeCanvas() }
             updateRulers()
         }
+        if !update.isDisjoint(with: [.data, .record]) { updateRecordNavigator() }
         canvas.textEditingDidUpdate(update)
     }
 

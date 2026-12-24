@@ -40,7 +40,7 @@ final class BadgeDocument: NSDocument {
             apply(file)
         }
         #if DEBUG
-        if fileURL == nil, DebugLaunchOptions.wantsSample, design == .blank() { design = SampleDesign.make() }
+        if fileURL == nil, design == .blank(), let sample = DebugLaunchOptions.sample { design = sample }
         #endif
         addWindowController(BadgeWindowController(document: self))
     }

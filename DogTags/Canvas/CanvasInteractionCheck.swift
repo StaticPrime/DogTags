@@ -948,7 +948,7 @@ private final class CanvasInteractionCheck {
         undoTyping()
 
         // A picture dropped on the zoom control lands on the card under it.
-        let zoomControl = window.canvasController.view.subviews.first { $0 is ZoomControl }
+        let zoomControl = window.canvasController.view.subviews.flatMap { [$0] + $0.subviews }.first { $0 is ZoomControl }
         let layersBefore = side.layers.count
         let controlPoint = zoomControl.map { $0.convert(NSPoint(x: $0.bounds.midX, y: $0.bounds.midY), to: nil) } ?? .zero
         let accepted = zoomControl?.performDragOperation(CheckDraggingInfo(pasteboard: pasteboard, location: controlPoint, window: canvas.window))
@@ -1059,7 +1059,7 @@ private final class CanvasInteractionCheck {
         type("Typed", into: nameID, on: window.canvas)
         await pause()
         window.window?.performClose(nil)
-        await pause(0.4)
+        for _ in 1...30 where !document.windowControllers.isEmpty { await pause(0.1) }
         expect(document.windowControllers.isEmpty, "a badge closed while typing closes")
         return parts
     }

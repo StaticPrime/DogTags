@@ -1,7 +1,8 @@
 import DogTagsKit
 import SwiftUI
 
-/// The inspector: the selected layers' settings, or the card's when nothing is selected.
+/// The inspector: the selected layers' settings, or the card's when nothing is selected. While the sidebar shows records,
+/// it shows the selected record's values instead of the card.
 ///
 /// Arrange and Layer show for any selection; Text, Shape and Image show when every selected layer is of that kind.
 /// Settings the selected layers don't share show as mixed (an empty field, "Mixed", a dash) until a value is chosen
@@ -18,8 +19,14 @@ struct InspectorView: View {
 
     var body: some View {
         let _ = controller.state.revision
-        InspectorPanel(controller: controller, shown: held.shown(for: controller), constrainsProportions: $constrainsProportions)
-            .equatable()
+        Group {
+            if controller.state.sidebarTab == .records, !controller.hasSelection, !controller.state.selectedRecordIDs.isEmpty {
+                RecordInspector(controller: controller)
+            } else {
+                InspectorPanel(controller: controller, shown: held.shown(for: controller), constrainsProportions: $constrainsProportions)
+                    .equatable()
+            }
+        }
             // For the fields, which drop what's typed in them when the badge is reverted.
             .environment(controller.state)
             #if DEBUG

@@ -17,6 +17,7 @@ extension DesignController {
         guard id != state.shownRecordID else { return }
         stopContinuousEdit()
         state.shownRecordID = id
+        if let id { state.lastShownRecordID = id }
         notify(.record)
     }
 
@@ -30,6 +31,13 @@ extension DesignController {
             return
         }
         showRecord(records[min(max(shown + offset, 0), records.count - 1)].id)
+    }
+
+    /// Switches the card between the design and a record: the one shown last or selected, or else the first.
+    func toggleShownRecord() {
+        guard state.shownRecordID == nil else { return showRecord(nil) }
+        let last = state.lastShownRecordID.flatMap { data.record(id: $0)?.id }
+        showRecord(last ?? selectedRecords.first?.id ?? data.records.first?.id)
     }
 
     /// The records selected in the list, in the list's order.

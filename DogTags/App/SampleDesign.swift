@@ -33,5 +33,42 @@ enum SampleDesign {
         let back = CardSide(background: .solid(RGBAColor(hex: "#F3F6FA")!), layers: [note], zones: [Zone(kind: .magneticStripe)])
         return BadgeDesign(front: front, back: back, guides: [Guide(axis: .vertical, position: 33)])
     }
+
+    /// The sample made for people: its name, title and number are fields, with a photo, an expiry date, a barcode and a star
+    /// only managers get, and `count` invented records (with no photos). `-DTSampleRecords 120` opens with it.
+    static func makeWithRecords(_ count: Int) -> BadgeDesign {
+        var design = make()
+        let first = DataField(name: "First Name"), last = DataField(name: "Last Name"), title = DataField(name: "Job Title")
+        let department = DataField(name: "Department"), issued = DataField(name: "Issued", kind: .date)
+        let name = DataField(name: "Full Name", kind: .computed, formula: .combined("{First Name} {Last Name}"))
+        let number = DataField(name: "ID Number", kind: .serial, serial: SerialFormat(prefix: "E-", digits: 5, next: 101))
+        let expires = DataField(name: "Expires", kind: .computed, formula: .dateAfter(field: issued.id, years: 2, months: 0, days: 0))
+        let photo = DataField(name: "Photo", kind: .picture)
+        var data = BadgeData(fields: [first, last, title, department, number, issued, name, expires, photo])
+        let firsts = ["Ana", "Bo", "Chidi", "Dana", "Emre", "Fatima", "Goran", "Hana", "Ivo", "Jun", "Katarzyna", "Lars"]
+        let lasts = ["Silva", "Chen", "Okafor", "Whitfield-Montgomery", "Yılmaz", "Haddad", "Novak", "Sato", "Marek", "Park", "Lind"]
+        let jobs = ["Engineer", "Manager", "Designer", "Nurse", "Technician"], departments = ["Research", "Security", "Front Desk"]
+        data.records = (0..<max(count, 0)).map { index in
+            var record = data.makeRecord()
+            record[first.id] = firsts[index % firsts.count]
+            record[last.id] = lasts[index % lasts.count]
+            record[title.id] = jobs[index % jobs.count]
+            record[department.id] = departments[index % departments.count]
+            record[issued.id] = String(format: "2026-%02d-%02d", index % 12 + 1, index % 28 + 1)
+            return record
+        }
+        design.data = data
+        let texts = ["Name": "{Full Name}", "Title": "{Job Title}", "ID Number": "ID {ID Number}"]
+        design.front.layers = design.front.layers.map { layer in
+            var layer = layer
+            if let text = texts[layer.name] { layer.text?.string = text }
+            if layer.name == "Photo Frame" { layer.content = .placeholder(PlaceholderContent(field: photo.id, mask: .roundedRectangle, maskCornerRadius: 2)) }
+            if layer.name == "Seal" { layer.rule = VisibilityRule(conditions: [RuleCondition(field: title.id, test: .equals, value: "Manager")]) }
+            return layer
+        }
+        design.back?.layers.append(Layer(name: "Barcode", content: .barcode(BarcodeContent(symbology: .code128, value: "{ID Number}")),
+                                         placement: Placement(x: 17.8, y: 38, width: 50, height: 12)))
+        return design
+    }
 }
 #endif

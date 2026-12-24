@@ -5,15 +5,22 @@ import SwiftUI
 
 /// Launch arguments used during development to check the app without clicking through it:
 ///
-/// - `-DTSample YES` fills new badges with a sample design (front and back).
+/// - `-DTSample YES` fills new badges with a sample design (front and back); `-DTSampleRecords 120` fills them with one that
+///   has fields and 120 invented people.
 /// - `-DTOpenFile name.dogtags` opens a file from the app's temporary folder.
 /// - `-DTSnapshot name.png` writes a PNG of the front window to the app's temporary folder and quits; with
 ///   `-DTSnapshotPrint YES` it's also printed as base64 after `DTSnapshotData: `, since the sandbox container can't be
 ///   read from outside. `-DTBehind colors` (or dark) puts a window of the app's own under the pictured one, for glass.
 /// - `-DTWindowWidth 1200 -DTWindowHeight 800`, `-DTZoom 4` (400%), `-DTSide back`, `-DTSelect 2` (the second
-///   layer from the back), `-DTAppearance dark`, `-DTHideSidebar YES`, `-DTHideInspector YES`.
+///   layer from the back), `-DTAppearance dark`, `-DTHideSidebar YES`, `-DTHideInspector YES`, `-DTSidebarTab records`, `-DTShowRecord 3` (the third
+///   record on the card, and selected in the list).
 enum DebugLaunchOptions {
-    static var wantsSample: Bool { UserDefaults.standard.bool(forKey: "DTSample") }
+    /// The sample design asked for, if one was.
+    static var sample: BadgeDesign? {
+        let records = UserDefaults.standard.integer(forKey: "DTSampleRecords")
+        if records > 0 { return SampleDesign.makeWithRecords(records) }
+        return UserDefaults.standard.bool(forKey: "DTSample") ? SampleDesign.make() : nil
+    }
     /// The window `-DTOpenFile` opened, which the other options then act on.
     static var openedWindow: BadgeWindowController?
 
@@ -43,6 +50,12 @@ enum DebugLaunchOptions {
             if defaults.bool(forKey: "DTHideSidebar") { controller.sidebarItem.isCollapsed = true }
             if defaults.bool(forKey: "DTHideInspector") { controller.inspectorItem.isCollapsed = true }
             if defaults.string(forKey: "DTSide") == "back" { controller.controller.showSide(.back) }
+            if let tab = defaults.string(forKey: "DTSidebarTab").flatMap(SidebarTab.init(rawValue:)) { controller.state.sidebarTab = tab }
+            let record = defaults.integer(forKey: "DTShowRecord"), records = controller.controller.data.records
+            if record > 0, records.indices.contains(record - 1) {
+                controller.controller.showRecord(records[record - 1].id)
+                controller.controller.selectRecords([records[record - 1].id])
+            }
             let zoom = defaults.double(forKey: "DTZoom")
             if zoom > 0 { controller.canvasController.setZoom(zoom) }
             let index = defaults.integer(forKey: "DTSelect")

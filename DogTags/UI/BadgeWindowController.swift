@@ -2,7 +2,7 @@ import AppKit
 import DogTagsKit
 import SwiftUI
 
-/// A badge's window: the layers list on the left, the card in the middle, the inspector on the right, and the toolbar
+/// A badge's window: the layers and records lists on the left, the card in the middle, the inspector on the right, and the toolbar
 /// over them. The window controller is in every menu command's responder chain; each part of the window adds its own
 /// commands in an extension beside this file.
 final class BadgeWindowController: NSWindowController, NSWindowDelegate, NSMenuItemValidation {
@@ -41,7 +41,7 @@ final class BadgeWindowController: NSWindowController, NSWindowDelegate, NSMenuI
 
     private func buildSplitView() {
         let split = NSSplitViewController()
-        let sidebarHost = NSHostingController(rootView: SidebarView(controller: controller))
+        let sidebarHost = NSHostingController(rootView: SidebarTabs(controller: controller))
         sidebarHost.sizingOptions = []
         let sidebar = NSSplitViewItem(sidebarWithViewController: sidebarHost)
         sidebar.minimumThickness = 200
@@ -80,6 +80,10 @@ final class BadgeWindowController: NSWindowController, NSWindowDelegate, NSMenuI
         if let result = validateViewItem(item) { return result }
         if let result = validateCommandItem(item) { return result }
         if let result = validateOutputItem(item) { return result }
+        if let result = validateShownRecordItem(item) { return result }
+        if let result = validateRecordItem(item) { return result }
+        if let result = validateDataLayerItem(item) { return result }
+        if let result = validateBatchItem(item) { return result }
         return true
     }
 }

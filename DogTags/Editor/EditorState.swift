@@ -77,6 +77,8 @@ final class EditorState {
     var sidebarTab = SidebarTab.layers
     /// The record the card shows; nil shows the design itself. Set with `DesignController.showRecord`.
     var shownRecordID: RecordID?
+    /// The record shown last, to go back to after looking at the design.
+    @ObservationIgnored var lastShownRecordID: RecordID?
     /// Records selected in the list. Set with `DesignController.selectRecords`.
     var selectedRecordIDs: Set<RecordID> = []
     /// True while text is being typed on the canvas.
