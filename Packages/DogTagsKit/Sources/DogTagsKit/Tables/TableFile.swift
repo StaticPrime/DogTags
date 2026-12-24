@@ -68,11 +68,15 @@ public enum TableFile {
     /// errors are empty, and a number shown with zeros in front ("00123") is text, as it's shown. A formula that was never
     /// worked out has no result to read, and is empty.
     ///
+    /// `encoding` says how a text file's characters are stored; without it, that's worked out (see `detectedEncoding`). With
+    /// the wrong one the text comes out garbled, with U+FFFD for whatever can't be read, but nothing is thrown for it.
+    /// Spreadsheets say it themselves, so it makes no difference to them.
+    ///
     /// Throws a `TableFileError`, and takes time in proportion to the file: read large ones off the main thread.
-    public static func read(_ data: Data, format: TableFormat) throws -> [DataTable] {
+    public static func read(_ data: Data, format: TableFormat, encoding: TableEncoding? = nil) throws -> [DataTable] {
         do {
             let tables = switch format {
-            case .csv, .tsv: [try TableText.read(data)]
+            case .csv, .tsv: [try TableText.read(data, encoding: encoding)]
             case .xlsx: try XLSXReader.read(data)
             case .ods: try ODSReader.read(data)
             }
@@ -82,6 +86,12 @@ public enum TableFile {
         } catch {
             throw friendly(error, format: format)
         }
+    }
+
+    /// How a text file's characters are stored, as `read` works it out; nil for a file that isn't text, such as a workbook.
+    /// With only a few names in a file it can be wrong, so let people choose another when they see it is.
+    public static func detectedEncoding(of data: Data) -> TableEncoding? {
+        data.count <= TableLimits.fileSize ? TableTextEncoding.detect(data) : nil
     }
 
     /// A file with this one sheet, its first row in bold and its columns wide enough to read. Dates and numbers are written as

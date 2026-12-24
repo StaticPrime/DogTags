@@ -127,14 +127,18 @@ public struct LinkedSource: Hashable, Sendable {
     public var fileName: String
     /// The sheet the records come from, in a file with more than one.
     public var sheetName: String?
+    /// How a text file's characters are stored, when someone chose it; nil to work it out each time.
+    public var encoding: TableEncoding?
     /// How its columns go into the fields, and how rows find their records.
     public var options: ImportOptions
     public var refreshed: Date?
 
-    public init(id: UUID = UUID(), fileName: String, sheetName: String? = nil, options: ImportOptions, refreshed: Date? = nil) {
+    public init(id: UUID = UUID(), fileName: String, sheetName: String? = nil, encoding: TableEncoding? = nil, options: ImportOptions,
+                refreshed: Date? = nil) {
         self.id = id
         self.fileName = fileName
         self.sheetName = sheetName
+        self.encoding = encoding
         self.options = options
         self.refreshed = refreshed
     }
@@ -207,12 +211,12 @@ extension RecordPicture: Codable {
 }
 
 extension LinkedSource: Codable {
-    private enum CodingKeys: String, CodingKey { case id, fileName, sheetName, options, refreshed }
+    private enum CodingKeys: String, CodingKey { case id, fileName, sheetName, encoding, options, refreshed }
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         self.init(id: container.decode(.id, or: UUID()), fileName: try container.decode(String.self, forKey: .fileName),
-                  sheetName: container.decode(.sheetName, or: nil), options: try container.decode(ImportOptions.self, forKey: .options),
-                  refreshed: container.decode(.refreshed, or: nil))
+                  sheetName: container.decode(.sheetName, or: nil), encoding: container.decode(.encoding, or: nil),
+                  options: try container.decode(ImportOptions.self, forKey: .options), refreshed: container.decode(.refreshed, or: nil))
     }
 }

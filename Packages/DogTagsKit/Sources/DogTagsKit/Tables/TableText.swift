@@ -11,9 +11,9 @@ enum TableText {
     /// The rows of a text file, every cell just as it's written. Quoted fields may hold separators, doubled quotes and
     /// line breaks, which become "\n". A quote that's never closed is an ordinary character, so one stray quote can't
     /// swallow the rows after it.
-    static func read(_ data: Data) throws -> DataTable {
+    static func read(_ data: Data, encoding: TableEncoding? = nil) throws -> DataTable {
         guard data.count <= TableLimits.fileSize else { throw TableFileError.tooLarge }
-        guard var text = TableTextEncoding.decode(data) else { throw MalformedTablePart() }
+        guard var text = TableTextEncoding.decode(data, as: encoding) else { throw MalformedTablePart() }
         return try text.withUTF8 { bytes in
             let declared = declaredSeparator(in: bytes)
             return try table(in: bytes, from: declared?.start ?? 0, separator: declared?.separator ?? likelySeparator(in: bytes))
