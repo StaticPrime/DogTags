@@ -74,15 +74,21 @@ extension PrintCheck {
             let bench = PrintBench.open(PrintBench.design(people: 2)), document = bench.document, controller = bench.window.controller!, window = bench.window.window!
             let file = PrintBench.folder.appendingPathComponent("Undone \(undoesFirst).dogtags"), person = controller.data.records[0], field = controller.data.fields[0].id
             let order = undoesFirst ? "undoing, then printing" : "printing, then undoing"
-            // Undo steps end with the event they're made in.
-            func rest() async { try? await Task.sleep(for: .milliseconds(150)) }
+            // Undo steps end with the event they're made in, and with nobody at the Mac there may be none: a step still open when the save
+            // begins would count as a change after it.
+            func rest() async {
+                NSEvent.otherEvent(with: .applicationDefined, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil, subtype: 0, data1: 0, data2: 0)
+                    .map { NSApp.postEvent($0, atStart: false) }
+                try? await Task.sleep(for: .milliseconds(150))
+            }
             controller.setValue("Zoe Lind", for: field, in: person.id)
             await rest()
             let isSaved = await withCheckedContinuation { saved in
                 document.save(to: file, ofType: BadgeFile.typeIdentifier, for: .saveAsOperation) { saved.resume(returning: $0 == nil) }
             }
             await rest()
-            check("a badge that's saved has nothing to save", isSaved && !document.isDocumentEdited && !document.hasUnautosavedChanges)
+            check("a badge that's saved has nothing to save", isSaved && !document.isDocumentEdited && !document.hasUnautosavedChanges,
+                  "\(isSaved), \(document.isDocumentEdited), \(document.hasUnautosavedChanges)")
             if undoesFirst { document.undoManager?.undo() }
             await rest()
             document.editHistory { $0.jobs.append(PrintJob(printer: "Card Printer", sides: [.front], records: [PrintedRecord(id: person.id, name: "Zoe Lind")])) }
