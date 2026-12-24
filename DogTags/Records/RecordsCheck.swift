@@ -1066,6 +1066,23 @@ enum RecordsCheck {
         try? await Task.sleep(for: .milliseconds(500))
         check("and nothing's added", bench.records.allSatisfy { $0.pictures.isEmpty })
 
+        // A photo that was still coming in when the sheet opened.
+        guard let late = await open() else { return check("the sheet opens once more", false) }
+        guard let photo = try? RecordPhotoImport.photo(from: SyntheticPerson.jpeg(SyntheticPerson.picture(width: 500, height: 500))) else { return check("a photo", false) }
+        bench.controller.keepPhoto(photo, at: .field(Bench.photo.id), in: bench.records[1].id, actionName: "Choose Photo")
+        let theirs = bench.records[1].pictures[Bench.photo.id]
+        if let file = late.matched.first(where: { late.owners[$0.id] == bench.records[0].id }), let spare = late.files.first(where: { late.spares[$0.id] == bench.records[0].id }) {
+            late.drop(file.id)
+            check("a second file isn't one once the first is left out", late.spares[spare.id] == nil)
+            late.give(file.id, to: bench.records[0].id)
+        } else { check("a second file", false) }
+        try? await Task.sleep(for: .milliseconds(150))
+        press("\r", 36, in: bench.sheet)
+        let skipped = await answer("OK", in: bench, seconds: 15)
+        check("it isn't replaced unasked", theirs != nil && bench.records[1].pictures[Bench.photo.id] == theirs && bench.records[0].pictures[Bench.photo.id] != nil)
+        check("and that's mentioned", skipped?.contains("has a photo already") == true, skipped ?? "no alert")
+        await endEvent()
+
         // A folder dropped on the list, and one without pictures.
         let before = recordsMatchModel
         check("a folder is dropped on the list", drop([photos as NSURL], onRow: nil, in: bench))

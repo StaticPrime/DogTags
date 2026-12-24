@@ -412,13 +412,20 @@ extension BadgeWindowController {
             MatchPhotosSheet(model: model, listHeight: Self.recordsListHeight(in: window, besides: 236), add: { [weak self] in
                 model.start { outcome in
                     close()
-                    self?.recordsKeepPhotos(outcome, at: model.destination)
+                    self?.recordsKeepPhotos(outcome, at: model.destination, replaces: model.replaces)
                 }
             }, cancel: close)
         }
     }
 
-    private func recordsKeepPhotos(_ outcome: MatchPhotosModel.Outcome, at destination: PictureDestination) {
+    private func recordsKeepPhotos(_ outcome: MatchPhotosModel.Outcome, at destination: PictureDestination, replaces: Bool) {
+        var outcome = outcome
+        // A photo dropped just before the sheet opened can come in while it's up.
+        if !replaces, case let .field(field) = destination {
+            let filled = Set(controller.data.records.filter { $0.pictures[field] != nil }.map(\.id))
+            outcome.failures += outcome.photos.filter { filled.contains($0.record) }.map { ($0.photo.name ?? "Photo", "The person has a photo already.") }
+            outcome.photos.removeAll { filled.contains($0.record) }
+        }
         if !outcome.photos.isEmpty {
             let controller = controller!
             controller.perform(outcome.photos.count == 1 ? "Add Photo" : "Add Photos", update: [.data, .content]) { design in

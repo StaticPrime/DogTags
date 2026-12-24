@@ -87,6 +87,8 @@ final class MatchPhotosModel {
     /// Makes the lists again after a change.
     private func arrange() {
         let used = Set(owners.values)
+        // Nobody's second file once their first is left out, or given to somebody else.
+        spares = spares.filter { used.contains($0.value) }
         func place(_ file: File) -> Int { owners[file.id].flatMap { places[$0] } ?? 0 }
         matched = files.filter { owners[$0.id] != nil }.sorted { (place($0), $0.id) < (place($1), $1.id) }
         unmatchedFiles = files.filter { owners[$0.id] == nil }
