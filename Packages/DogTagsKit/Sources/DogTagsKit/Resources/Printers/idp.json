@@ -21,6 +21,8 @@
             { "id": "YMCKFO", "title": "Color, black, UV and clear coat (YMCKFO)", "front": ["color", "resinBlack", "overlay"], "back": ["color", "resinBlack", "overlay"] },
             { "id": "KO", "title": "Black and clear coat (KO)", "front": ["resinBlack", "overlay"], "back": ["resinBlack", "overlay"] },
             { "id": "K", "title": "Black (K)", "front": ["resinBlack"], "back": ["resinBlack"] },
+            { "id": "BO", "title": "Dye black, for shades of gray, and clear coat (BO)", "front": ["dyeBlack", "overlay"], "back": ["dyeBlack", "overlay"], "also": { "SmartMode": "Standard" } },
+            { "id": "B", "title": "Dye black, for shades of gray (B)", "front": ["dyeBlack"], "back": ["dyeBlack"], "also": { "SmartMode": "Standard" } },
             { "id": "REWRITABLE", "title": "None, for rewritable cards", "front": ["resinBlack"], "back": ["resinBlack"] }
           ]
         },
@@ -58,7 +60,7 @@
         "The clear coat covers the whole card, whatever the driver’s own settings say.",
         "Printing both sides with a YMCKO ribbon uses two sets of its panels for each card.",
         "A half panel ribbon (hYMCKO) prints color on only part of the card.",
-        "Dye black ribbons (B and BO) aren’t offered, because the driver prints nothing with them.",
+        "In other apps, dye black ribbons (B and BO) print only with the driver’s print mode set to Standard.",
         "The YMC ribbon isn’t offered, because the driver stops before it prints.",
         "The driver leaves the UV panel of a YMCKFO ribbon empty."
       ]

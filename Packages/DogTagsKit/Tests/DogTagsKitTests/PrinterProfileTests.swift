@@ -117,6 +117,20 @@ struct PrinterProfileTests {
         #expect(profile.match?.model?.id == "a1")
     }
 
+    // MARK: The makers' own files
+
+    /// The SMART driver sends a dye black ribbon nothing unless its print mode is changed too.
+    @Test(arguments: ["B", "BO"]) func dyeBlackRibbonsBringThePrintModeTheyNeed(_ ribbon: String) {
+        var description = PrinterDescription()
+        description.manufacturer = "IDP"
+        description.nickName = "IDP SMART-21 Card Printer"
+        description.options = [Self.option("SmartRibbon", ["YMCKO", "B", "BO"]), Self.option("SmartMode", ["Partial", "Standard"]), Self.option("SmartSide", ["Front", "Both"])]
+        let profile = PrinterProfile.make(name: "Desk", description: description), choices = PrinterChoices([.ribbon: ribbon])
+        #expect(profile.options(for: choices, sides: [.front]) == ["SmartRibbon": ribbon, "SmartMode": "Standard", "SmartSide": "Front"])
+        #expect(profile.options(for: PrinterChoices([.ribbon: "YMCKO"]), sides: [.front])["SmartMode"] == nil)
+        #expect(profile.plan(for: choices)?.front == (ribbon == "BO" ? [.dyeBlack, .overlay] : [.dyeBlack]))
+    }
+
     // MARK: Printers sold both ways
 
     /// A printer sold with and without the part that turns cards over, under one name.
