@@ -54,6 +54,13 @@ extension FieldsCheck {
         canvas.selectNeighborLayer(forward: true)
         check("from a layer that isn't there, Tab goes on to one that is", controller.singleSelectedLayer?.name == "Name", controller.singleSelectedLayer?.name ?? "none")
 
+        bench.window.selectAll(nil)
+        check("Select All leaves out what an employee hasn't", Set(controller.selectedLayerIDs) == Set([ids["Band"]!, ids["Plain"]!, ids["Name"]!]))
+        controller.showRecord(people[0])
+        bench.window.selectAll(nil)
+        check("and takes in everything a visitor has", Set(controller.selectedLayerIDs) == Set(controller.side.layers.map(\.id)))
+        controller.select([])
+
         /// Drags a layer to the right as the mouse does, and says where it came to.
         func drag(_ name: String, by distance: Double) -> Double {
             guard let layer = controller.side.layer(id: ids[name]!), let window = canvas.window else { return .nan }

@@ -16,6 +16,8 @@ public struct FieldDraft: Sendable {
     private let originals: [FieldID: DataField]
     /// The name computed text has for each field: its last one that could be used.
     private var known: [FieldID: String]
+    /// The last name deleted fields had that could be used. What names them on the card is left with that one.
+    private var dropped: [FieldID: String] = [:]
     /// The field being renamed, with the names and formulas from before, so a name's letters along the way ("N", "Na") don't
     /// catch words in braces that were never this field.
     private var renaming: (id: FieldID, known: [FieldID: String], formulas: [FieldID: String])?
@@ -70,6 +72,7 @@ public struct FieldDraft: Sendable {
         renaming = nil
         fields.removeAll { $0.id == id }
         numbered.remove(id)
+        if originals[id] != nil { dropped[id] = known[id] }
         known[id] = nil
         // Another field may have been waiting for its name.
         followNames()
@@ -228,7 +231,7 @@ public struct FieldDraft: Sendable {
     /// Everywhere a field is used: on the card, and by computed fields as they are now.
     public func uses(of id: FieldID) -> [FieldUse] {
         guard let field = field(id) else { return [] }
-        let key = BadgeData.key(for: field.name)
+        let key = BadgeData.key(for: known[id] ?? field.name)
         let computed = fields.filter { other in
             guard other.id != id else { return false }
             switch other.formula {
@@ -257,7 +260,7 @@ public struct FieldDraft: Sendable {
         if !uses.isEmpty { sentences.append("It’s used by \(Wording.list(uses.map(\.place))).") }
         if let lost = lostValues(of: id) { sentences.append(lost) }
         if let link = lostLink(for: id) { sentences.append(link) }
-        if uses.contains(where: \.isNamed), let name = field(id)?.name.trimmed { sentences.append("Where it’s named, {\(name)} stays as typed.") }
+        if uses.contains(where: \.isNamed), let name = known[id]?.trimmed { sentences.append("Where it’s named, {\(name)} stays as typed.") }
         return sentences.isEmpty ? nil : sentences.joined(separator: " ")
     }
 
@@ -310,12 +313,15 @@ public struct FieldDraft: Sendable {
         guard isChanged, canApply else { return current }
         var design = current
         let kept = Set(fields.map(\.id))
-        for id in originals.keys where !kept.contains(id) { design = design.removingField(id) }
-        let changes = fields.compactMap { field in originals[field.id].flatMap { $0.kind == field.kind ? nil : (id: field.id, from: $0.kind, to: field.kind) } }
-        for change in changes where !change.to.isTyped && change.from.isTyped { design.data.source = design.removingField(change.id).data.source }
         // Names can be swapped between fields, so each is first given one no one else has.
         let renamed = fields.filter { field in originals[field.id].map { $0.name != field.name.trimmed } ?? false }
         for (number, field) in renamed.enumerated() { design = design.renamingField(field.id, to: Self.passingName(number)) }
+        for id in originals.keys where !kept.contains(id) {
+            if let name = dropped[id], data.field(named: name) == nil { design = design.renamingField(id, to: name) }
+            design = design.removingField(id)
+        }
+        let changes = fields.compactMap { field in originals[field.id].flatMap { $0.kind == field.kind ? nil : (id: field.id, from: $0.kind, to: field.kind) } }
+        for change in changes where !change.to.isTyped && change.from.isTyped { design.data.source = design.removingField(change.id).data.source }
         var names = Set(fields.map { BadgeData.key(for: $0.name) })
         // A field that came in meanwhile gives way to one named here.
         let others = design.data.fields.filter { originals[$0.id] == nil && !kept.contains($0.id) }

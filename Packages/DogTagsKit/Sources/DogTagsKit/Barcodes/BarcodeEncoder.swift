@@ -148,9 +148,9 @@ public enum BarcodeEncoder {
         switch symbology {
         case .qr, .dataMatrix, .aztec, .pdf417, .code128, .code39, .code93: "000123"
         case .codabar, .interleaved2of5: "123456"
-        case .ean13: "4006381333931"
-        case .ean8: "96385074"
-        case .upcA: "036000291452"
+        case .ean13: "2000000001234"
+        case .ean8: "20001230"
+        case .upcA: "400000001234"
         case .upcE: "01234565"
         }
     }

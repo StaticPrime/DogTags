@@ -88,6 +88,12 @@ extension InspectorSelfCheck {
         check("dates are kept so they mean the same everywhere", layer(photo.id)?.rule?.conditions.last?.value == "2026-06-30", layer(photo.id)?.rule?.conditions.last?.value ?? "")
         check("and shown the Mac's way", InspectorRules.shownValue("2026-06-30", for: ends) != "2026-06-30" && InspectorRules.keptValue(InspectorRules.shownValue("2026-06-30", for: ends), for: ends, test: .equals) == "2026-06-30",
               InspectorRules.shownValue("2026-06-30", for: ends))
+        let rate = DataField(name: "Rate", kind: .number), comma = NSLocale.current.decimalSeparator ?? "."
+        check("whole numbers are too", InspectorRules.shownValue("1.5", for: rate) == "1\(comma)5" && InspectorRules.keptValue("1\(comma)5", for: rate, test: .equals) == "1.5")
+        check("some of a number's letters stay as they're typed", ["1,5", "1.000", "1.5"].allSatisfy {
+            let kept = InspectorRules.keptValue($0, for: rate, test: .contains)
+            return kept == $0 && InspectorRules.shownValue(kept, for: rate, test: .contains) == $0
+        })
         check("the layers go on sharing it", InspectorRules.shared(by: target.current)??.conditions.count == 2)
         InspectorRules.setField(number, at: 0, of: target)
         check("another field brings a value of its own", layer(photo.id)?.rule?.conditions[0].value == "000001" && layer(photo.id)?.rule?.conditions[0].test == .equals)

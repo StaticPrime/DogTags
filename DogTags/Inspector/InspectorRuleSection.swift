@@ -100,7 +100,7 @@ private struct InspectorConditionRow: View {
             // On a line of its own: names and dates need the width.
             if condition.test.needsValue {
                 HStack(spacing: 6) {
-                    InspectorTextField(title: "Value", value: InspectorRules.shownValue(condition.value, for: field)) { typed in
+                    InspectorTextField(title: "Value", value: InspectorRules.shownValue(condition.value, for: field, test: condition.test)) { typed in
                         InspectorRules.edit(target, id) { condition in
                             condition.value = InspectorRules.keptValue(typed, for: fields.first { $0.id == condition.field }, test: condition.test)
                         }
@@ -311,8 +311,9 @@ enum InspectorRules {
         }
     }
 
-    /// A value as it's typed: dates and numbers the way the Mac writes them.
-    nonisolated static func shownValue(_ value: String, for field: DataField?) -> String {
+    /// A value as it's typed: whole dates and numbers the way the Mac writes them.
+    nonisolated static func shownValue(_ value: String, for field: DataField?, test: RuleTest = .equals) -> String {
+        guard comparesWhole(test) else { return value }
         if field?.kind == .number { return BadgeData.shownNumber(from: value) ?? value }
         guard let field, field.isDate, BadgeData.storedDate(from: value) == value else { return value }
         let date = DataField(name: field.name, kind: .date)
@@ -322,7 +323,10 @@ enum InspectorRules {
     /// A typed value as it's kept: whole dates and numbers as records keep them, so they mean the same on every Mac.
     nonisolated static func keptValue(_ typed: String, for field: DataField?, test: RuleTest) -> String {
         let typed = typed.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let field, [.equals, .doesNotEqual, .isLessThan, .isGreaterThan].contains(test) else { return typed }
+        guard let field, comparesWhole(test) else { return typed }
         return BadgeData.storedValue(from: typed, kind: field.isDate ? .date : field.kind)
     }
+
+    /// Whether a test is about a whole value rather than some of its letters, which are kept and shown as they're typed.
+    private nonisolated static func comparesWhole(_ test: RuleTest) -> Bool { [.equals, .doesNotEqual, .isLessThan, .isGreaterThan].contains(test) }
 }

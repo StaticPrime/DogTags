@@ -63,11 +63,11 @@ extension BadgeWindowController {
         controller.deleteSelection()
     }
 
-    /// Selects every layer on the side shown that can be picked on the card: not hidden, not locked. Groups are picked
-    /// whole.
+    /// Selects every layer on the side shown that can be picked on the card: not locked, and not hidden, for the person
+    /// on it either. Groups are picked whole.
     override func selectAll(_ sender: Any?) {
         commandsFinishTyping()
-        controller.select(controller.side.layers.filter { !$0.isHidden && !$0.isLocked }.map(\.id))
+        controller.select(controller.sideAsShown.layers.filter { !$0.isHidden && !$0.isLocked }.map(\.id))
     }
 
     @objc func dtDeselectAll(_ sender: Any?) {

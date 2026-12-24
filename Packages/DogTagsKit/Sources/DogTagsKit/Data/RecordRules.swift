@@ -68,11 +68,11 @@ extension RuleCondition {
         first == second ? .orderedSame : first < second ? .orderedAscending : .orderedDescending
     }
 
-    /// Whether the value matches what's wanted, without case; a date, or text worked out, as it's shown or as it's kept.
+    /// Whether the value matches what's wanted, without case; a date, a number, or text worked out, as it's shown or as it's kept.
     private func matches(_ field: Int, reader: RecordReader, _ test: (String, String) -> Bool) -> Bool {
         let wanted = BadgeData.key(for: value)
         if test(BadgeData.key(for: reader.valueForRules(field)), wanted) { return true }
         if reader.isComputedText(field) { return test(BadgeData.key(for: reader.value(field)), wanted) }
-        return reader.isDate(field) && test(BadgeData.key(for: reader.display(field)), wanted)
+        return (reader.isDate(field) || reader.index.fields[field].kind == .number) && test(BadgeData.key(for: reader.display(field)), wanted)
     }
 }

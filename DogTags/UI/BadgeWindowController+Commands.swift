@@ -22,7 +22,7 @@ extension BadgeWindowController {
         case #selector(paste(_:)):
             return Clipboard.canPaste()
         case #selector(selectAll(_:)):
-            return side.layers.contains { !$0.isHidden && !$0.isLocked }
+            return controller.sideAsShown.layers.contains { !$0.isHidden && !$0.isLocked }
         // Insert
         case #selector(BadgeCommands.dtInsertText(_:)), #selector(BadgeCommands.dtInsertImage(_:)),
              #selector(BadgeCommands.dtInsertShape(_:)), #selector(BadgeCommands.dtInsertGradient(_:)):

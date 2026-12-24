@@ -158,6 +158,26 @@ struct FieldDraftTests {
         #expect(draft.uses(of: badge.full.id).isEmpty)
     }
 
+    @Test func whatNamedADeletedFieldKeepsItsLastName() {
+        let badge = Badge()
+        var draft = FieldDraft(badge.design)
+        draft.rename(badge.first.id, to: "Given")
+        // A name that can't be used isn't the one that stays.
+        draft.rename(badge.first.id, to: "Given{")
+        #expect(draft.uses(of: badge.first.id).count == 2)
+        #expect(draft.deletionWarning(for: badge.first.id)?.hasSuffix("Where it’s named, {First Name} stays as typed.") == true)
+        draft.rename(badge.first.id, to: "Given")
+        #expect(draft.deletionWarning(for: badge.first.id)?.hasSuffix("Where it’s named, {Given} stays as typed.") == true)
+        draft.remove(badge.first.id)
+        // Another field can take the name it had to begin with, and isn't put where the deleted one was.
+        draft.rename(badge.last.id, to: "First Name")
+        let design = draft.applied(to: badge.design, context: S.context())
+        #expect(design.front.layers.first?.text?.string == "{Given} {First Name|upper}")
+        #expect(design.data.field(named: "Full Name")?.formula == .combined("{Given} {First Name}"))
+        #expect(design.data.fields.count == badge.design.data.fields.count - 1 && design.data.field(id: badge.last.id)?.name == "First Name")
+        #expect(badge.text(draft).first == "{Given} SILVA")
+    }
+
     @Test func deletingSaysWhatGoesWithIt() throws {
         var badge = Badge()
         var draft = FieldDraft(badge.design)

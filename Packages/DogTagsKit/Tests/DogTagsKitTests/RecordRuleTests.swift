@@ -38,6 +38,14 @@ import Testing
     }
 
     /// A layer that shows on one Mac shows on all of them.
+    @Test func partsOfANumberMatchItAsItsShownAndAsItsKept() {
+        for (test, part) in [(RuleTest.contains, "1,5"), (.beginsWith, "1,"), (.endsWith, ",5"), (.contains, "1.5"), (.beginsWith, "1."), (.endsWith, ".5")] {
+            #expect(isMet("1.5", test, part, kind: .number, locale: "de_DE"), "\(test) \(part)")
+        }
+        #expect(!isMet("1.5", .doesNotContain, "1,5", kind: .number, locale: "de_DE") && !isMet("1.5", .doesNotContain, "1.5", kind: .number, locale: "de_DE"))
+        #expect(isMet("1.5", .doesNotContain, "1,5", kind: .number, locale: "en_US"))
+    }
+
     @Test(arguments: ["en_US", "de_DE", "fr_FR", "ar_EG", "sv_SE", "de_CH"]) func numbersAreTheSameOnEveryMac(_ locale: String) {
         for kind in [FieldKind.number, .text] {
             #expect(isMet("1.234", .isLessThan, "2", kind: kind, locale: locale) && isMet("1234", .isGreaterThan, "1000", kind: kind, locale: locale))

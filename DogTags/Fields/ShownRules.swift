@@ -23,7 +23,7 @@ nonisolated struct RuleMark: Equatable, Sendable {
         var parts = rule.conditions.map { condition in
             let field = fields.first { $0.id == condition.field }
             let start = "\(field?.name ?? "a missing field") \(InspectorRules.title(of: condition.test, for: field))"
-            return condition.test.needsValue ? "\(start) “\(InspectorRules.shownValue(condition.value, for: field))”" : start
+            return condition.test.needsValue ? "\(start) “\(InspectorRules.shownValue(condition.value, for: field, test: condition.test))”" : start
         }
         if rule.hasUnknownParts { parts.append("something only a newer version of DogTags knows is true") }
         return "Shows when " + parts.joined(separator: rule.match == .all ? " and " : " or ")
