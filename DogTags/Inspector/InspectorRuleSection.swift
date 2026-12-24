@@ -32,9 +32,7 @@ struct InspectorRuleSection: View {
             } else {
                 picker(shared)
                 if case let .some(rule?) = shared {
-                    ForEach(Array(rule.conditions.enumerated()), id: \.element.id) { index, condition in
-                        InspectorConditionRow(target: target, fields: fields, index: index, condition: condition)
-                    }
+                    ForEach(rule.conditions) { InspectorConditionRow(target: target, fields: fields, condition: $0) }
                     if rule.hasUnknownParts {
                         FieldNote("Part of this was made with a newer version of DogTags. This version can’t tell whose badge it’s for, so it’s left off whenever that part would decide. Choosing Always replaces it.",
                                   isProblem: true)
@@ -69,16 +67,17 @@ struct InspectorRuleSection: View {
 private struct InspectorConditionRow: View {
     let target: InspectorTarget
     let fields: [DataField]
-    let index: Int
     let condition: RuleCondition
 
     var body: some View {
-        let target = target, index = index, condition = condition
+        let target = target, fields = fields, condition = condition, id = condition.id
         let field = fields.first { $0.id == condition.field }
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 6) {
-                Picker("Field", selection: Binding(get: { condition.field }, set: { id in
-                    if let field = fields.first(where: { $0.id == id }), id != condition.field { InspectorRules.setField(field, at: index, of: target) }
+                Picker("Field", selection: Binding(get: { condition.field }, set: { chosen in
+                    if let field = fields.first(where: { $0.id == chosen }), chosen != condition.field, let index = InspectorRules.place(of: id, in: target) {
+                        InspectorRules.setField(field, at: index, of: target)
+                    }
                 })) {
                     if field == nil { Text("Missing Field").tag(condition.field) }
                     ForEach(fields) { Text($0.name).tag($0.id) }
@@ -86,12 +85,12 @@ private struct InspectorConditionRow: View {
                 .labelsHidden()
                 .accessibilityLabel("Field")
                 Spacer(minLength: 0)
-                Button { InspectorRules.removeCondition(at: index, from: target) } label: { Image(systemName: "minus.circle") }
+                Button { if let index = InspectorRules.place(of: id, in: target) { InspectorRules.removeCondition(at: index, from: target) } } label: { Image(systemName: "minus.circle") }
                     .buttonStyle(.borderless)
                     .help("Remove this condition")
                     .accessibilityLabel("Remove Condition")
             }
-            Picker("Test", selection: Binding(get: { condition.test }, set: { test in InspectorRules.edit(target, at: index) { $0.test = test } })) {
+            Picker("Test", selection: Binding(get: { condition.test }, set: { test in InspectorRules.edit(target, id) { $0.test = test } })) {
                 ForEach(InspectorRules.tests(for: field?.kind, including: condition.test), id: \.self) { test in
                     Text(InspectorRules.title(of: test, for: field)).tag(test)
                 }
@@ -102,12 +101,14 @@ private struct InspectorConditionRow: View {
             if condition.test.needsValue {
                 HStack(spacing: 6) {
                     InspectorTextField(title: "Value", value: InspectorRules.shownValue(condition.value, for: field)) { typed in
-                        InspectorRules.edit(target, at: index) { $0.value = InspectorRules.keptValue(typed, for: field, test: $0.test) }
+                        InspectorRules.edit(target, id) { condition in
+                            condition.value = InspectorRules.keptValue(typed, for: fields.first { $0.id == condition.field }, test: condition.test)
+                        }
                     }
                     .labelsHidden()
                     if field?.kind != .picture {
                         InspectorRuleValues(controller: target.controller, field: condition.field) { value in
-                            InspectorRules.edit(target, at: index) { $0.value = value }
+                            InspectorRules.edit(target, id) { $0.value = value }
                         }
                     }
                 }
@@ -220,6 +221,17 @@ enum InspectorRules {
             rule.conditions.remove(at: index)
             layer.rule = rule.conditions.isEmpty && !rule.hasUnknownParts ? nil : rule
         }
+    }
+
+    /// Where a condition is now in the layers' rules, by its place in the first of them that has it; nil once it's gone. It may
+    /// have moved since a value was typed for it, as another was taken away.
+    static func place(of condition: UUID, in target: InspectorTarget) -> Int? {
+        target.current.lazy.compactMap { $0.rule?.conditions.firstIndex { $0.id == condition } }.first
+    }
+
+    /// Changes a condition wherever it is by now, and nothing when it's gone.
+    static func edit(_ target: InspectorTarget, _ condition: UUID, _ change: (inout RuleCondition) -> Void) {
+        if let index = place(of: condition, in: target) { edit(target, at: index, change) }
     }
 
     static func edit(_ target: InspectorTarget, at index: Int, _ change: (inout RuleCondition) -> Void) {
