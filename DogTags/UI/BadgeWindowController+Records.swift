@@ -223,7 +223,7 @@ extension BadgeWindowController {
         guard let window else { return }
         let alert = NSAlert()
         alert.messageText = "“\(source.fileName)” can’t be found."
-        alert.informativeText = LinkedFiles.bookmark(for: source.id) == nil ? "It was linked on another Mac. Choose the file on this one to go on refreshing from it."
+        alert.informativeText = LinkedFiles.bookmark(for: source.id) == nil ? "It may have been linked on another Mac. Choose the file on this one to go on refreshing from it."
             : "It may have been deleted, or be on a disk that isn’t connected. The records stay as they are."
         alert.addButton(withTitle: "Locate…")
         alert.addButton(withTitle: "Cancel")
@@ -239,15 +239,14 @@ extension BadgeWindowController {
 
     /// Brings the records up to date with a linked file. One that has just been located is remembered, once it's been read.
     func recordsRefresh(from file: URL, source: LinkedSource, isLocated: Bool = false) async {
-        guard let read = await recordsRead(file) else { return }
+        // It can be unlinked while it's read.
+        guard let read = await recordsRead(file), controller.data.source?.id == source.id else { return }
         var source = source
         source.fileName = read.fileName
-        func remember() { if isLocated { try? LinkedFiles.remember(file, for: source.id) } }
         guard let table = read.table(named: source.sheetName), var options = RecordImport.realigned(source.options, to: table) else {
             // Its columns, or its sheet, aren't the ones it was linked with.
             recordsAsk(about: read, purpose: .remapping(source)) { [weak self] outcome in
-                remember()
-                self?.recordsKeepRefresh(outcome)
+                self?.recordsKeepRefresh(outcome, from: isLocated ? file : nil)
             }
             return
         }
@@ -276,8 +275,7 @@ extension BadgeWindowController {
             source.options = updated
             source.refreshed = Date()
             outcome.data.source = source
-            remember()
-            recordsKeepRefresh(outcome)
+            recordsKeepRefresh(outcome, from: isLocated ? file : nil)
         } catch {}
     }
 
@@ -287,10 +285,18 @@ extension BadgeWindowController {
         return ImportSheetModel.Outcome(data: changed, result: result)
     }
 
-    private func recordsKeepRefresh(_ outcome: ImportSheetModel.Outcome) {
+    /// Puts what a refresh made in the badge, as one undo step. `located` is where the file is, when it has just been found again.
+    private func recordsKeepRefresh(_ outcome: ImportSheetModel.Outcome, from located: URL?) {
         controller.editData("Refresh Records") { $0 = outcome.data }
-        if let source = outcome.data.source { LinkedFiles.note(ImportSummary.outcome(outcome.result), for: source) }
         recordsShowTab()
+        if let source = outcome.data.source {
+            LinkedFiles.note(ImportSummary.outcome(outcome.result), for: source)
+            if let located {
+                do { try LinkedFiles.remember(located, for: source.id) } catch {
+                    return commandsShowProblem("The records are up to date, but DogTags can’t remember where “\(source.fileName)” is.", detail: error.localizedDescription)
+                }
+            }
+        }
         recordsTellAfterwards(outcome.result)
     }
 
