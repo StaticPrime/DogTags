@@ -34,6 +34,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         #if DEBUG
         DebugLaunchOptions.runIfRequested()
         RecordsCheck.runIfRequested()
+        DoctorCheck.runIfRequested()
         AboutWindowController.showIfRequested()
         #endif
     }
@@ -52,4 +53,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc func showSettings(_ sender: Any?) { SettingsWindowController.show() }
+
+    // MARK: The File menu
+
+    /// File ▸ Printer Doctor, with or without a badge open.
+    @objc func showPrinterDoctor(_ sender: Any?) { PrinterDoctorWindowController.show() }
 }

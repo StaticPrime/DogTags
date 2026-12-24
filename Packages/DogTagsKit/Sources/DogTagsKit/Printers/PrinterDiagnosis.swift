@@ -99,7 +99,8 @@ public enum PrinterDiagnosis {
         findings(for: printer, on: host, match: match(printer, in: catalog))
     }
 
-    static func findings(for printer: PrinterReport, on host: PrinterHost, match: CatalogMatch?) -> [PrinterFinding] {
+    /// The same for a printer that has been looked up already; nil for one that isn't in the catalog.
+    public static func findings(for printer: PrinterReport, on host: PrinterHost, match: CatalogMatch?) -> [PrinterFinding] {
         var examination = PrinterExamination(printer: printer, host: host, match: match)
         examination.run()
         // Those that matter as much as each other stay in the order they were found.

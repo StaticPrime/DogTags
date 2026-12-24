@@ -175,14 +175,33 @@ nonisolated enum PrinterScout {
             let name = match.model.map { "\(match.maker.name) \($0.name)" } ?? (device.name.isEmpty ? match.maker.name : device.name)
             var report = PrinterReport(name: name, identity: identity)
             report.isConnected = true
+            report.description = installedDescription(for: match, catalog: catalog)
             return report
         }
+    }
+
+    /// Where makers put the descriptions their drivers bring.
+    static let installedDescriptions = URL(fileURLWithPath: "/Library/Printers/PPDs/Contents/Resources", isDirectory: true)
+
+    /// The driver that's installed for a printer no queue uses yet, so nobody is sent to get it again. A Mac can have thousands of
+    /// descriptions, so only files named after the maker or the model are read.
+    static func installedDescription(for match: CatalogMatch, catalog: PrinterCatalog, in folder: URL = installedDescriptions) -> PrinterDescription? {
+        guard let model = match.model else { return nil }
+        func plain(_ name: String) -> String { name.lowercased().filter { $0.isLetter || $0.isNumber } }
+        let names = Set((match.maker.matches + [match.maker.name, model.name] + model.matches).map(plain)).filter { $0.count > 2 }
+        let files = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
+        let likely = files.filter { file in names.contains { plain(file.lastPathComponent).contains($0) } }.sorted { $0.path < $1.path }
+        for file in likely.prefix(200) {
+            guard let description = contents(of: file).flatMap({ try? PrinterDescription(ppd: $0) }) else { continue }
+            if catalog.match(PrinterIdentity(description))?.model?.id == model.id { return description }
+        }
+        return nil
     }
 
     private static func isQueued(_ device: USBDevice, in reports: [PrinterReport]) -> Bool {
         reports.contains { report in
             guard let address = report.address, address.hasPrefix("usb:") else { return false }
-            if let serial = device.serial, !serial.isEmpty { return address.contains(serial) }
+            if let serial = device.serial, !serial.isEmpty { return (address.removingPercentEncoding ?? address).contains(serial) }
             let name = device.name.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? device.name
             return !name.isEmpty && address.localizedCaseInsensitiveContains(name)
         }
