@@ -116,6 +116,9 @@ public enum PlaceholderKind: String, Codable, CaseIterable, Sendable {
 
 /// When a layer shows, by what's in a person's record: "Show when Department is Security". With no conditions it always
 /// shows. A condition on a field the badge no longer has is passed over.
+///
+/// A file from a newer version can have conditions this one doesn't know. The layer is hidden from everyone they could make a
+/// difference to, rather than shown to people it isn't for, and `BadgeDesign.problems` says so.
 public struct VisibilityRule: Hashable, Sendable {
     public enum Match: String, Codable, CaseIterable, Sendable {
         case all, any
@@ -123,13 +126,41 @@ public struct VisibilityRule: Hashable, Sendable {
         public var title: String { self == .all ? "All" : "Any" }
     }
 
-    public var match: Match
+    public var match: Match {
+        didSet { unknownParts["match"] = nil }
+    }
     public var conditions: [RuleCondition]
+
+    /// The conditions this version doesn't know, and the rule's other parts it doesn't, as the file has them.
+    private(set) var unknownConditions: [UnknownCondition] = []
+    private(set) var unknownParts: [String: JSONValue] = [:]
+
+    /// Whether some of the rule is unknown to this version of DogTags. It's kept in the file until the layer gets another rule.
+    public var hasUnknownParts: Bool { !unknownConditions.isEmpty || !unknownParts.isEmpty }
+
+    /// Whether there's nothing to go by, so the layer always shows.
+    var isEmpty: Bool { conditions.isEmpty && unknownConditions.isEmpty && unknownParts.keys.allSatisfy { $0 == "match" } }
 
     public init(match: Match = .all, conditions: [RuleCondition] = []) {
         self.match = match
         self.conditions = conditions
     }
+
+    /// Lets go of a field the badge no longer has.
+    mutating func remove(_ field: FieldID) {
+        conditions.removeAll { $0.field == field }
+        unknownConditions.removeAll { $0.field == field }
+    }
+
+    func uses(_ field: FieldID) -> Bool {
+        conditions.contains { $0.field == field } || unknownConditions.contains { $0.field == field }
+    }
+}
+
+/// A condition this version doesn't know, as the file has it, and the field it's on when that much can be read.
+struct UnknownCondition: Hashable, Sendable {
+    let field: FieldID?
+    let value: JSONValue
 }
 
 public struct RuleCondition: Identifiable, Hashable, Sendable {
@@ -199,18 +230,79 @@ extension PlaceholderContent: Codable {
 extension VisibilityRule: Codable {
     private enum CodingKeys: String, CodingKey { case match, conditions }
 
+    /// Never throws, since a layer without its rule would show to everyone.
     public init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        self.init(match: container.decode(.match, or: .all), conditions: container.decodeLossyArray(.conditions))
+        self.init()
+        guard let container = try? decoder.container(keyedBy: AnyKey.self) else {
+            unknownParts["rule"] = try JSONValue(from: decoder)
+            return
+        }
+        for key in container.allKeys {
+            switch CodingKeys(stringValue: key.stringValue) {
+            case .match?:
+                if let match = try? container.decode(Match.self, forKey: key) { self.match = match } else { try keep(key, in: container) }
+            case .conditions?:
+                guard let kept = try? container.decode([KeptCondition].self, forKey: key) else {
+                    try keep(key, in: container)
+                    continue
+                }
+                for condition in kept {
+                    switch condition {
+                    case let .known(condition): conditions.append(condition)
+                    case let .unknown(condition): unknownConditions.append(condition)
+                    }
+                }
+            case nil: try keep(key, in: container)
+            }
+        }
+    }
+
+    private mutating func keep(_ key: AnyKey, in container: KeyedDecodingContainer<AnyKey>) throws {
+        unknownParts[key.stringValue] = try container.decode(JSONValue.self, forKey: key)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: AnyKey.self)
+        try container.encode(match, forKey: AnyKey(CodingKeys.match.rawValue))
+        try container.encode(conditions.map(KeptCondition.known) + unknownConditions.map(KeptCondition.unknown),
+                             forKey: AnyKey(CodingKeys.conditions.rawValue))
+        for (name, value) in unknownParts where name != CodingKeys.conditions.rawValue || conditions.isEmpty {
+            try container.encode(value, forKey: AnyKey(name))
+        }
+    }
+
+    private enum KeptCondition: Codable {
+        case known(RuleCondition)
+        case unknown(UnknownCondition)
+
+        private struct FieldProbe: Decodable { var field: FieldID? }
+
+        init(from decoder: Decoder) throws {
+            if let condition = try? RuleCondition(from: decoder) {
+                self = .known(condition)
+            } else {
+                self = .unknown(UnknownCondition(field: (try? FieldProbe(from: decoder))?.field, value: try JSONValue(from: decoder)))
+            }
+        }
+
+        func encode(to encoder: Encoder) throws {
+            switch self {
+            case let .known(condition): try condition.encode(to: encoder)
+            case let .unknown(condition): try condition.value.encode(to: encoder)
+            }
+        }
     }
 }
 
 extension RuleCondition: Codable {
     private enum CodingKeys: String, CodingKey { case id, field, test, value }
 
+    /// Throws for a condition with anything in it that can't be read, as a formula does.
     public init(from decoder: Decoder) throws {
+        try decoder.refuseUnknownKeys(besides: CodingKeys.self)
         let container = try decoder.container(keyedBy: CodingKeys.self)
         self.init(id: container.decode(.id, or: UUID()), field: try container.decode(FieldID.self, forKey: .field),
-                  test: try container.decode(RuleTest.self, forKey: .test), value: container.decode(.value, or: ""))
+                  test: try container.decode(RuleTest.self, forKey: .test),
+                  value: try container.decodeIfPresent(String.self, forKey: .value) ?? "")
     }
 }

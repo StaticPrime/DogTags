@@ -18,15 +18,19 @@ public struct BadgeFileContents: Sendable {
     /// it's been cut short before them. The design opens without them, and saving it over the file would lose them for good,
     /// so the app opens such a badge as an untitled copy.
     public var isMissingRecords: Bool
+    /// Whether a newer version of DogTags wrote the file (see `BadgeDesign.formatVersion`). The design opens with what this one
+    /// knows, but saving it over the file would lose the rest for good, so the app opens it as an untitled copy too.
+    public var isFromNewerVersion: Bool
 
     /// Makes the contents of a badge file.
     public init(design: BadgeDesign, assets: AssetStore, missingAssets: Set<AssetID> = [], history: PrintHistory = PrintHistory(),
-                isMissingRecords: Bool = false) {
+                isMissingRecords: Bool = false, isFromNewerVersion: Bool = false) {
         self.design = design
         self.assets = assets
         self.missingAssets = missingAssets
         self.history = history
         self.isMissingRecords = isMissingRecords
+        self.isFromNewerVersion = isFromNewerVersion
     }
 }
 
@@ -75,9 +79,10 @@ public enum BadgeFileError: Error, LocalizedError, Equatable {
 /// `badge.json` isn't a JSON object with a `formatVersion`, is `notABadge`; a `badge.json` that can't be read (a wrong
 /// checksum, broken compressed data, past the limits) is `damaged`. A picture that can't be read is left out and listed
 /// in `missingAssets`, and the design still opens; so does one whose records or print history can't be read, with
-/// `isMissingRecords` set. The design's numbers are kept to ranges far past anything a badge needs (`DecodingLimits`). An
-/// archive whose central directory is missing or broken (a file cut short, say) is read from its local headers. `ZipLimits`
-/// caps the entry count, each entry's size, the total size and the compression ratio, against zip bombs; writing keeps to the
+/// `isMissingRecords` set. One from a newer version opens with what this one knows, and `isFromNewerVersion` set. The design's
+/// numbers are kept to ranges far past anything a badge needs (`DecodingLimits`). An archive whose central directory is
+/// missing or broken (a file cut short, say) is read from its local headers. `ZipLimits` caps the entry count, each entry's
+/// size, the total size and the compression ratio, against zip bombs; writing keeps to the
 /// same limits, so whatever DogTags saves it can open.
 public enum BadgeFile {
     /// The file name extension, without the dot.
@@ -125,7 +130,7 @@ public enum BadgeFile {
         } catch {
             throw BadgeFileError.damaged("Its design data is corrupt.")
         }
-        guard (try? JSONDecoder().decode(DesignVersionProbe.self, from: json)) != nil else { throw BadgeFileError.notABadge }
+        guard let version = try? JSONDecoder().decode(DesignVersionProbe.self, from: json) else { throw BadgeFileError.notABadge }
         var design: BadgeDesign
         do {
             design = try JSONDecoder.badge.decode(BadgeDesign.self, from: json)
@@ -182,7 +187,8 @@ public enum BadgeFile {
         if !renamed.isEmpty { design.renameAssets(renamed) }
         return BadgeFileContents(design: design, assets: AssetStore(files: files),
                                  missingAssets: design.assetIDs.subtracting(files.keys), history: history,
-                                 isMissingRecords: isMissingRecords)
+                                 isMissingRecords: isMissingRecords,
+                                 isFromNewerVersion: version.formatVersion > Double(BadgeDesign.formatVersion))
     }
 
     /// What `records.json` holds. A record that can't be read is passed over, and noticed.

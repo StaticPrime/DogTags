@@ -13,6 +13,10 @@ public struct RecordProblem: Hashable, Sendable {
         case textOverflows
         /// A name in braces that isn't a field's, which prints as it's typed: "{Full Nmae}".
         case unknownField(String)
+        /// A field shown on the card has a formula this version of DogTags doesn't know, so it's blank.
+        case unknownFormula(FieldID)
+        /// The layer's rule is one this version of DogTags doesn't know, so the layer is left out.
+        case unknownRule
     }
 
     public var record: RecordID
@@ -61,7 +65,14 @@ struct ProblemFinder {
 
     mutating func look(through layers: [Layer], on side: SideKind) {
         for layer in layers where !layer.isHidden && layer.channel != .previewOnly {
-            if let rule = layer.rule, !rule.isMet(by: merger.text) { continue }
+            if let rule = layer.rule {
+                let verdict = rule.verdict(by: merger.text)
+                if verdict == nil {
+                    let message = "“\(layer.name.shortened(to: 40))” is left off \(title)’s badge: this version of DogTags doesn’t know when it shows."
+                    add(.unknownRule, message, layer, side)
+                }
+                guard verdict == true else { continue }
+            }
             switch layer.content {
             case let .group(group): look(through: group.layers, on: side)
             case let .text(text): check(text, of: layer, on: side)
@@ -82,7 +93,7 @@ struct ProblemFinder {
     /// `includingEmpty`, the fields that are empty.
     private mutating func checkTokens(in text: String, includingEmpty: Bool, of layer: Layer, on side: SideKind) {
         let index = merger.text.index
-        var seen = Set<Int>(), unknown = Set<String>()
+        var seen = Set<Int>(), unknown = Set<String>(), unworkable = Set<Int>()
         func noteUnknown(in text: String) -> [String] {
             FieldTokens.tokens(in: text).filter { index.index(named: $0.name) == nil && Self.isMeantAsField($0.name) }
                 .map(\.name).filter { unknown.insert(BadgeData.key(for: $0)).inserted }
@@ -96,6 +107,12 @@ struct ProblemFinder {
                     if case let .combined(text)? = index.fields[step].formula { strays += noteUnknown(in: text) }
                 }
             }
+            let causes = merger.text.unknownFormulas(of: place)
+            for cause in causes where unworkable.insert(cause).inserted {
+                let field = index.fields[cause]
+                add(.unknownFormula(field.id), "\(title)’s \(field.name) is blank: this version of DogTags can’t work it out.", layer, side)
+            }
+            guard causes.isEmpty else { continue }
             // A picture's field has no text for anyone, so it says nothing about this record.
             if includingEmpty, field.kind != .picture, merger.text.isBlank(place) {
                 add(.emptyField(field.id), "\(title)’s \(field.name) is empty.", layer, side)

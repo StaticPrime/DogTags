@@ -18,6 +18,7 @@ final class FieldIndex: Sendable {
     let lastName: Int?
     /// The typed text fields, in order.
     let texts: [Int]
+    let hasUnknownFormulas: Bool
 
     init(_ fields: [DataField]) {
         self.fields = fields
@@ -39,6 +40,7 @@ final class FieldIndex: Sendable {
         firstName = roles.firstIndex(of: .firstName)
         lastName = roles.firstIndex(of: .lastName)
         texts = fields.indices.filter { fields[$0].kind == .text }
+        hasUnknownFormulas = fields.contains(where: \.hasUnknownFormula)
     }
 
     func index(named name: String) -> Int? { byName[BadgeData.key(for: name)] }

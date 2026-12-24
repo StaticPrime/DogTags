@@ -11,10 +11,19 @@ public struct DataField: Identifiable, Hashable, Sendable {
     public var kind: FieldKind
     /// How new records are numbered, for a serial number.
     public var serial: SerialFormat?
-    /// How the value is worked out, for a computed field.
-    public var formula: FieldFormula?
+    /// How the value is worked out, for a computed field. Nil in one means the file has a formula this version of DogTags doesn't
+    /// know (see `hasUnknownFormula`).
+    public var formula: FieldFormula? {
+        get { if case let .known(formula)? = keptFormula { formula } else { nil } }
+        set { keptFormula = newValue.map(KeptFormula.known) }
+    }
+    private var keptFormula: KeptFormula?
+
+    /// Whether it's a computed field whose formula this version of DogTags can't work out, from a newer one or a damaged file.
+    /// It has no value, and `BadgeDesign.problems` says so. The file's own formula is kept until another is set.
+    public var hasUnknownFormula: Bool { kind == .computed && formula == nil }
     /// How a date or a number is written on the card where its token has no format of its own: "MMM yyyy". Nil for the way
-    /// the Mac writes dates, and for a number as it was typed. Barcodes and lists of records don't follow it.
+    /// the Mac writes dates and numbers. Barcodes and lists of records don't follow it.
     public var format: String?
 
     public init(id: FieldID = UUID(), name: String, kind: FieldKind = .text, serial: SerialFormat? = nil,
@@ -23,9 +32,15 @@ public struct DataField: Identifiable, Hashable, Sendable {
         self.name = name
         self.kind = kind
         self.serial = kind == .serial ? serial ?? SerialFormat() : nil
-        self.formula = kind == .computed ? formula ?? .today : nil
+        keptFormula = kind == .computed ? .known(formula ?? .today) : nil
         self.format = format
     }
+}
+
+/// A formula, or what a file has in place of one this version knows.
+private enum KeptFormula: Hashable, Sendable {
+    case known(FieldFormula)
+    case unknown(JSONValue)
 }
 
 public enum FieldKind: String, Codable, CaseIterable, Sendable {
@@ -116,13 +131,31 @@ public enum FieldFormula: Hashable, Sendable {
 // MARK: Reading and writing
 
 extension DataField: Codable {
-    private enum CodingKeys: String, CodingKey { case id, name, kind, serial, formula, format }
+    private enum CodingKeys: String, CodingKey {
+        case id, name, kind, serial, format
+        case keptFormula = "formula"
+    }
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         self.init(id: try container.decode(FieldID.self, forKey: .id), name: try container.decode(String.self, forKey: .name),
                   kind: container.decode(.kind, or: .text), serial: container.decode(.serial, or: nil),
-                  formula: container.decode(.formula, or: nil), format: container.decode(.format, or: nil))
+                  format: container.decode(.format, or: nil))
+        // Another formula in place of one that can't be read would print something wrong, such as the day's date.
+        if kind == .computed { keptFormula = container.decode(.keptFormula, or: nil) }
+    }
+}
+
+extension KeptFormula: Codable {
+    init(from decoder: Decoder) throws {
+        self = if let formula = try? FieldFormula(from: decoder) { .known(formula) } else { .unknown(try JSONValue(from: decoder)) }
+    }
+
+    func encode(to encoder: Encoder) throws {
+        switch self {
+        case let .known(formula): try formula.encode(to: encoder)
+        case let .unknown(value): try value.encode(to: encoder)
+        }
     }
 }
 
@@ -143,16 +176,19 @@ extension FieldFormula: Codable {
     /// The most years, months or days a date can be moved by: far past any badge's life, and safe for the calendar.
     static let longestSpan = 0...100_000
 
+    /// Throws for a formula with anything in it that can't be read: without it, the rest would work out something else.
     public init(from decoder: Decoder) throws {
+        try decoder.refuseUnknownKeys(besides: CodingKeys.self)
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        func span(_ key: CodingKeys) -> Int {
-            min(max(container.decode(key, or: 0), -Self.longestSpan.upperBound), Self.longestSpan.upperBound)
+        func span(_ key: CodingKeys) throws -> Int {
+            min(max(try container.decodeIfPresent(Int.self, forKey: key) ?? 0, -Self.longestSpan.upperBound), Self.longestSpan.upperBound)
         }
         switch try container.decode(String.self, forKey: .type) {
         case "today": self = .today
         case "dateAfter":
-            self = .dateAfter(field: container.decode(.field, or: nil), years: span(.years), months: span(.months), days: span(.days))
-        case "combined": self = .combined(container.decode(.text, or: ""))
+            self = .dateAfter(field: try container.decodeIfPresent(FieldID.self, forKey: .field), years: try span(.years),
+                              months: try span(.months), days: try span(.days))
+        case "combined": self = .combined(try container.decodeIfPresent(String.self, forKey: .text) ?? "")
         case let type: throw DecodingError.dataCorruptedError(forKey: .type, in: container, debugDescription: "Unknown formula \(type)")
         }
     }

@@ -6,14 +6,23 @@ extension VisibilityRule {
         isMet(by: RecordReader(FieldIndex.index(for: data.fields), record: record, context: context))
     }
 
-    func isMet(by reader: RecordReader) -> Bool {
+    func isMet(by reader: RecordReader) -> Bool { verdict(by: reader) ?? false }
+
+    /// Whether the rule shows its layer, or nil when that comes down to something this version doesn't know.
+    func verdict(by reader: RecordReader) -> Bool? {
+        guard !isEmpty else { return true }
+        guard unknownParts.isEmpty else { return nil }
         // Conditions on fields the badge no longer has are passed over. With none left, the layer shows.
-        let conditions = conditions.compactMap { condition in reader.index.index(of: condition.field).map { (condition, $0) } }
-        guard !conditions.isEmpty else { return true }
-        switch match {
-        case .all: return conditions.allSatisfy { $0.isMet(by: reader, field: $1) }
-        case .any: return conditions.contains { $0.isMet(by: reader, field: $1) }
+        var verdicts = conditions.compactMap { condition -> Bool?? in
+            guard let field = reader.index.index(of: condition.field) else { return nil }
+            return .some(reader.unknownFormulas(of: field).isEmpty ? condition.isMet(by: reader, field: field) : nil)
         }
+        verdicts += unknownConditions.filter { $0.field.map { reader.index.index(of: $0) != nil } ?? true }.map { _ in nil }
+        guard !verdicts.isEmpty else { return true }
+        // One condition is enough to decide: a false one for All, a true one for Any.
+        let decides = match == .any
+        if verdicts.contains(decides) { return decides }
+        return verdicts.contains(nil) ? nil : !decides
     }
 }
 

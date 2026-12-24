@@ -73,6 +73,12 @@ final class RecordReader {
         if case .combined? = index.fields[field].formula { index.fields[field].kind == .computed } else { false }
     }
 
+    /// The fields whose formulas this version doesn't know that a field's value depends on, itself included.
+    func unknownFormulas(of field: Int) -> [Int] {
+        guard index.hasUnknownFormulas, index.fields[field].kind == .computed else { return [] }
+        return index.steps(for: field).filter { index.fields[$0].hasUnknownFormula }
+    }
+
     /// A computed field's value, once the ones it uses are known.
     private func workOut(_ field: Int) -> String {
         guard !index.isCircular(field) else { return "" }

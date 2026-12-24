@@ -25,6 +25,7 @@ extension BadgeDesign {
             let text = layer.text?.string ?? layer.barcode?.value ?? ""
             used.formUnion(FieldTokens.tokens(in: text).compactMap { index.index(named: $0.name) })
             let ids = [layer.placeholder?.field].compactMap(\.self) + (layer.rule?.conditions.map(\.field) ?? [])
+                + (layer.rule?.unknownConditions.compactMap(\.field) ?? [])
             used.formUnion(ids.compactMap(index.index(of:)))
         }
         return index.reached(from: Array(used)).sorted().map { data.fields[$0] }
@@ -75,9 +76,9 @@ extension BadgeDesign {
         }
         design.editEachLayer { layer in
             if layer.placeholder?.field == id { layer.placeholder?.field = nil }
-            guard var rule = layer.rule, rule.conditions.contains(where: { $0.field == id }) else { return }
-            rule.conditions.removeAll { $0.field == id }
-            layer.rule = rule.conditions.isEmpty ? nil : rule
+            guard var rule = layer.rule, rule.uses(id) else { return }
+            rule.remove(id)
+            layer.rule = rule.isEmpty ? nil : rule
         }
         return design
     }
