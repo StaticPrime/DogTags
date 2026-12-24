@@ -1,5 +1,18 @@
 import Foundation
 
+extension BadgeData {
+    /// The field a column called `name` was given when a field had its name already: the first of `name`, "`name` 2" and so on
+    /// that isn't in `taken`. Nil when there's none, or it isn't one that's typed.
+    fileprivate func fieldMade(for name: String, unless taken: Set<FieldID>) -> DataField? {
+        var number = 1
+        while let field = field(named: number == 1 ? name : "\(name) \(number)") {
+            if !taken.contains(field.id) { return field.kind.isTyped ? field : nil }
+            number += 1
+        }
+        return nil
+    }
+}
+
 /// Working out what a table's columns are, from their headers and their values.
 struct ColumnReading {
     let table: DataTable
@@ -129,6 +142,12 @@ struct ColumnReading {
                     fields[column] = field.id
                     continue
                 }
+            }
+            // Columns that share a name went into "Phone" and "Phone 2" the last time, and ones with none into "Column 3".
+            if let field = data.fieldMade(for: name, unless: taken) {
+                taken.insert(field.id)
+                fields[column] = field.id
+                continue
             }
             let field = DataField(name: Self.unused(name, among: &names), kind: kind(of: values))
             newFields.append(field)

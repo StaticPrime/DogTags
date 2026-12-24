@@ -33,7 +33,8 @@ public struct ColumnMapping: Hashable, Codable, Sendable {
 public enum ImportMode: Hashable, Sendable {
     /// Every row is a new record.
     case add
-    /// A row whose value for `matching` is a record's updates that record; other rows are added. With `removesMissing`,
+    /// A row whose value for `matching` is a record's updates that record; other rows are added. Values are the same whatever
+    /// their case and the spaces in them, and numbers and serial numbers however they're written. With `removesMissing`,
     /// records no row matches are deleted. Pictures, and fields no column goes into, are kept.
     case update(matching: FieldID, removesMissing: Bool)
     /// The rows take the place of every record.
@@ -48,7 +49,8 @@ public struct ImportResult: Hashable, Sendable {
     public var removed: Int
     /// Rows with nothing in any of the columns imported.
     public var skipped: Int
-    /// Values kept as they were typed because they aren't the date or number their field holds: "Row 12: “soon” isn’t a date."
+    /// Values kept as they were typed because they aren't the date or number their field holds ("Row 12: “soon” isn’t a date."),
+    /// and rows or records left out because others share their key.
     public var warnings: [String]
 
     public init(added: Int = 0, updated: Int = 0, unchanged: Int = 0, removed: Int = 0, skipped: Int = 0, warnings: [String] = []) {
@@ -100,7 +102,7 @@ public enum RecordImport {
             guard same.isEmpty, !plain.isEmpty else { return same }
             return headers.indices.filter { FieldNames.plain(headers[$0].text) == plain }
         }
-        var options = options, found: [String: [Int]] = [:]
+        var options = options, found: [String: [Int]] = [:], used = Set<Int>()
         // Columns that share a header are told apart by their order.
         for place in options.columns.indices.sorted(by: { options.columns[$0].column < options.columns[$1].column }) {
             let mapping = options.columns[place], header = mapping.header?.trimmed ?? ""
@@ -111,7 +113,8 @@ public enum RecordImport {
             }
             let key = BadgeData.key(for: header)
             var places = found[key] ?? columns(named: header)
-            guard !places.isEmpty else { return nil }
+            // Two names can be alike ("Email" and "E-mail") when only one of their columns is left.
+            guard !places.isEmpty, used.insert(places[0]).inserted else { return nil }
             options.columns[place].column = places.removeFirst()
             found[key] = places
         }
@@ -140,7 +143,8 @@ public enum RecordImport {
         if reader.isDate(index) { return TableCell(value, kind: CivilDate(stored: value) == nil ? .text : .date) }
         // A number a spreadsheet would round, or take the zeros off, stays text.
         if field.kind == .number, let number = reader.number(from: value), number.digitCount <= 15, !hasLeadingZeros(value) {
-            return TableCell(number.text, kind: .number)
+            // In a text file, "1.234" would be read back as over a thousand where points separate groups: "1,234" is kept.
+            if reader.number(from: number.text) == number { return TableCell(number.text, kind: .number) }
         }
         return TableCell(value)
     }

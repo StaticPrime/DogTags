@@ -19,6 +19,7 @@ struct ImportRun {
 
     private let mode: ImportMode
     private let targets: [Target]
+    private let formats: LocaleFormats
     /// The rows with something in them.
     private var rows: [Row] = []
     private var warningCount = 0
@@ -38,6 +39,7 @@ struct ImportRun {
             }
         }
         self.targets = targets
+        formats = LocaleFormats.formats(for: context.locale)
         read(table, from: options.hasHeader ? 1 : 0, context: context)
     }
 
@@ -104,8 +106,18 @@ struct ImportRun {
         result.added = added.count
     }
 
+    /// What a value is matched by. Numbers and serial numbers are the same however they're written: "1,250" and "1250", or
+    /// "000124" and the "124" a spreadsheet app makes of it. Zeros in front of any other number are part of an ID.
+    private func key(for value: String, of field: DataField) -> String {
+        if field.kind == .number, !RecordImport.hasLeadingZeros(value), let number = formats.number(from: value) { return number.text }
+        if let serial = field.serial, let number = serial.number(in: value) { return BadgeData.key(for: serial.text(for: number)) }
+        // However many spaces there are between words, and of whichever kind.
+        return BadgeData.key(for: value.split(whereSeparator: \.isWhitespace).joined(separator: " "))
+    }
+
     /// Updates the records rows match, and removes the ones none does if asked. Returns the rows that match no record.
     private mutating func update(_ data: inout BadgeData, key: Int, removesMissing: Bool) -> [Int] {
+        let keyField = targets[key].field
         // Rows that share a key are about one person: the last is the one used.
         var rowsByKey: [String: Int] = [:], used: [Int] = [], unkeyed: [Int] = []
         for index in rows.indices {
@@ -114,9 +126,9 @@ struct ImportRun {
                 unkeyed.append(index)
                 continue
             }
-            let place = rowsByKey[BadgeData.key(for: value)]
-            guard let place else {
-                rowsByKey[BadgeData.key(for: value)] = used.count
+            let match = self.key(for: value, of: keyField)
+            guard let place = rowsByKey[match] else {
+                rowsByKey[match] = used.count
                 used.append(index)
                 continue
             }
@@ -125,32 +137,46 @@ struct ImportRun {
             used[place] = index
         }
 
-        let keyField = targets[key].field.id
         var recordsByKey: [String: Int] = [:], isMatched = [Bool](repeating: false, count: data.records.count)
+        /// The rows that another record than the first with their key differs from.
+        var passedOver = Set<Int>()
         for index in data.records.indices {
-            let value = BadgeData.key(for: data.records[index][keyField])
-            guard !value.isEmpty else { continue }
-            if recordsByKey[value] == nil { recordsByKey[value] = index }
-            isMatched[index] = rowsByKey[value] != nil
+            let match = self.key(for: data.records[index][keyField.id], of: keyField)
+            guard !match.isEmpty else { continue }
+            let place = rowsByKey[match]
+            isMatched[index] = place != nil
+            if recordsByKey[match] == nil {
+                recordsByKey[match] = index
+            } else if let place {
+                var record = data.records[index]
+                if update(&record, from: rows[used[place]].values) { passedOver.insert(used[place]) }
+            }
         }
         var added: [Int] = []
         for index in used {
-            guard let record = recordsByKey[BadgeData.key(for: rows[index].values[key])] else {
+            guard let record = recordsByKey[self.key(for: rows[index].values[key], of: keyField)] else {
                 added.append(index)
                 continue
             }
             if update(&data.records[record], from: rows[index].values) { result.updated += 1 } else { result.unchanged += 1 }
+            if passedOver.contains(index) {
+                warn("Row \(rows[index].number): more than one record has “\(rows[index].values[key].shortened(to: 40))”. Only the first was updated.")
+            }
         }
         if !unkeyed.isEmpty {
             // A row with no key can't say whose it is, but one that came in before, with nothing changed since, isn't added
             // again at every refresh.
             let compared = targets.indices.filter { $0 != key && targets[$0].field.kind != .serial }
+            /// Values as they're compared: a number is the same however it's written.
+            func plain(_ value: String, _ place: Int) -> String {
+                targets[place].field.kind == .number ? self.key(for: value, of: targets[place].field) : value
+            }
             var alike: [[String]: [Int]] = [:]
             for index in data.records.indices.reversed() where !isMatched[index] {
-                alike[compared.map { data.records[index][targets[$0].field.id] }, default: []].append(index)
+                alike[compared.map { plain(data.records[index][targets[$0].field.id], $0) }, default: []].append(index)
             }
             for index in unkeyed {
-                if let record = alike[compared.map { rows[index].values[$0] }]?.popLast() {
+                if let record = alike[compared.map { plain(rows[index].values[$0], $0) }]?.popLast() {
                     isMatched[record] = true
                     result.unchanged += 1
                 } else {
@@ -170,13 +196,28 @@ struct ImportRun {
     /// Sets a record's values from a row. Returns whether any changed.
     private func update(_ record: inout BadgeRecord, from values: [String]) -> Bool {
         var isChanged = false
-        for (place, target) in targets.enumerated() where record[target.field.id] != values[place] {
-            // A person keeps the serial number they were given.
-            if values[place].isEmpty, target.field.kind == .serial { continue }
+        for (place, target) in targets.enumerated() where !isSame(values[place], as: record[target.field.id], in: target.field) {
             record[target.field.id] = values[place]
             isChanged = true
         }
         return isChanged
+    }
+
+    /// Whether a row's value says nothing new about what a record has. Then the record's stays as it's written.
+    private func isSame(_ new: String, as old: String, in field: DataField) -> Bool {
+        // Rows are read without the spaces around their values.
+        if new == old || new == old.trimmed { return true }
+        switch field.kind {
+        // A person keeps the serial number they were given, and its zeros.
+        case .serial:
+            guard let number = field.serial?.number(in: new) else { return new.isEmpty }
+            return number == field.serial?.number(in: old)
+        // "1,250.50" is 1250.5 in a spreadsheet, and in the table DogTags writes: that's no reason to write it another way.
+        case .number:
+            guard let number = formats.number(from: new), number == formats.number(from: old), !RecordImport.hasLeadingZeros(old) else { return false }
+            return new == number.text || new == number.text.replacingOccurrences(of: ".", with: formats.decimalSeparator)
+        case .text, .date, .picture, .computed: return false
+        }
     }
 
     /// Adds a record for each of these rows, with serial numbers for the ones that bring none.

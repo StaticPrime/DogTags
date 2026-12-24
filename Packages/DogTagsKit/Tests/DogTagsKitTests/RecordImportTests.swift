@@ -83,6 +83,17 @@ import Testing
         #expect(bare.newFields.map(\.name) == ["Column 1", "Column 2"] && bare.newFields.map(\.kind) == [.text, .number] && bare.columns[0].header == nil)
     }
 
+    /// Columns that share a name, or have none, go into the fields they went into the last time.
+    @Test func theSameFileAgainNeedsNoNewFields() {
+        let rows = table([["Name", "Phone", "Phone", "", "Phone"], ["Ana", "555-0101", "555-0102", "x", "555-0103"]])
+        var data = BadgeData()
+        let first = RecordImport.suggestion(for: rows, hasHeader: true, data: data, context: context)
+        #expect(first.newFields.map(\.name) == ["Name", "Phone", "Phone 2", "Column 4", "Phone 3"])
+        data.fields = first.newFields
+        let second = RecordImport.suggestion(for: rows, hasHeader: true, data: data, context: context)
+        #expect(second.newFields.isEmpty && second.columns == first.columns)
+    }
+
     @Test func computedAndPictureColumnsArentFilledIn() {
         let label = DataField(name: "Label", kind: .computed, formula: .combined("x")), photo = DataField(name: "Photo", kind: .picture)
         let data = BadgeData(fields: [DataField(name: "Name"), label, photo])
@@ -270,7 +281,46 @@ import Testing
         let before = RecordSamples.data(["ID", "Name"], [["7", "Ana"], ["7", "Bo"]])
         var data = before
         let result = RecordImport.apply(table([["ID", "Name"], ["7", "Cy"]]), options: updating(data, removesMissing: true), to: &data, context: context)
-        #expect(values(data) == [["7", "Cy"], ["7", "Bo"]] && result == ImportResult(updated: 1))
+        #expect(values(data) == [["7", "Cy"], ["7", "Bo"]])
+        #expect(result == ImportResult(updated: 1, warnings: ["Row 2: more than one record has “7”. Only the first was updated."]))
+        // Said only when it makes a difference.
+        data.records[1] = BadgeRecord(id: data.records[1].id, values: data.records[0].values)
+        #expect(RecordImport.apply(table([["ID", "Name"], ["7", "Cy"]]), options: updating(data), to: &data, context: context) == ImportResult(unchanged: 1))
+    }
+
+    /// The same person, however a spreadsheet app has written their number or the spaces in their name.
+    @Test func keysMatchHoweverTheyreWritten() {
+        func isFound(_ field: DataField, _ stored: String, _ cell: TableCell, _ locale: String = "en_US") -> Bool {
+            let fields = [field, DataField(name: "Name")], context = RecordSamples.context(locale)
+            var data = RecordSamples.data(fields, [[stored, "Ana"]])
+            let before = data
+            let rows = DataTable(rows: [[TableCell("ID"), TableCell("Name")], [cell, TableCell("Ana Costa")]])
+            let result = RecordImport.apply(rows, options: updating(data, removesMissing: true), to: &data, context: context)
+            // Whoever is found keeps their number the way it was written.
+            return result == ImportResult(updated: 1) && data.records[0].id == before.records[0].id && data.records[0][field.id] == stored
+        }
+        let number = DataField(name: "ID", kind: .number), plain = DataField(name: "ID", kind: .serial), prefixed = serial()
+        #expect(isFound(number, "1,250", .number("1250")) && isFound(number, "1.250", .number("1250"), "de_DE") && isFound(number, "1250.50", .number("1250.5")))
+        #expect(isFound(plain, "000124", TableCell("124")) && isFound(plain, "000124", .number("124")) && isFound(prefixed, "E-0124", TableCell("E-124")))
+        #expect(!isFound(number, "0124", .number("124")) && !isFound(prefixed, "E-0124", TableCell("124")) && !isFound(DataField(name: "ID"), "00124", TableCell("124")))
+
+        var names = RecordSamples.data(["Name", "Title"], [["Ana  Silva", ""], ["Bo\u{A0}Chen", ""]])
+        let result = RecordImport.apply(table([["Name", "Title"], ["Ana Silva", "Lead"], ["bo chen", "Guard"]]), options: updating(names, removesMissing: true), to: &names,
+                                        context: context)
+        #expect(result == ImportResult(updated: 2) && names.records.count == 2)
+    }
+
+    /// 1250.5 is no news to somebody with "1,250.50", but another way of writing it is.
+    @Test func numbersStayAsTheyreWritten() {
+        func updated(_ stored: String, _ cell: TableCell) -> String {
+            let fields = [DataField(name: "ID"), DataField(name: "Rate", kind: .number)]
+            var data = RecordSamples.data(fields, [["1", stored]])
+            RecordImport.apply(DataTable(rows: [[TableCell("ID"), TableCell("Rate")], [TableCell("1"), cell]]), options: updating(data), to: &data, context: context)
+            return data.records[0][fields[1].id]
+        }
+        #expect(updated("1,250.50", .number("1250.5")) == "1,250.50" && updated("1,250.50", TableCell("1250.5")) == "1,250.50")
+        #expect(updated("5", TableCell("5.00")) == "5.00" && updated("1,250.50", .number("1250.75")) == "1250.75" && updated("007", .number("7")) == "7")
+        #expect(updated("", .number("7")) == "7" && updated("7", .empty) == "")
     }
 
     @Test func emptyCellsEmptyTheirFieldsButNotSerialNumbers() {
@@ -304,6 +354,13 @@ import Testing
         #expect(try #require(RecordImport.realigned(options, to: table([["Name", "Phone", "Phone", "E-mail"]]))) == options)
     }
 
+    /// With "E-mail" gone, "Email" isn't it: it's a column of its own, and would go into both fields.
+    @Test func aColumnIsntFoundTwice() {
+        let options = ImportOptions(columns: ["Email", "E-mail"].enumerated().map { ColumnMapping(column: $0, header: $1, field: UUID()) })
+        func columns(_ headers: [String]) -> [Int]? { RecordImport.realigned(options, to: table([headers]))?.columns.map(\.column) }
+        #expect(columns(["Email", "Phone"]) == nil && columns(["E-mail", "Phone"]) == nil && columns(["E-mail", "Email"]) == [1, 0])
+    }
+
     @Test func columnsWithoutHeadersStayWhereTheyAre() {
         let bare = ImportOptions(hasHeader: false, columns: [ColumnMapping(column: 2, field: UUID())])
         #expect(RecordImport.realigned(bare, to: table([["a", "b", "c"]])) == bare && RecordImport.realigned(bare, to: table([["a", "b"]])) == nil)
@@ -332,6 +389,14 @@ import Testing
             [.empty, .empty, .empty, TableCell("12345678901234567890"), expires, .empty],
         ])
         #expect(RecordImport.table(of: [], in: data).rows.count == 1)
+    }
+
+    /// In a text file, "1.234" is over a thousand in Germany: a little over one has to stay "1,234".
+    @Test func numbersAreWrittenAsTheyllBeRead() {
+        let context = RecordSamples.context("de_DE"), rate = DataField(name: "Rate", kind: .number)
+        let data = RecordSamples.data([rate], [["1,234"], ["1.234"], ["1,25"], ["0,125"]])
+        let table = RecordImport.table(of: data.records, in: data, context: context)
+        #expect(table.rows.dropFirst().map { $0[0] } == [TableCell("1,234"), .number("1234"), .number("1.25"), .number("0.125")])
     }
 
     /// What's written out comes back the same.
