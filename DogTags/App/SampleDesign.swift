@@ -2,8 +2,8 @@
 import AppKit
 import DogTagsKit
 
-/// The badge `-DTSample YES` fills new documents with: something of every kind on the front, and a back with a
-/// magnetic stripe, for checking the canvas, panels and output by eye.
+/// The badge `-DTSample YES` fills new documents with: something of nearly every kind on the front, with a place for a photo,
+/// and a back with a barcode and a magnetic stripe, for checking the canvas, panels and output by eye.
 enum SampleDesign {
     static func make() -> BadgeDesign {
         let blue = RGBAColor(hex: "#1F5FAD")!, teal = RGBAColor(hex: "#2BB3A3")!
@@ -13,8 +13,8 @@ enum SampleDesign {
         let organization = Layer(name: "Organization", content: .text(TextContent(string: "Organization Name", font: .bold.withSize(11),
                                                                                   color: .white, alignment: .left)),
                                  placement: Placement(x: 5, y: 3, width: 60, height: 8))
-        let photo = Layer(name: "Photo Frame", content: .shape(ShapeContent(kind: .roundedRectangle, fill: .solid(RGBAColor(white: 0.88)),
-                                                                            stroke: Stroke(color: RGBAColor(white: 0.6), width: 0.75))),
+        let picture = DataField(name: "Photo", kind: .picture)
+        let photo = Layer(name: "Photo Frame", content: .placeholder(PlaceholderContent(field: picture.id, mask: .roundedRectangle, maskCornerRadius: 2)),
                           placement: Placement(x: 5, y: 18, width: 24, height: 30))
         let name = Layer(name: "Name", content: .text(TextContent(string: "Full Name", font: .bold.withSize(14), alignment: .left)),
                          placement: Placement(x: 33, y: 20, width: 48, height: 9))
@@ -30,12 +30,16 @@ enum SampleDesign {
         let note = Layer(name: "Return Note", content: .text(TextContent(string: "If found, please return to the front desk.",
                                                                          font: .default.withSize(8), fit: .shrinkToFit)),
                          placement: Placement(x: 8, y: 30, width: 69.6, height: 10))
-        let back = CardSide(background: .solid(RGBAColor(hex: "#F3F6FA")!), layers: [note], zones: [Zone(kind: .magneticStripe)])
-        return BadgeDesign(front: front, back: back, guides: [Guide(axis: .vertical, position: 33)])
+        let barcode = Layer(name: "Barcode", content: .barcode(BarcodeContent(symbology: .code128, value: "000123")),
+                            placement: Placement(x: 17.8, y: 41, width: 50, height: 10))
+        let back = CardSide(background: .solid(RGBAColor(hex: "#F3F6FA")!), layers: [note, barcode], zones: [Zone(kind: .magneticStripe)])
+        var design = BadgeDesign(front: front, back: back, guides: [Guide(axis: .vertical, position: 33)])
+        design.data.fields = [picture]
+        return design
     }
 
-    /// The sample made for people: its name, title and number are fields, with a photo, an expiry date, a barcode and a star
-    /// only managers get, and `count` invented records (with no photos). `-DTSampleRecords 120` opens with it.
+    /// The sample made for people: its name, title, number and barcode are fields, with an expiry date and a star only managers
+    /// get, and `count` invented records (with no photos). `-DTSampleRecords 120` opens with it.
     static func makeWithRecords(_ count: Int) -> BadgeDesign {
         var design = make()
         let first = DataField(name: "First Name"), last = DataField(name: "Last Name"), title = DataField(name: "Job Title")
@@ -43,7 +47,7 @@ enum SampleDesign {
         let name = DataField(name: "Full Name", kind: .computed, formula: .combined("{First Name} {Last Name}"))
         let number = DataField(name: "ID Number", kind: .serial, serial: SerialFormat(prefix: "E-", digits: 5, next: 101))
         let expires = DataField(name: "Expires", kind: .computed, formula: .dateAfter(field: issued.id, years: 2, months: 0, days: 0))
-        let photo = DataField(name: "Photo", kind: .picture)
+        let photo = design.data.fields[0]
         var data = BadgeData(fields: [first, last, title, department, number, issued, name, expires, photo])
         let firsts = ["Ana", "Bo", "Chidi", "Dana", "Emre", "Fatima", "Goran", "Hana", "Ivo", "Jun", "Katarzyna", "Lars"]
         let lasts = ["Silva", "Chen", "Okafor", "Whitfield-Montgomery", "Yılmaz", "Haddad", "Novak", "Sato", "Marek", "Park", "Lind"]
@@ -62,12 +66,10 @@ enum SampleDesign {
         design.front.layers = design.front.layers.map { layer in
             var layer = layer
             if let text = texts[layer.name] { layer.text?.string = text }
-            if layer.name == "Photo Frame" { layer.content = .placeholder(PlaceholderContent(field: photo.id, mask: .roundedRectangle, maskCornerRadius: 2)) }
             if layer.name == "Seal" { layer.rule = VisibilityRule(conditions: [RuleCondition(field: title.id, test: .equals, value: "Manager")]) }
             return layer
         }
-        design.back?.layers.append(Layer(name: "Barcode", content: .barcode(BarcodeContent(symbology: .code128, value: "{ID Number}")),
-                                         placement: Placement(x: 17.8, y: 38, width: 50, height: 12)))
+        design.back?.layers[1].barcode?.value = "{ID Number}"
         return design
     }
 }

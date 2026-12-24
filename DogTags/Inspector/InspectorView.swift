@@ -31,7 +31,10 @@ struct InspectorView: View {
             // For the fields, which drop what's typed in them when the badge is reverted.
             .environment(controller.state)
             #if DEBUG
-            .onAppear { InspectorDebugOptions.runIfRequested(controller) }
+            .onAppear {
+                InspectorDebugOptions.runIfRequested(controller)
+                FieldsCheck.runIfRequested()
+            }
             #endif
     }
 }

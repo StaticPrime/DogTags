@@ -66,7 +66,7 @@ enum InspectorDebugOptions {
         NSApp.windows.compactMap { $0.windowController as? BadgeWindowController }.first
     }
 
-    private static func scrollViews(in view: NSView) -> [NSScrollView] {
+    static func scrollViews(in view: NSView) -> [NSScrollView] {
         (view as? NSScrollView).map { [$0] } ?? view.subviews.flatMap(scrollViews(in:))
     }
 
@@ -90,13 +90,13 @@ enum InspectorDebugOptions {
 }
 
 /// The checks `-DTInspectorCheck` runs: the inspector's arithmetic, and its edits on the badge shown, each undone.
-private struct InspectorSelfCheck {
+struct InspectorSelfCheck {
     let controller: DesignController
 
     /// How many checks have failed: the check quits with 1 if any have.
     private static var failures = 0
 
-    private func check(_ name: String, _ passed: Bool, _ detail: @autoclosure () -> String = "") {
+    func check(_ name: String, _ passed: Bool, _ detail: @autoclosure () -> String = "") {
         print("InspectorCheck: \(passed ? "PASS" : "FAIL") \(name)\(passed ? "" : ": " + detail())")
         if !passed { Self.failures += 1 }
     }
@@ -114,6 +114,7 @@ private struct InspectorSelfCheck {
         checkDial()
         checkDamagedValues {
             Task {
+                await checkDataSections()
                 await checkRevertWhileTyping()
                 print("InspectorCheck: done")
                 fflush(stdout)
@@ -526,12 +527,30 @@ extension InspectorSelfCheck {
         } else {
             check("Revert drops a margin typed and not entered", false, "no Safe area field")
         }
+        // A barcode's value, on the back.
+        controller.showSide(.back)
+        if let barcode = controller.side.layers.first(where: { $0.barcode != nil }) {
+            controller.select([barcode.id])
+            await pause()
+            if let value = InspectorCheckFields.fields(in: inspector).first(where: { $0.stringValue == barcode.barcode?.value }) {
+                await type("999", into: value)
+                await pause()
+                revert()
+                await pause()
+                window.makeFirstResponder(nil)
+                await endEvent()
+                check("Revert drops a barcode's value typed and not entered", controller.design == design && !document.isDocumentEdited,
+                      "edited \(document.isDocumentEdited)")
+            } else {
+                check("Revert drops a barcode's value typed and not entered", false, "no Value field")
+            }
+        }
         if controller.design != design { revert() }
     }
 }
 
 /// Finding the inspector's text fields, for the checks.
-private enum InspectorCheckFields {
+enum InspectorCheckFields {
     /// The text fields in `view`, in the order of its tree.
     static func fields(in view: NSView) -> [NSTextField] {
         view.subviews.flatMap { subview in (subview as? NSTextField).map { [$0] } ?? fields(in: subview) }
