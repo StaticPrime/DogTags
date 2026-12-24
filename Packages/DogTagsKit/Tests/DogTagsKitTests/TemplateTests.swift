@@ -84,15 +84,64 @@ struct TemplateTests {
         }
     }
 
-    @Test func templatesUsePlaceholdersAndHaveBacks() {
+    /// The templates with something on them.
+    private var designed: [BadgeTemplate] { BadgeTemplates.all.filter { !$0.design.front.layers.isEmpty } }
+
+    @Test func templatesAreReadyForRecords() throws {
+        #expect(designed.count == BadgeTemplates.all.count - 2)
+        for template in designed {
+            let design = template.design, fields = design.data.fields
+            #expect(design.data.field(named: "Full Name") != nil && design.data.records.isEmpty, "\(template.name)")
+            #expect(Set(fields.map { BadgeData.key(for: $0.name) }).count == fields.count, "\(template.name)")
+            // Every field is on the card, and everything in braces is a field.
+            #expect(design.usedFields == fields, "\(template.name): \(design.usedFields.map(\.name))")
+            for (side, layer) in layers(of: template) {
+                for token in FieldTokens.tokens(in: layer.text?.string ?? "") {
+                    #expect(design.data.field(named: token.name) != nil, "\(template.name), \(side.title): {\(token.name)}")
+                }
+                if let placeholder = layer.placeholder {
+                    #expect(placeholder.field.flatMap(design.data.field(id:))?.kind == .picture, "\(template.name): \(layer.name)")
+                }
+            }
+        }
+        let names = Set(designed.flatMap { $0.design.data.fields.map(\.name) })
+        #expect(names.isSuperset(of: ["Full Name", "Job Title", "ID Number", "Expires", "Photo"]))
+        #expect(designed.filter { $0.design.front.allLayers.contains { $0.kind == .placeholder } }.count == 5)
+    }
+
+    @Test func peopleFitTheTemplates() throws {
+        for template in designed {
+            var data = template.design.data
+            var record = data.makeRecord()
+            for field in data.fields where field.kind == .text { record[field.id] = "Alexandra Montgomery-Whitfield" }
+            for field in data.fields where field.kind == .date { record[field.id] = "2027-09-30" }
+            for field in data.fields where field.kind == .picture { record.pictures[field.id] = RecordSamples.picture() }
+            let problems = template.design.problems(for: record, context: RecordSamples.context())
+            #expect(problems.isEmpty, "\(template.name): \(problems.map(\.message))")
+            let merged = template.design.merged(with: record, context: RecordSamples.context())
+            let texts = merged.sides.flatMap { merged[$0].allLayers }.compactMap { $0.text?.string }
+            #expect(!texts.contains { $0.contains("{") } && !merged.front.allLayers.contains { $0.kind == .placeholder })
+        }
+    }
+
+    @Test func previewsLookFinished() throws {
+        let strings = designed.flatMap { template in
+            let preview = template.preview
+            return preview.sides.flatMap { preview[$0].allLayers }.compactMap { $0.text?.string }
+        }
+        #expect(!strings.contains { $0.contains("{") })
+        #expect(strings.contains("Full Name") && strings.contains("Job Title") && strings.contains("ID 000001"))
+        // "Valid Through 12/2028", whatever the day.
+        #expect(strings.contains { $0.wholeMatch(of: /Valid Through \d\d\/\d{4}/) != nil })
+    }
+
+    @Test func templatesHaveWordingToReplaceAndBacks() {
         let strings = BadgeTemplates.all.flatMap { template in
             layers(of: template).compactMap { $0.layer.text?.string }
         }
-        #expect(strings.contains("Full Name"))
         #expect(strings.contains("Organization Name"))
-        #expect(strings.contains("Job Title"))
-        #expect(strings.contains("ID 000123"))
-        #expect(strings.contains("Valid Through 12/2027"))
+        #expect(strings.contains("ID {ID Number}"))
+        #expect(strings.contains("Valid Through {Expires}"))
         // Some have backs: return notes, a magnetic stripe, signature panels.
         let backs = BadgeTemplates.all.compactMap(\.design.back)
         #expect(backs.count >= 4)

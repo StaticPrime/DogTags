@@ -121,7 +121,7 @@ final class TemplateChooserWindowController: NSWindowController, NSWindowDelegat
             if byCategory[template.category] == nil { categories.append(template.category) }
             let detail = "\(shortName(of: template.design.stock)) · \(template.design.orientation.title)"
             byCategory[template.category, default: []].append(choice(id: "template-" + template.id, name: template.name, detail: detail,
-                                                                      design: template.design, assets: template.assets))
+                                                                      design: template.design, assets: template.assets, shown: template.preview))
         }
         return [Section(title: "Blank", choices: blankChoices)] + categories.map { Section(title: $0, choices: byCategory[$0] ?? []) }
     }
@@ -136,9 +136,11 @@ final class TemplateChooserWindowController: NSWindowController, NSWindowDelegat
         stock.name.components(separatedBy: " (").first ?? stock.name
     }
 
-    private static func choice(id: String, name: String, detail: String, design: BadgeDesign, assets: AssetStore) -> Choice {
-        Choice(id: id, name: name, detail: detail, design: design, assets: assets, front: picture(.front, of: design, assets: assets),
-               back: design.isDoubleSided ? picture(.back, of: design, assets: assets) : nil)
+    /// `shown` is the badge its pictures show, when that isn't the badge itself: a template with someone's name on it.
+    private static func choice(id: String, name: String, detail: String, design: BadgeDesign, assets: AssetStore, shown: BadgeDesign? = nil) -> Choice {
+        let shown = shown ?? design
+        return Choice(id: id, name: name, detail: detail, design: design, assets: assets, front: picture(.front, of: shown, assets: assets),
+                      back: design.isDoubleSided ? picture(.back, of: shown, assets: assets) : nil)
     }
 
     /// A side at twice the size it's shown, for Retina screens.

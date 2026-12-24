@@ -27,8 +27,23 @@ enum TemplateParts {
     }
 
     /// An ID number: pure black on the resin black panel, so card printers print it sharp.
-    static func idNumber(_ frame: CGRect, font: FontSpec, alignment: TextAlignment = .left, string: String = "ID 000123") -> Layer {
-        text("ID Number", string, frame, font: font, color: .black, alignment: alignment, channel: .resinBlack)
+    static func idNumber(_ field: DataField, _ frame: CGRect, font: FontSpec, alignment: TextAlignment = .left) -> Layer {
+        text("ID Number", "ID \(FieldTokens.token(for: field))", frame, font: font, color: .black, alignment: alignment, channel: .resinBlack)
+    }
+
+    // MARK: Fields
+
+    static var fullName: DataField { DataField(name: "Full Name") }
+    static var jobTitle: DataField { DataField(name: "Job Title") }
+    static var photo: DataField { DataField(name: "Photo", kind: .picture) }
+
+    /// ID numbers given in order: 000001 and on.
+    static var number: DataField { DataField(name: "ID Number", kind: .serial, serial: SerialFormat(digits: 6)) }
+
+    /// When the badge runs out, shown as "12/2028": so many years after it's printed, or with none, a date for each person.
+    static func expires(years: Int? = nil) -> DataField {
+        DataField(name: "Expires", kind: years == nil ? .date : .computed,
+                  formula: years.map { .dateAfter(field: nil, years: $0, months: 0, days: 0) }, format: "MM/yyyy")
     }
 
     static func shape(_ name: String, _ kind: ShapeKind, _ frame: CGRect, fill: Fill, stroke: Stroke? = nil,
@@ -44,27 +59,19 @@ enum TemplateParts {
         return group
     }
 
-    /// Where a photo goes: a panel with a head-and-shoulders figure, grouped so it's replaced in one go. `round` makes
-    /// it a circle (give it a square frame).
-    static func photo(_ frame: CGRect, background: String, figure: String, border: Stroke? = nil, cornerRadius: Double = 1.5,
-                      round: Bool = false) -> Layer {
-        let panel = shape("Photo Background", round ? .ellipse : .roundedRectangle, frame, fill: .solid(color(background)),
-                          cornerRadius: cornerRadius)
-        let head = CGRect(x: frame.midX - frame.width * 0.17, y: frame.minY + frame.height * (round ? 0.2 : 0.22),
-                          width: frame.width * 0.34, height: frame.width * 0.34)
-        let shoulderWidth = frame.width * (round ? 0.56 : 0.68)
-        let shoulders = CGRect(x: frame.midX - shoulderWidth / 2, y: head.maxY + frame.height * 0.04, width: shoulderWidth,
-                               height: frame.maxY - head.maxY - frame.height * (round ? 0.16 : 0.04))
-        var layers = [
-            panel,
-            shape("Head", .ellipse, head, fill: .solid(color(figure))),
-            shape("Shoulders", .roundedRectangle, shoulders, fill: .solid(color(figure)), cornerRadius: shoulderWidth * 0.4),
+    /// Where each person's photo goes, on a panel with a border that shows round it, and in its place for someone without one.
+    /// `round` makes it a circle (give it a square frame).
+    static func photo(_ field: DataField, _ frame: CGRect, background: String, border: Stroke, cornerRadius: Double = 1.5,
+                      round: Bool = false) -> [Layer] {
+        // The photo reaches a little under halfway into the border, so nothing shows between them.
+        let inset = Units.millimeters(fromPoints: border.width) * 0.45
+        let content = PlaceholderContent(kind: .photo, field: field.id, mask: round ? .ellipse : .roundedRectangle,
+                                         maskCornerRadius: max(cornerRadius - inset, 0))
+        return [
+            shape("Photo Frame", round ? .ellipse : .roundedRectangle, frame, fill: .solid(color(background)), stroke: border,
+                  cornerRadius: cornerRadius),
+            Layer(name: "Photo", content: .placeholder(content), placement: Placement(frame: frame.insetBy(dx: inset, dy: inset))),
         ]
-        if let border {
-            layers.append(shape("Photo Border", round ? .ellipse : .roundedRectangle, frame, fill: .none, stroke: border,
-                                cornerRadius: cornerRadius))
-        }
-        return group("Photo", layers)
     }
 
     /// A panel to sign on, with its caption underneath, and the zone that keeps it clear.

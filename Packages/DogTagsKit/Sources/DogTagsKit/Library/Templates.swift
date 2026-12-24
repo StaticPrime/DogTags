@@ -21,11 +21,15 @@ public struct BadgeTemplate: Identifiable, Sendable {
         self.design = design
         self.assets = assets
     }
+
+    /// The design as it looks for someone, for picturing the template: its fields hold their own names, and the like.
+    public var preview: BadgeDesign { design.merged(with: design.data.exampleRecord()) }
 }
 
-/// DogTags' own templates, all original and drawn from shapes, gradients and text, with placeholder wording
-/// ("Organization Name", "Full Name", "ID 000123") for people to replace. ID numbers are pure black on the resin black
-/// panel, and text keeps inside the safe margin.
+/// DogTags' own templates, all original and drawn from shapes, gradients and text. What differs from person to person (a
+/// name, a title, a photo, an ID number) is a field, so a new badge is ready for records; what the organization fills in
+/// once ("Organization Name", "Street Address") is wording to replace. ID numbers are pure black on the resin black panel,
+/// and text keeps inside the safe margin.
 public enum BadgeTemplates {
     /// An empty landscape CR80 card.
     public static let blankLandscape = BadgeTemplate(id: "blank-landscape", name: "Blank", category: "Basics",
