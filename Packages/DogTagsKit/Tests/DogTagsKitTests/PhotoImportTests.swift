@@ -201,21 +201,25 @@ struct PhotoImportTests {
         let file = FileManager.default.temporaryDirectory.appendingPathComponent("PhotoImportTests-\(UUID().uuidString).png")
         try PhotoProbe.file(PhotoProbe.picture(width: 50, height: 50), as: .png).write(to: file)
         defer { try? FileManager.default.removeItem(at: file) }
-        let read = Counter()
+        // The first three finish; the ones after them wait for the gate, which opens once nobody's listening.
+        let read = Counter(), gate = DispatchGroup()
+        gate.enter()
         let crop: @Sendable (CGImage) -> Rect = { _ in
-            read.enter()
-            Thread.sleep(forTimeInterval: 0.01)
+            if read.enter() > 3 { gate.wait() }
             return .unit
         }
-        var heard = 0
-        for await _ in RecordPhotoImport.photos(from: Array(repeating: file, count: 400), crop: crop) {
-            heard += 1
-            if heard == 3 { break }
+        func hearThree() async {
+            var heard = 0
+            for await _ in RecordPhotoImport.photos(from: Array(repeating: file, count: 400), crop: crop) {
+                heard += 1
+                if heard == 3 { return }
+            }
         }
-        try await Task.sleep(for: .milliseconds(200))
-        let soFar = read.total
-        try await Task.sleep(for: .milliseconds(200))
-        #expect(read.total == soFar && soFar < 200)
+        await hearThree()
+        gate.leave()
+        // Time for the rest to be read, if they were going to be.
+        try await Task.sleep(for: .milliseconds(500))
+        #expect(read.total <= 3 + PictureWork.parallelism)
     }
 
     @Test("A record's picture says what was kept")
@@ -238,11 +242,14 @@ private final class Counter: @unchecked Sendable {
     var most: Int { lock.withLock { highest } }
     var total: Int { lock.withLock { entered } }
 
-    func enter() {
+    /// Returns how many have entered, with this one.
+    @discardableResult
+    func enter() -> Int {
         lock.withLock {
             now += 1
             entered += 1
             highest = max(highest, now)
+            return entered
         }
     }
 
