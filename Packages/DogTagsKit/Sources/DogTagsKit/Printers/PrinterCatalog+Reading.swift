@@ -307,7 +307,7 @@ extension DriverChoice {
 
 extension PrinterModel {
     enum CodingKeys: String, CodingKey, CaseIterable {
-        case id, name, matches, kind, method, dotsPerInch, sides, cards, margin, driver, evidence, notes
+        case id, name, matches, kind, method, dotsPerInch, sides, sidesVary, cards, margin, driver, evidence, notes
     }
 
     public init(from decoder: Decoder) throws {
@@ -318,7 +318,8 @@ extension PrinterModel {
                       dotsPerInch: file.number(.dotsPerInch, in: CatalogLimits.dotsPerInch, or: 300), sides: file.whole(.sides, in: 1...2) ?? 1,
                       cards: cards.isEmpty ? ["cr80"] : cards, margin: file.number(.margin, in: CatalogLimits.margin, or: 0),
                       driver: file.decodeIfPresent(String.self, forKey: .driver), evidence: file.word(.evidence, of: PrinterEvidence.self) ?? .guide,
-                      notes: file.texts(.notes))
+                      notes: file.texts(.notes), sidesVary: file.decodeIfPresent(Bool.self, forKey: .sidesVary) ?? false)
         guard !matches.isEmpty else { throw file.mistake(.matches, "is missing or empty") }
+        guard !sidesVary || sides == 1 else { throw file.mistake(.sidesVary, "is for a printer whose “sides” is 1, or left out") }
     }
 }

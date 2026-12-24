@@ -25,8 +25,9 @@ struct PrinterFilesTests {
         let ribbon = DriverSetting(role: .ribbon, keyword: "Ribbon", choices: [
             DriverChoice(id: "K", title: "Black"), DriverChoice(id: "K", title: "Black again", front: [.resinBlack], also: ["Speed": "Fast"]),
         ])
+        let back = DriverSetting(role: .backColors, keyword: "Back", choices: [DriverChoice(id: "K", title: "Black")])
         let quality = DriverSetting(role: .quality, keyword: "Speed", choices: [])
-        let driver = PrinterDriver(id: "d", name: "Driver", minimumSystem: "15", maximumSystem: "13.1", settings: [ribbon, ribbon, quality], oneSided: ["Speed": "Slow"])
+        let driver = PrinterDriver(id: "d", name: "Driver", minimumSystem: "15", maximumSystem: "13.1", settings: [ribbon, ribbon, back, quality], oneSided: ["Speed": "Slow"])
         let maker = PrinterMaker(id: "acme", name: "Acme", matches: ["Acme"], drivers: [driver, driver], models: [
             PrinterModel(id: "a1", name: "A1", matches: ["A1"], cards: ["cr80", "cr99"], driver: "e"),
             PrinterModel(id: "a2", name: "A2", matches: ["A1", "300"], kind: .inkjetTray),
@@ -39,6 +40,7 @@ struct PrinterFilesTests {
             "acme.json, d, ribbon: the choice “K” is there twice",
             "acme.json, d, ribbon, K: a ribbon has to say what panels it prints on the front",
             "acme.json, d, ribbon, K: “also” sets “Speed”, which the setting “quality” is for",
+            "acme.json, d, backColors, K: has to say what panels it prints on the back",
             "acme.json, d, quality: has no choices",
             "acme.json, d: “oneSided” sets “Speed”, which the setting “quality” is for",
             "acme.json, d: the oldest macOS is newer than the newest",
@@ -109,6 +111,7 @@ enum PrinterFileCheck {
             for choice in setting.choices {
                 switch setting.role {
                 case .ribbon where choice.front?.isEmpty != false: found.append("\(here), \(choice.id): a ribbon has to say what panels it prints on the front")
+                case .backColors where choice.back?.isEmpty != false: found.append("\(here), \(choice.id): has to say what panels it prints on the back")
                 case .black where choice.black == nil: found.append("\(here), \(choice.id): has to say what it does with “black”")
                 case .frontCoat where choice.bare == nil, .backCoat where choice.bare == nil: found.append("\(here), \(choice.id): has to say what it leaves “bare”")
                 default: break

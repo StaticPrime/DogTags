@@ -108,6 +108,8 @@ public struct ResinRule: Hashable, Codable, Sendable {
 public enum SettingRole: String, CaseIterable, Codable, CodingKeyRepresentable, Sendable {
     /// The ribbon that's in the printer.
     case ribbon
+    /// What the ribbon prints on the back, for drivers that ask about it apart from the front.
+    case backColors
     /// The make of ribbon, for drivers that match their colors to it.
     case ribbonGrade
     /// What prints black: resin, colors, or both.
@@ -128,6 +130,7 @@ public enum SettingRole: String, CaseIterable, Codable, CodingKeyRepresentable, 
     public var title: String {
         switch self {
         case .ribbon: "Ribbon"
+        case .backColors: "Colors, Back"
         case .ribbonGrade: "Ribbon Type"
         case .black: "Black"
         case .frontCoat: "Clear Coat, Front"
@@ -256,6 +259,9 @@ public struct PrinterModel: Hashable, Identifiable, Codable, Sendable {
     public var dotsPerInch: Double
     /// 2 when it turns the card over by itself.
     public var sides: Int
+    /// Whether it's sold both with and without the part that turns cards over, and nothing it says tells which: `sides` is 1 then,
+    /// and only someone who has the printer can say.
+    public var sidesVary: Bool
     /// The `CardStock` ids it takes.
     public var cards: [String]
     /// The edge it leaves unprinted, in millimeters; 0 prints to the edge.
@@ -267,7 +273,7 @@ public struct PrinterModel: Hashable, Identifiable, Codable, Sendable {
 
     public init(id: String, name: String, matches: [String], kind: Kind = .card, method: Method = .dyeSublimation, dotsPerInch: Double = 300,
                 sides: Int = 1, cards: [String] = ["cr80"], margin: Double = 0, driver: String? = nil, evidence: PrinterEvidence = .guide,
-                notes: [String] = []) {
+                notes: [String] = [], sidesVary: Bool = false) {
         self.id = id
         self.name = name
         self.matches = matches
@@ -275,6 +281,7 @@ public struct PrinterModel: Hashable, Identifiable, Codable, Sendable {
         self.method = method
         self.dotsPerInch = dotsPerInch
         self.sides = sides
+        self.sidesVary = sidesVary
         self.cards = cards
         self.margin = margin
         self.driver = driver

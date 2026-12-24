@@ -36,11 +36,20 @@ public struct PrinterProfile: Hashable, Sendable {
     /// Whether it prints on cards rather than paper.
     public var isCardPrinter: Bool { match?.model?.kind == .card }
     /// Whether it prints both sides of a card in one pass: it turns cards over by itself, and its driver has everything the catalog
-    /// says that takes. Without that, a card's back would come out on a second card.
-    public var printsBothSides: Bool {
-        guard let match, let model = match.model, model.sides > 1 else { return false }
+    /// says that takes. Without that, a card's back would come out on a second card. False when only someone who has the printer
+    /// can say (`mayPrintBothSides`): `printsBothSides(with:)` goes by their answer too.
+    public var printsBothSides: Bool { (match?.model?.sides ?? 1) > 1 && driverTurnsCards }
+
+    /// Whether it's sold both with and without the part that turns cards over, so it has to be asked: `PrinterChoices.turnsCards`.
+    public var mayPrintBothSides: Bool { !printsBothSides && match?.model?.sidesVary == true && driverTurnsCards }
+
+    /// Whether it prints both sides of a card in one pass, going by what's been said of it where the catalog can't tell.
+    public func printsBothSides(with choices: PrinterChoices) -> Bool { printsBothSides || mayPrintBothSides && choices.turnsCards == true }
+
+    /// Whether the driver has everything the catalog says printing both sides takes. Without a description to go by, it's taken to.
+    private var driverTurnsCards: Bool {
         guard let description else { return true }
-        guard usesMakersDriver, let needed = match.driver?.twoSided, !needed.isEmpty else { return false }
+        guard usesMakersDriver, let needed = match?.driver?.twoSided, !needed.isEmpty else { return false }
         return needed.allSatisfy { description.option($0.key)?.offers($0.value) == true }
     }
 
@@ -67,8 +76,14 @@ public struct PrinterProfile: Hashable, Sendable {
 /// What someone chose for a printer: a driver's choice for each setting. Settings left out keep the driver's default.
 public struct PrinterChoices: Hashable, Codable, Sendable {
     public var values: [SettingRole: String]
+    /// Whether the printer turns cards over by itself, for one that's sold both ways (`PrinterProfile.mayPrintBothSides`); nil until
+    /// someone says.
+    public var turnsCards: Bool?
 
-    public init(_ values: [SettingRole: String] = [:]) { self.values = values }
+    public init(_ values: [SettingRole: String] = [:], turnsCards: Bool? = nil) {
+        self.values = values
+        self.turnsCards = turnsCards
+    }
 
     public subscript(role: SettingRole) -> String? {
         get { values[role] }
@@ -77,8 +92,9 @@ public struct PrinterChoices: Hashable, Codable, Sendable {
 
     /// Leaves out what can't be read, so choices saved by a newer DogTags keep the ones this one knows.
     public init(from decoder: Decoder) throws {
-        let values = try decoder.container(keyedBy: CodingKeys.self).decode([String: String].self, forKey: .values)
-        self.init(Dictionary(uniqueKeysWithValues: values.compactMap { name, value in SettingRole(rawValue: name).map { ($0, value) } }))
+        let saved = try decoder.container(keyedBy: CodingKeys.self), values = try saved.decode([String: String].self, forKey: .values)
+        self.init(Dictionary(uniqueKeysWithValues: values.compactMap { name, value in SettingRole(rawValue: name).map { ($0, value) } }),
+                  turnsCards: try? saved.decodeIfPresent(Bool.self, forKey: .turnsCards))
     }
 }
 
@@ -162,7 +178,7 @@ extension PrinterProfile {
     /// backs in two passes, each with these options for its own side.
     public func options(for choices: PrinterChoices, sides: [SideKind]) -> [String: String] {
         guard let driver = match?.driver, usesMakersDriver else { return [:] }
-        let both = turnsCards(for: sides), backAlone = !sides.contains(.front) && sides.contains(.back)
+        let both = turnsCards(for: sides, with: choices), backAlone = !sides.contains(.front) && sides.contains(.back)
         var options = both ? driver.twoSided : driver.oneSided
         var chosen: [(keyword: String, choice: DriverChoice)] = []
         for setting in settings where !setting.role.isTrack {
@@ -171,6 +187,8 @@ extension PrinterProfile {
                 guard let bare = choice(.backCoat, in: choices)?.bare,
                       let same = setting.choices.first(where: { $0.bare.map(Set.init) == Set(bare) }), same.id != setting.defaultChoice else { continue }
                 chosen.append((setting.keyword, same))
+            } else if setting.role == .backColors {
+                if both, let back = backColors(in: choices), back.id == choices[.backColors] { chosen.append((setting.keyword, back)) }
             } else if let choice = setting.choices.first(where: { $0.id == choices[setting.role] }) {
                 chosen.append((setting.keyword, choice))
             }
@@ -191,11 +209,22 @@ extension PrinterProfile {
             guard let value = options[setting.keyword] else { continue }
             if setting.role.isTrack ? !value.isEmpty : setting.choices.contains(where: { $0.id == value }) { choices[setting.role] = value }
         }
+        if mayPrintBothSides, let needed = match?.driver?.twoSided, needed.allSatisfy({ options[$0.key] == $0.value }) { choices.turnsCards = true }
         return choices
     }
 
     /// Whether a print of these sides has the printer turn each card over.
-    private func turnsCards(for sides: [SideKind]) -> Bool { printsBothSides && sides.contains(.front) && sides.contains(.back) }
+    private func turnsCards(for sides: [SideKind], with choices: PrinterChoices) -> Bool {
+        printsBothSides(with: choices) && sides.contains(.front) && sides.contains(.back)
+    }
+
+    /// What the back is printed with, for a driver that asks about it apart from the front; nil for one that doesn't, or when it's
+    /// color and the ribbon has none.
+    private func backColors(in choices: PrinterChoices) -> DriverChoice? {
+        guard let back = choice(.backColors, in: choices) else { return nil }
+        let front = choice(.ribbon, in: choices)?.front
+        return front?.contains(.color) == false && back.back?.contains(.color) == true ? nil : back
+    }
 }
 
 // MARK: - How cards are drawn
@@ -208,9 +237,9 @@ extension PrinterProfile {
     /// front's panels.
     public func plan(for choices: PrinterChoices, sides: [SideKind]) -> CardPlan? {
         guard isCardPrinter, let model = match?.model else { return nil }
-        let both = turnsCards(for: sides), ribbon = choice(.ribbon, in: choices), usual = model.method.usualPanels
+        let both = turnsCards(for: sides, with: choices), ribbon = choice(.ribbon, in: choices), usual = model.method.usualPanels
         let front = ribbon?.front.map(Set.init) ?? usual
-        let back = both ? ribbon?.back.map(Set.init) ?? usual : front
+        let back = both ? (backColors(in: choices)?.back ?? ribbon?.back).map(Set.init) ?? usual : front
         let black = choice(.black, in: choices)?.black ?? .resinOverColor
         let frontGaps = choice(.frontCoat, in: choices)?.bare ?? []
         let backGaps = setting(.backCoat) == nil && !both ? frontGaps : choice(.backCoat, in: choices)?.bare ?? []

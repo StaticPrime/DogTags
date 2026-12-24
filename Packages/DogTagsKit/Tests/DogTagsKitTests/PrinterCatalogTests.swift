@@ -65,6 +65,8 @@ struct PrinterCatalogReadingTests {
         (#"{ "id": "acme", "name": "Acme", "matches": ["Acme"], "usbVendors": [3103] }"#, "acme.json, usbVendors › number 1: should be text in quotes"),
         (#"{ "id": "acme", "name": "Acme", "matches": ["Acme"], "models": [{ "id": "a1", "name": "A1", "matches": ["A1"] }, { "id": "a2", "name": "A2", "matches": ["A2"], "sides": 3 }] }"#,
          "acme.json, models › a2 › sides: should be from 1 to 2, not 3"),
+        (#"{ "id": "acme", "name": "Acme", "matches": ["Acme"], "models": [{ "id": "a1", "name": "A1", "matches": ["A1"], "sides": 2, "sidesVary": true }] }"#,
+         "acme.json, models › a1 › sidesVary: is for a printer whose “sides” is 1, or left out"),
         (#"{ "id": "acme", "name": "Acme", "matches": ["Acme"], "models": [{ "id": "a1", "name": "A1", "matches": ["A1"], "dotsPerInch": 1e300 }] }"#,
          "acme.json, models › a1 › dotsPerInch: should be from 100 to 2400, not 1e+300"),
         (#"{ "id": "acme", "name": "Acme", "matches": ["Acme"], "models": [{ "name": "A1", "matches": ["A1"] }] }"#, "acme.json, models › number 1 › id: is missing"),
@@ -77,7 +79,7 @@ struct PrinterCatalogReadingTests {
         (#"{ "id": "acme", "name": "Acme", "matches": ["Acme"], "drivers": [{ "id": "d", "name": "D", "maximumSystem": "Sonoma" }] }"#,
          "acme.json, drivers › d › maximumSystem: should be a macOS version like “15” or “15.4”, not “Sonoma”"),
         (#"{ "id": "acme", "name": "Acme", "matches": ["Acme"], "drivers": [{ "id": "d", "name": "D", "settings": [{ "role": "ribon", "keyword": "R" }] }] }"#,
-         "acme.json, drivers › d › settings › ribon › role: should be ribbon, ribbonGrade, black, frontCoat, backCoat, quality, watermark, tray, material, track1, track2, track3, not “ribon”"),
+         "acme.json, drivers › d › settings › ribon › role: should be ribbon, backColors, ribbonGrade, black, frontCoat, backCoat, quality, watermark, tray, material, track1, track2, track3, not “ribon”"),
         (#"{ "id": "acme", "name": "Acme", "matches": ["Acme"], "drivers": [{ "id": "d", "name": "D", "settings": [{ "role": "ribbon", "keyword": "R", "choices": [{ "id": "K", "title": "Black", "front": ["black"] }] }] }] }"#,
          "acme.json, drivers › d › settings › ribbon › choices › K › front: should be color, resinBlack, dyeBlack, overlay, uv, metallic, not “black”"),
     ])

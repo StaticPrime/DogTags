@@ -117,6 +117,64 @@ struct PrinterProfileTests {
         #expect(profile.match?.model?.id == "a1")
     }
 
+    // MARK: Printers sold both ways
+
+    /// A printer sold with and without the part that turns cards over, under one name.
+    private func eitherWay(_ change: (inout PrinterDescription) -> Void = { _ in }) -> PrinterProfile {
+        var maker = Self.maker(sides: 1)
+        maker.models[0].sidesVary = true
+        return PrinterProfile.make(name: "Desk", description: Self.description(change), catalog: PrinterCatalog(makers: [maker]))
+    }
+
+    @Test func aPrinterSoldBothWaysTurnsCardsWhenSomeoneSaysSo() {
+        let profile = eitherWay(), says = PrinterChoices(turnsCards: true)
+        #expect(profile.mayPrintBothSides && !profile.printsBothSides)
+        #expect(!profile.printsBothSides(with: PrinterChoices()) && !profile.printsBothSides(with: PrinterChoices(turnsCards: false)))
+        #expect(profile.printsBothSides(with: says))
+        #expect(profile.options(for: PrinterChoices(), sides: [.front, .back]) == ["Side": "Front"])
+        #expect(profile.options(for: says, sides: [.front, .back]) == ["Side": "Both"])
+        #expect(profile.options(for: says, sides: [.back]) == ["Side": "Front"])
+        #expect(profile.choices(from: ["Side": "Both"]) == says && profile.choices(from: ["Side": "Front"]) == PrinterChoices())
+        let ribbon = PrinterChoices([.ribbon: "YMCKOK"], turnsCards: true)
+        #expect(profile.plan(for: ribbon)?.back == [.resinBlack])
+        #expect(profile.plan(for: PrinterChoices([.ribbon: "YMCKOK"]))?.back == [.color, .resinBlack, .overlay])
+    }
+
+    @Test func nobodyIsAskedWhenTheAnswerIsKnown() {
+        let says = PrinterChoices(turnsCards: true)
+        #expect(!profile().mayPrintBothSides && profile().printsBothSides(with: PrinterChoices(turnsCards: false)))
+        #expect(!profile(sides: 1).mayPrintBothSides && !profile(sides: 1).printsBothSides(with: says))
+        // Nor when the driver has no way to print both sides.
+        let without = eitherWay { $0.options.removeAll { $0.keyword == "Side" } }
+        #expect(!without.mayPrintBothSides && !without.printsBothSides(with: says))
+    }
+
+    // MARK: Drivers that ask about the back's colors
+
+    private func askingAboutBacks() -> PrinterProfile {
+        var maker = Self.maker()
+        maker.drivers[0].settings.append(DriverSetting(role: .backColors, keyword: "BackColors", choices: [
+            DriverChoice(id: "Full", title: "Color", back: [.color, .resinBlack, .overlay]), DriverChoice(id: "Mono", title: "Black", back: [.resinBlack]),
+        ]))
+        return PrinterProfile.make(name: "Desk", description: Self.description { $0.options.append(Self.option("BackColors", ["Full", "Mono"], default: "Mono")) },
+                                   catalog: PrinterCatalog(makers: [maker]))
+    }
+
+    @Test func aBacksColorsAreItsOwn() {
+        let profile = askingAboutBacks(), full = PrinterChoices([.backColors: "Full"])
+        #expect(profile.plan(for: PrinterChoices())?.back == [.resinBlack])
+        #expect(profile.plan(for: full)?.back == [.color, .resinBlack, .overlay])
+        #expect(profile.options(for: full, sides: [.front, .back]) == ["Side": "Both", "BackColors": "Full"])
+        // A side printed by itself is the front to the printer.
+        #expect(profile.options(for: full, sides: [.front]) == ["Side": "Front"] && profile.options(for: full, sides: [.back]) == ["Side": "Front"])
+    }
+
+    @Test func aRibbonWithNoColorPrintsNoneOnTheBack() {
+        let profile = askingAboutBacks(), choices = PrinterChoices([.ribbon: "K", .backColors: "Full"])
+        #expect(profile.plan(for: choices)?.back == [.resinBlack])
+        #expect(profile.options(for: choices, sides: [.front, .back]) == ["Side": "Both", "Ribbon": "K"])
+    }
+
     // MARK: Options
 
     @Test func sendsChoicesAndWhatTheyNeed() {
@@ -214,7 +272,9 @@ struct PrinterProfileTests {
     @Test func savedChoicesFromANewerVersionKeepWhatIsKnown() throws {
         let choices = PrinterChoices([.ribbon: "K", .black: "Only"])
         #expect(try JSONDecoder().decode(PrinterChoices.self, from: JSONEncoder().encode(choices)) == choices)
-        let newer = Data(#"{"values":{"ribbon":"K","sparkle":"Lots"}}"#.utf8)
+        let answered = PrinterChoices([.ribbon: "K"], turnsCards: true)
+        #expect(try JSONDecoder().decode(PrinterChoices.self, from: JSONEncoder().encode(answered)) == answered)
+        let newer = Data(#"{"values":{"ribbon":"K","sparkle":"Lots"},"turnsCards":null}"#.utf8)
         #expect(try JSONDecoder().decode(PrinterChoices.self, from: newer) == PrinterChoices([.ribbon: "K"]))
     }
 }
