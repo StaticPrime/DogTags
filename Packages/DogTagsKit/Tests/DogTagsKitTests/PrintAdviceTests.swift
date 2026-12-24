@@ -283,6 +283,21 @@ import Testing
         #expect(advice(design).isEmpty)
     }
 
+    /// The catalog's driver writes stripes, but the printer is set up with a general one, which is sent no tracks.
+    @Test func aStripeIsntWrittenThroughAnotherDriver() {
+        var design = RenderProbe.design([]), printer = P.printer()
+        design.stripe = MagneticStripe(track2: "10482")
+        printer.match?.driver = PrinterDriver(id: "probe", name: "Probe Driver", settings: [DriverSetting(role: .track2, keyword: "T2", choices: [])])
+        printer.settings = []
+        var generic = PrinterDescription()
+        generic.nickName = "Generic PostScript Printer"
+        for description in [nil, generic] {
+            printer.description = description
+            #expect(!printer.options(for: PrinterChoices([.track2: ";10482?"]), sides: [.front]).values.contains(";10482?"))
+            #expect(advice(design, printer: printer).map(\.kind) == [.stripeNotWritten])
+        }
+    }
+
     @Test func aPrinterThatIsntKnownGetsLittle() {
         var design = RenderProbe.design([P.box(red, frame, .uv), P.text("Ana", size: 3, frame)], background: .solid(red))
         design.back = CardSide(layers: [P.box(red, frame, .color)])

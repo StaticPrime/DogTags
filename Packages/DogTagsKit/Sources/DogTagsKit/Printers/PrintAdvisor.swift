@@ -79,7 +79,8 @@ struct PrintAdvisor {
         let roles: [StripeTrack: SettingRole] = [.one: .track1, .two: .track2, .three: .track3]
         let missing = StripeTrack.allCases.filter { track in
             guard !stripe[track].isEmpty, let role = roles[track] else { return false }
-            return profile.setting(role) == nil && profile.match?.driver?.settings.contains { $0.role == role } != true
+            // One the catalog's driver can write isn't sent through another driver.
+            return profile.setting(role) == nil
         }
         guard !missing.isEmpty else { return nil }
         let used = StripeTrack.allCases.filter { !stripe[$0].isEmpty }
