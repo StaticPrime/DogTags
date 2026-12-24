@@ -65,10 +65,13 @@ public struct PrinterDriver: Hashable, Identifiable, Codable, Sendable {
     public var twoSided: [String: String]
     /// Things worth knowing before choosing or using it, a sentence each.
     public var notes: [String]
+    /// False when the ribbon levels it gives macOS are made up, so nothing is said about them; nil when that isn't known.
+    public var reportsSupplies: Bool?
 
     public init(id: String, name: String, page: URL? = nil, version: String? = nil, architectures: [Architecture]? = nil,
                 minimumSystem: String? = nil, maximumSystem: String? = nil, evidence: PrinterEvidence = .guide, settings: [DriverSetting] = [],
-                resin: ResinRule? = nil, oneSided: [String: String] = [:], twoSided: [String: String] = [:], notes: [String] = []) {
+                resin: ResinRule? = nil, oneSided: [String: String] = [:], twoSided: [String: String] = [:], notes: [String] = [],
+                reportsSupplies: Bool? = nil) {
         self.id = id
         self.name = name
         self.page = page
@@ -82,6 +85,7 @@ public struct PrinterDriver: Hashable, Identifiable, Codable, Sendable {
         self.oneSided = oneSided
         self.twoSided = twoSided
         self.notes = notes
+        self.reportsSupplies = reportsSupplies
     }
 }
 
