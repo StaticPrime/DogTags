@@ -552,6 +552,34 @@ extension CanvasInteractionCheck {
         expect(press(27, 53) === canvas && press(25, 48, [.control, .shift]) === zoomIn && press(27, 53) === canvas, "Escape goes back to the card, and ⌃⇧Tab to the last of them")
         expect(press(9, 48, .control) === control.printerButton && press(25, 48, .shift) === canvas, "as ⇧Tab does from the first")
         expect(controller.selectedLayerIDs.isEmpty, "and none of it selects a layer")
+        // macOS has ⌃Tab before the card does: it's taken ahead of that, but left to go through a window's tabs. ⌥Tab goes either way.
+        window.window?.makeFirstResponder(canvas)
+        let takesControl = window.window?.performKeyEquivalent(with: key(9, keyCode: 48, modifiers: .control)) == true
+        expect(takesControl && window.window?.firstResponder === control.printerButton, "⌃Tab is taken before macOS goes to the inspector with it",
+               "\(takesControl) \(String(describing: window.window?.firstResponder))")
+        let (tab, tabWindow) = PrintBench.open(SampleDesign.make())
+        if let other = tabWindow.window { window.window?.addTabbedWindow(other, ordered: .above) }
+        await pause(0.3)
+        window.window?.makeKeyAndOrderFront(nil)
+        window.window?.makeFirstResponder(canvas)
+        _ = window.window?.performKeyEquivalent(with: key(9, keyCode: 48, modifiers: .control))
+        expect((window.window?.tabbedWindows?.count ?? 0) == 2 && window.window?.firstResponder === canvas, "in a window with tabs ⌃Tab is left to macOS",
+               "\(window.window?.tabbedWindows?.count ?? 0) tabs, \(String(describing: window.window?.firstResponder))")
+        window.window?.makeKeyAndOrderFront(nil)
+        window.window?.makeFirstResponder(canvas)
+        expect(press(9, 48, .option) === control.printerButton && press(27, 53) === canvas && press(25, 48, [.option, .shift]) === zoomIn && press(27, 53) === canvas
+               && controller.selectedLayerIDs.isEmpty, "⌥Tab goes to the controls there too, and Escape back")
+        Self.discard(tab)
+        await pause(0.3)
+        window.window?.makeKeyAndOrderFront(nil)
+        // The details open with the keys still in the window: Escape closes them, and then goes back to the card.
+        window.window?.makeFirstResponder(control.detailsButton)
+        _ = press(32, 49)
+        await pause(0.4)
+        let opened = window.canvasController.previewDetails?.isShown == true, held = press(27, 53)
+        let closed = await PrintBench.wait(3) { window.canvasController.previewDetails == nil }, then = press(27, 53)
+        expect(opened && held === control.detailsButton && closed && then === canvas, "Space opens the details, and Escape closes them and then goes back to the card",
+               "opened \(opened), held \(String(describing: held)), closed \(closed), then \(String(describing: then))")
         // Space presses the button that has the keys.
         window.window?.makeFirstResponder(control.doneButton)
         _ = press(32, 49)

@@ -85,6 +85,7 @@ final class CanvasViewController: NSViewController {
         (self.controls, controlsRow) = (controls, row)
 
         let area = CanvasAreaView()
+        area.onKeyEquivalent = { [weak self] in self?.goesToControls($0) ?? false }
         scrollView.translatesAutoresizingMaskIntoConstraints = false
         area.addSubview(scrollView)
         area.addSubview(controls)
@@ -314,13 +315,32 @@ final class CanvasViewController: NSViewController {
         return buttons(in: controls)
     }
 
-    /// On the card, Tab goes through its layers: ⌃Tab goes on to the floating controls, whether or not this Mac has the keyboard go to
+    /// Whether a key goes from the card to the floating controls, and goes there: ⌥Tab, and ⌃Tab in a window with no tabs for macOS to
+    /// go through with it. macOS sees ⌃Tab before the card does, and would go on to the inspector's fields.
+    private func goesToControls(_ event: NSEvent) -> Bool {
+        let key = event.charactersIgnoringModifiers?.unicodeScalars.first?.value ?? 0, buttons = floatingButtons
+        guard event.type == .keyDown, key == 9 || key == 25, let window = view.window, window.firstResponder === canvas,
+              canvas.interaction.drag?.isEditing != true, !buttons.isEmpty else { return false }
+        switch event.modifierFlags.intersection([.command, .option, .control]) {
+        case .option: break
+        case .control where (window.tabbedWindows?.count ?? 1) < 2: break
+        default: return false
+        }
+        let isBack = key == 25 || event.modifierFlags.contains(.shift)
+        window.makeFirstResponder(isBack ? buttons[buttons.count - 1] : buttons[0])
+        return true
+    }
+
+    /// On the card, Tab goes through its layers: ⌥Tab goes on to the floating controls, whether or not this Mac has the keyboard go to
     /// buttons. From there Tab goes through them and then on, Space presses one, and Escape goes back to the card, as ⇧Tab does from
     /// the first.
     override func keyDown(with event: NSEvent) {
+        if goesToControls(event) { return }
         let modifiers = event.modifierFlags.intersection([.command, .option, .control]), buttons = floatingButtons
         let key = event.charactersIgnoringModifiers?.unicodeScalars.first?.value ?? 0, isTab = key == 9 || key == 25
         let isBack = key == 25 || event.modifierFlags.contains(.shift)
+        // The keys stay with the window while the preview's details are open: Escape closes those first.
+        if key == 27, modifiers.isEmpty, let previewDetails, previewDetails.isShown { return previewDetails.close() }
         guard isTab || key == 27 || key == 32, let window = view.window, !buttons.isEmpty else { return super.keyDown(with: event) }
         if let index = buttons.firstIndex(where: { $0 === window.firstResponder }), modifiers.isEmpty {
             let next = isBack ? index - 1 : index + 1
@@ -334,8 +354,6 @@ final class CanvasViewController: NSViewController {
             } else {
                 super.keyDown(with: event)
             }
-        } else if isTab, modifiers == .control, window.firstResponder === canvas {
-            window.makeFirstResponder(isBack ? buttons[buttons.count - 1] : buttons[0])
         } else {
             super.keyDown(with: event)
         }
@@ -447,6 +465,13 @@ extension CanvasViewController: NSPopoverDelegate {
 
 /// What the canvas area is drawn on: the color around the card, also under the toolbar.
 private final class CanvasAreaView: NSView {
+    /// Asked about ⌘ and ⌃ keys before the menus and macOS are; true when it's seen to one.
+    var onKeyEquivalent: ((NSEvent) -> Bool)?
+
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        onKeyEquivalent?(event) == true || super.performKeyEquivalent(with: event)
+    }
+
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
         wantsLayer = true

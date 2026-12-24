@@ -51,8 +51,8 @@ extension CardCanvasView {
                 super.keyDown(with: event)
             }
         case 9, 25:
-            // Tab and Shift-Tab (which arrives as back-tab).
-            if !selectNeighborLayer(forward: key == 9 && !modifiers.contains(.shift)) { super.keyDown(with: event) }
+            // Tab and Shift-Tab (which arrives as back-tab). With Option they go on to the floating controls (`CanvasViewController`).
+            if modifiers.contains(.option) || !selectNeighborLayer(forward: key == 9 && !modifiers.contains(.shift)) { super.keyDown(with: event) }
         case 13, 3:
             if let layer = controller.singleSelectedLayer, layer.kind == .text, !isLockedOnCard(layer.id, in: controller.side),
                !isHiddenOnCard(layer.id, in: controller.side) {
