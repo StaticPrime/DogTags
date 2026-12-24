@@ -58,7 +58,7 @@ final class KeyboardShortcutsPanel: NSPanel {
         Entry(title: "Select the next layer", keys: "Tab"),
         Entry(title: "Edit the selected text", keys: "Return"),
         Entry(title: "Deselect", keys: "Esc"),
-        Entry(title: "Go to the controls under the card", keys: "⌃Tab"),
+        Entry(title: "Go to the controls under the card", keys: "⌥Tab"),
     ])
 
     // MARK: The menus' shortcuts

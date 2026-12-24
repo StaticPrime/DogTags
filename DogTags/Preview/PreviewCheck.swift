@@ -223,7 +223,7 @@ extension CanvasInteractionCheck {
         expect(toggle?.keyEquivalent == "p" && toggle?.keyEquivalentModifierMask == [.control, .command], "Preview as Printed is ⌃⌘P")
 
         let shortcuts = KeyboardShortcutsPanel.menuGroups(in: NSApp.mainMenu).flatMap(\.entries) + KeyboardShortcutsPanel.onTheCard.entries
-        expect(shortcuts.contains { $0.title == "Preview as Printed" && $0.keys == "⌃⌘P" } && shortcuts.contains { $0.keys == "⌃Tab" }, "the keyboard shortcuts list it, and the way to its control")
+        expect(shortcuts.contains { $0.title == "Preview as Printed" && $0.keys == "⌃⌘P" } && shortcuts.contains { $0.keys == "⌥Tab" }, "the keyboard shortcuts list it, and the way to its control")
 
         window.dtTogglePrintedPreview(toggle)
         expect(await settle(), "the preview comes on")
@@ -244,6 +244,10 @@ extension CanvasInteractionCheck {
         expect(control.panelButton.itemTitles.filter { !$0.isEmpty } == ["Whole Card", "Color", "Resin Black", "Clear Coat"], "the ribbon's panels can be shown", "\(control.panelButton.itemTitles)")
         expect(control.ribbonButton.itemTitles == DoctorSamples.ribbons.map(\.title) && contents?.ribbonTitle == "YMCKO", "the ribbon can be chosen, and shows as its letters",
                "\(control.ribbonButton.itemTitles), \(contents?.ribbonTitle ?? "-")")
+
+        // Every panel some ribbon has can be chosen in the menu too.
+        let everyPanel = PreviewPrinter.panels(of: CardPlan(front: Set(Panel.allCases)), on: .front)
+        expect(everyPanel.allSatisfy { menuItem(#selector(BadgeCommands.dtShowPanel(_:)), panel: $0.rawValue) != nil }, "View ▸ Show Panel has every panel the control does", "\(everyPanel)")
 
         // A panel at a time, from the control and from the menu.
         for panel in [Panel.color, .resinBlack, .overlay] {

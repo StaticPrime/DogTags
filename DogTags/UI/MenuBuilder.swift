@@ -391,7 +391,7 @@ enum MenuBuilder {
         menu.addItem(.separator())
         menu.addItem(item("Preview as Printed", #selector(BadgeCommands.dtTogglePrintedPreview(_:)), "p", [.command, .control]))
         let panels = NSMenu(title: "Show Panel")
-        for panel in [Panel?.none, .color, .resinBlack, .overlay] {
+        for panel in [Panel?.none, .color, .resinBlack, .dyeBlack, .overlay] {
             let entry = item(panel?.title ?? "Whole Card", #selector(BadgeCommands.dtShowPanel(_:)))
             entry.representedObject = panel?.rawValue
             panels.addItem(entry)
