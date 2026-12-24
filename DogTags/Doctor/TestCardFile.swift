@@ -14,8 +14,7 @@ enum TestCardFile {
 
     /// The card, with the settings last chosen for the printer, on the first size of card it takes.
     static func design(for printer: DoctorPrinter) -> BadgeDesign {
-        let stock = printer.model?.cards.lazy.compactMap { CardStock.standard(id: $0) }.first ?? .cr80
-        return TestCard.design(for: printer.profile, choices: printer.choices, stock: stock)
+        TestCardPrinting.design(for: printer.profile, choices: printer.choices)
     }
 
     static func data(_ design: BadgeDesign, as format: Format) throws -> Data {

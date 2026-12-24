@@ -78,7 +78,7 @@ extension StripeTrack {
     }
 
     /// The setting a printer that can write the track has for it.
-    fileprivate var role: SettingRole {
+    var role: SettingRole {
         switch self {
         case .one: .track1
         case .two: .track2

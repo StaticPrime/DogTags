@@ -28,7 +28,10 @@ enum PrintSnapshots {
         }
     }
 
-    private enum Screen: String, CaseIterable { case sheets, design, problems, editor, align, history, everyone, empty, progress, exportPDF, exportPNG, panel }
+    private enum Screen: String, CaseIterable { case sheets, design, problems, editor, align, history, everyone, empty, progress, exportPDF, exportPNG, panel
+        // The print panel's part for card printers, and what comes up along the way.
+        case cardPrinter, cardPrinterOneSide, cardPrinterStripe, cardTray, otherPrinter, paper, noPaper, turnCards, stopped
+    }
 
     private static func run() async {
         PrintBench.begin()
@@ -83,6 +86,16 @@ enum PrintSnapshots {
             let sheet = NSWindow(contentViewController: section)
             sheet.styleMask = [.titled]
             window.beginSheet(sheet) { _ in }
+        case .cardPrinter, .cardPrinterOneSide, .cardPrinterStripe, .cardTray, .otherPrinter, .paper, .noPaper:
+            showForCards(screen, on: window)
+        case .turnCards:
+            let model = TurnCardsModel(count: 34, first: PrintBench.name(0), last: PrintBench.name(33))
+            PhotoSheet.present(on: window, title: "Turn the Cards Over") { close in TurnCardsSheet(model: model) { _ in close() } }
+        case .stopped:
+            let words = CardPrintFlow.words(sent: (0..<8).map(PrintBench.name), total: 34, failedAt: PrintBench.name(8), backsLeft: false)
+            let alert = NSAlert()
+            (alert.messageText, alert.informativeText) = (words.title, words.detail)
+            alert.beginSheetModal(for: window) { _ in }
         case .progress:
             work = Task {
                 try await OutputWork.run("Exporting 5,000 files…", total: 5_000, on: window) { progress in
@@ -97,7 +110,50 @@ enum PrintSnapshots {
         picture(window, name)
         work?.cancel()
         if let sheet = window.attachedSheet { window.endSheet(sheet) }
+        CardPrinters.standIn = { _ in nil }
+        CardPapers.standIn = nil
         try? await Task.sleep(for: .milliseconds(100))
+    }
+
+    /// The print panel's sections for invented printers, each on a sheet of its own.
+    private static func showForCards(_ screen: Screen, on window: NSWindow) {
+        var design = screen == .cardPrinterStripe ? CardPrintSamples.striped(people: 4) : PrintBench.design(people: 4)
+        let printer: CardPrinters.Printer? = switch screen {
+        case .cardPrinterOneSide: CardPrintSamples.printer { ($0.sides, $0.sidesVary, $0.evidence) = (1, true, .guide) }
+        case .cardPrinterStripe: CardPrintSamples.printer { $0.tracks = [.track1, .track2] }
+        case .cardTray: CardPrintSamples.inkjet()
+        case .otherPrinter, .paper, .noPaper: nil
+        default: CardPrintSamples.printer()
+        }
+        if screen == .cardPrinter {
+            for index in 0..<4 {
+                design.front.layers.append(Layer(name: "Seal \(index + 1)", content: .shape(ShapeContent(kind: .ellipse, fill: .solid(.black))),
+                                                 placement: Placement(x: 5, y: 5, width: 9, height: 9), channel: .uv))
+            }
+        }
+        CardPrinters.standIn = { _ in printer }
+        if screen == .paper || screen == .noPaper { CardPapers.standIn = { _ in screen == .paper ? CardPrintSamples.trayPapers : CardPrintSamples.officePapers } }
+        let run = BadgeRun(design: design, assets: AssetStore()), info = NSPrintInfo()
+        let operation = BadgePrint.operation(for: run, choices: BadgePrintChoices(from: info, for: run), info: info, title: "Badge", problems: ProblemCheck(run: run))
+        let section: NSViewController
+        if screen == .paper || screen == .noPaper {
+            guard let badges = operation.printPanel.accessoryControllers.first as? BadgePrintAccessory, let view = operation.view as? BadgePrintView else { return }
+            if screen == .paper { view.paper?.choose(CardPrintSamples.trayPapers[2], for: operation.printInfo) }
+            view.follow(operation.printInfo)
+            badges.representedObject = operation.printInfo
+            section = badges
+        } else {
+            let model = CardPrinterModel(run: run, pages: BadgePrintChoices(from: info, for: run))
+            model.refresh(operation.printInfo)
+            if screen == .cardPrinter {
+                model.choose("KO", for: .ribbon)
+                model.choose("NoStripe", for: .frontCoat)
+            }
+            section = CardPrinterAccessory(model: model)
+        }
+        let sheet = NSWindow(contentViewController: section)
+        sheet.styleMask = [.titled]
+        window.beginSheet(sheet) { _ in }
     }
 
     /// Two made-up prints of the badge's people.

@@ -66,16 +66,17 @@ enum PrintPaper {
     }
 
     /// Gives `info` paper of `size`, in millimeters, on its current printer, turned to match the page, with no margins, the page
-    /// centered and no scaling. `name` is what a custom paper is called, in its id (plain ASCII) and in the print panel.
+    /// centered and no scaling. `name` is what a custom paper is called, in its id (plain ASCII) and in the print panel. With `id`,
+    /// it's the printer's paper of that name, if it still has it.
     @discardableResult
-    static func apply(_ size: CGSize, preferring preference: Preference, name: (id: String, title: String), to info: NSPrintInfo) -> Choice {
+    static func apply(_ size: CGSize, preferring preference: Preference, name: (id: String, title: String), id: String? = nil, to info: NSPrintInfo) -> Choice {
         let session = OpaquePointer(info.pmPrintSession())
         let printer = PrinterFacts.printer(of: info)
 
         var paper: PMPaper?
         var customPaper: PMPaper?
         var paperID: String?
-        if let printer, let match = printerPaper(for: size, on: printer, preferring: preference) {
+        if let printer, let match = id.flatMap({ printerPaper(id: $0, on: printer) }) ?? printerPaper(for: size, on: printer, preferring: preference) {
             paper = match.paper
             paperID = match.id
         } else {
@@ -135,19 +136,32 @@ enum PrintPaper {
 
     /// The printer's own paper of a size, if it has one.
     static func printerPaper(for size: CGSize, on printer: PMPrinter, preferring preference: Preference) -> (paper: PMPaper, id: String?)? {
+        let papers = papers(of: printer)
+        guard let index = bestMatch(for: size, among: papers.map(candidate), preferring: preference) else { return nil }
+        return (papers[index], id(of: papers[index]))
+    }
+
+    private static func printerPaper(id: String, on printer: PMPrinter) -> (paper: PMPaper, id: String?)? {
+        papers(of: printer).first { self.id(of: $0) == id }.map { ($0, id) }
+    }
+
+    /// Every paper a printer lists. They're the printer's, and last as long as it does.
+    static func papers(of printer: PMPrinter) -> [PMPaper] {
         var list: Unmanaged<CFArray>?
-        guard PMPrinterGetPaperList(printer, &list) == noErr, let items = list?.takeUnretainedValue() as? [AnyObject] else { return nil }
-        let papers = items.map { OpaquePointer(Unmanaged.passUnretained($0).toOpaque()) as PMPaper }
-        let candidates = papers.map { paper -> Candidate in
-            var width = 0.0, height = 0.0
-            var margins = PMPaperMargins(top: 0, left: 0, bottom: 0, right: 0)
-            if PMPaperGetWidth(paper, &width) != noErr || PMPaperGetHeight(paper, &height) != noErr { width = 0; height = 0 }
-            PMPaperGetMargins(paper, &margins)
-            return Candidate(width: width, height: height, margins: margins.top + margins.left + margins.bottom + margins.right)
-        }
-        guard let index = bestMatch(for: size, among: candidates, preferring: preference) else { return nil }
+        guard PMPrinterGetPaperList(printer, &list) == noErr, let items = list?.takeUnretainedValue() as? [AnyObject] else { return [] }
+        return items.map { OpaquePointer(Unmanaged.passUnretained($0).toOpaque()) as PMPaper }
+    }
+
+    static func id(of paper: PMPaper) -> String? {
         var id: Unmanaged<CFString>?
-        PMPaperGetID(papers[index], &id)
-        return (papers[index], id?.takeUnretainedValue() as String?)
+        return PMPaperGetID(paper, &id) == noErr ? id?.takeUnretainedValue() as String? : nil
+    }
+
+    static func candidate(_ paper: PMPaper) -> Candidate {
+        var width = 0.0, height = 0.0
+        var margins = PMPaperMargins(top: 0, left: 0, bottom: 0, right: 0)
+        if PMPaperGetWidth(paper, &width) != noErr || PMPaperGetHeight(paper, &height) != noErr { width = 0; height = 0 }
+        PMPaperGetMargins(paper, &margins)
+        return Candidate(width: width, height: height, margins: margins.top + margins.left + margins.bottom + margins.right)
     }
 }

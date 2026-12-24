@@ -15,9 +15,35 @@ enum PrintBench {
         UserDefaults.standard.removePersistentDomain(forName: suite)
         if let store = UserDefaults(suiteName: suite) { SheetPreferences.store = store }
         PrintRehearsal.file = file
+        // Whatever printer this Mac has, the pages are the ones an ordinary printer gets.
+        CardPrinters.standIn = { _ in nil }
+        watchForAlerts()
+    }
+
+    /// The words of alerts macOS put up by itself, such as when a print can't be made. Nobody's there to answer them.
+    private(set) static var alerts: [String] = []
+    private static var watch: Timer?
+
+    private static func texts(_ view: NSView?) -> [String] {
+        guard let view else { return [] }
+        return ((view as? NSTextField).map { [$0.stringValue] } ?? []) + view.subviews.flatMap(texts)
+    }
+
+    private static func watchForAlerts() {
+        let watch = Timer(timeInterval: 0.5, repeats: true) { _ in
+            MainActor.assumeIsolated {
+                guard let window = NSApp.modalWindow else { return }
+                alerts.append(texts(window.contentView).filter { !$0.isEmpty }.joined(separator: " / "))
+                print("DTPrintCheck: an alert was put up and closed: \(alerts.last ?? "")")
+                NSApp.abortModal()
+            }
+        }
+        RunLoop.main.add(watch, forMode: .common)
+        self.watch = watch
     }
 
     static func end() {
+        watch?.invalidate()
         try? FileManager.default.removeItem(at: folder)
         UserDefaults.standard.removePersistentDomain(forName: suite)
     }
@@ -169,6 +195,56 @@ enum PrintBench {
     }
 }
 
+/// A picture a page of a PDF is made of: its pixels, and where it's drawn.
+struct PlacedPicture {
+    let width: Int, height: Int
+    /// Red, green and blue, a byte each, from the top-left corner.
+    let pixels: Data
+    /// From the unit square to the page, in points up from the bottom-left corner.
+    let transform: CGAffineTransform
+    let isSmoothed: Bool
+
+    /// Every picture on a page, read from what the page is written with.
+    static func all(on page: CGPDFPage) -> [PlacedPicture] {
+        final class Reader {
+            var found: [PlacedPicture] = [], current = CGAffineTransform.identity, kept: [CGAffineTransform] = []
+        }
+        let reader = Reader(), content = CGPDFContentStreamCreateWithPage(page)
+        guard let table = CGPDFOperatorTableCreate() else { return [] }
+        CGPDFOperatorTableSetCallback(table, "q") { _, info in
+            let reader = Unmanaged<Reader>.fromOpaque(info!).takeUnretainedValue()
+            reader.kept.append(reader.current)
+        }
+        CGPDFOperatorTableSetCallback(table, "Q") { _, info in
+            let reader = Unmanaged<Reader>.fromOpaque(info!).takeUnretainedValue()
+            if let last = reader.kept.popLast() { reader.current = last }
+        }
+        CGPDFOperatorTableSetCallback(table, "cm") { scanner, info in
+            let reader = Unmanaged<Reader>.fromOpaque(info!).takeUnretainedValue()
+            var numbers = [CGPDFReal](repeating: 0, count: 6)
+            for index in numbers.indices.reversed() { CGPDFScannerPopNumber(scanner, &numbers[index]) }
+            reader.current = CGAffineTransform(a: numbers[0], b: numbers[1], c: numbers[2], d: numbers[3], tx: numbers[4], ty: numbers[5]).concatenating(reader.current)
+        }
+        CGPDFOperatorTableSetCallback(table, "Do") { scanner, info in
+            let reader = Unmanaged<Reader>.fromOpaque(info!).takeUnretainedValue()
+            var name: UnsafePointer<CChar>?, stream: CGPDFStreamRef?
+            guard CGPDFScannerPopName(scanner, &name), let name, let object = CGPDFContentStreamGetResource(CGPDFScannerGetContentStream(scanner), "XObject", name),
+                  CGPDFObjectGetValue(object, .stream, &stream), let stream, let facts = CGPDFStreamGetDictionary(stream) else { return }
+            var kind: UnsafePointer<CChar>?, width: CGPDFInteger = 0, height: CGPDFInteger = 0, smooth: CGPDFBoolean = 0, format = CGPDFDataFormat.raw
+            guard CGPDFDictionaryGetName(facts, "Subtype", &kind), let kind, String(cString: kind) == "Image", CGPDFDictionaryGetInteger(facts, "Width", &width),
+                  CGPDFDictionaryGetInteger(facts, "Height", &height), let data = CGPDFStreamCopyData(stream, &format) as Data? else { return }
+            CGPDFDictionaryGetBoolean(facts, "Interpolate", &smooth)
+            reader.found.append(PlacedPicture(width: width, height: height, pixels: data, transform: reader.current, isSmoothed: smooth != 0))
+        }
+        let scanner = CGPDFScannerCreate(content, table, Unmanaged.passUnretained(reader).toOpaque())
+        CGPDFScannerScan(scanner)
+        CGPDFScannerRelease(scanner)
+        CGPDFContentStreamRelease(content)
+        CGPDFOperatorTableRelease(table)
+        return reader.found
+    }
+}
+
 /// Pages read back from a PDF.
 struct PrintedPDF {
     let document: PDFDocument
@@ -189,6 +265,9 @@ struct PrintedPDF {
         let width = Units.millimeters(fromPoints: box.width), height = Units.millimeters(fromPoints: box.height)
         return isTurned ? CGSize(width: height, height: width) : CGSize(width: width, height: height)
     }
+
+    /// The pictures a page is made of.
+    func pictures(_ number: Int) -> [PlacedPicture] { document.page(at: number - 1)?.pageRef.map(PlacedPicture.all) ?? [] }
 
     /// A page as a picture, `scale` pixels to a millimeter.
     func picture(_ number: Int, scale: Double = 10) -> PagePicture? {

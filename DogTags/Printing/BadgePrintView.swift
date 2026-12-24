@@ -46,15 +46,35 @@ struct DrawnPages {
     }
 }
 
-/// The pages badges print on, one after another: each chosen person's front and then their back. The card renderer draws them
-/// in millimeters straight into the print context, so text and shapes stay vectors. A page is the card, and the bleed all
-/// round when it's included; the paper is the card's (see `CardPaper`), with the page centered on it.
+/// The pages badges print on, one after another: each chosen person's front and then their back. How they're drawn follows the
+/// printer, when another is picked in the panel:
+///
+/// - The card renderer draws them in millimeters straight into the print context, so text and shapes stay vectors. A page is the
+///   card, and the bleed all round when it's included; the paper is the card's (see `CardPaper`), with the page centered on it.
+/// - For a card printer whose driver is known to pick its blacks from the page (`CardPlan.resin`), a page is the whole paper, as one
+///   picture of the printer's own dots (see `CardPagePlace`).
+/// - On paper without borders, a page is the whole paper too, with the card in the middle of it and its artwork running past the edge.
 ///
 /// Every page is the view's whole frame: which one is being drawn comes from the print operation. A person's record is merged
 /// into the card as their page is drawn, so thousands of badges cost nothing until they print.
 final class BadgePrintView: NSView, BadgePrinting {
-    let run: BadgeRun
+    var run: BadgeRun { printer?.run ?? givenRun }
+    private let givenRun: BadgeRun
     let choices: BadgePrintChoices
+    /// The card printer the print is set to, on a Mac that has one.
+    let printer: CardPrinterModel?
+    /// The paper the card is on, for the panel to choose; nil for one job of a print.
+    let paper: CardPaperChoice?
+    /// The part of the print this view is for; nil for all of it.
+    let job: CardJobs.Job?
+    /// Makes the pages that are pictures.
+    private let maker: CardPageMaker
+    /// Where those go on the paper; nil while pages are drawn as text and shapes.
+    private(set) var place: (plan: CardPlan, page: CardPagePlace)?
+    /// Whether Print has been pressed, so nothing more is chosen and the settings stay as they're sent.
+    var isOnItsWay = false
+    /// Whether the page is the whole of a paper without borders.
+    private var fillsPaper = false
     private var drawn = DrawnPages()
     /// The page last asked for.
     private var page = 1
@@ -67,9 +87,25 @@ final class BadgePrintView: NSView, BadgePrinting {
     /// How many records have been merged, for the check that they aren't until they're drawn.
     private(set) var mergeCount = 0
 
-    init(run: BadgeRun, choices: BadgePrintChoices) {
-        self.run = run
+    init(run: BadgeRun, choices: BadgePrintChoices, printer: CardPrinterModel? = nil, paper: CardPaperChoice? = nil) {
+        givenRun = run
         self.choices = choices
+        self.printer = printer
+        self.paper = paper
+        job = nil
+        maker = CardPageMaker(run: run)
+        super.init(frame: .zero)
+        setFrameSize(pageSize)
+    }
+
+    /// One job of a print that's sent in several.
+    init(_ job: CardJobs.Job, of whole: BadgePrintView) {
+        givenRun = whole.run
+        choices = whole.choices
+        printer = whole.printer
+        paper = nil
+        self.job = job
+        maker = whole.maker
         super.init(frame: .zero)
         setFrameSize(pageSize)
     }
@@ -84,13 +120,13 @@ final class BadgePrintView: NSView, BadgePrinting {
     var pages: BadgePages {
         let sides = choices.sides.sides(of: design)
         if let chosen, chosen.badges == choices.badges, chosen.sides == sides { return chosen.pages }
-        let pages = BadgePages(records: run.records(choices.badges), sides: sides)
+        let pages = BadgePages(records: run.records(choices.badges), sides: sides, order: job?.pages)
         chosen = (choices.badges, sides, pages)
         return pages
     }
 
     /// How far the artwork runs past the card's edge, in millimeters.
-    var bleed: Double { choices.includesBleed ? design.margins.bleed : 0 }
+    var bleed: Double { choices.includesBleed || fillsPaper ? design.margins.bleed : 0 }
 
     /// A page's size in points: the card, and the bleed all round when it's included.
     var pageSize: CGSize {
@@ -102,19 +138,47 @@ final class BadgePrintView: NSView, BadgePrinting {
 
     override func knowsPageRange(_ range: NSRangePointer) -> Bool {
         // The print panel asks again after its options change: whose badges, the sides, the bleed or the printer.
-        if let info = NSPrintOperation.current?.printInfo {
-            CardPaper.refresh(cardSize: design.size, in: info)
-            dotsPerInch = PrinterFacts.dotsPerInch(for: info)
-            choices.printerChosen?(dotsPerInch)
-        }
-        setFrameSize(pageSize)
+        if let info = NSPrintOperation.current?.printInfo { follow(info) }
         range.pointee = NSRange(location: 1, length: pages.count)
         return true
     }
 
+    /// Lays the pages out for the printer and the paper a print is set to.
+    func follow(_ info: NSPrintInfo) {
+        CardPaper.refresh(cardSize: design.size, in: info)
+        // A job's settings are its own, and were made ready before it began.
+        if job == nil, !isOnItsWay {
+            printer?.refresh(info)
+            if let printer, printer.redesign != nil, printer.run.design != maker.run.design {
+                maker.run = printer.run
+                (chosen, merged) = (nil, nil)
+            }
+            if let paper, paper.refresh(info, isCardPrinter: isCardPrinter) { choices.paperChanged?() }
+        }
+        layOut(on: info)
+        dotsPerInch = place?.plan.dotsPerInch ?? PrinterFacts.dotsPerInch(for: info)
+        if job == nil { choices.printerChosen?(dotsPerInch) }
+    }
+
+    private var isCardPrinter: Bool { printer?.printer?.profile.isCardPrinter ?? false }
+
+    private func layOut(on info: NSPrintInfo) {
+        let plan = job.map { printer?.plan(for: $0.sides) } ?? printer?.plan
+        place = plan.flatMap { plan in CardPagePlace(card: design.size, paper: info.paperSize, dotsPerInch: plan.dotsPerInch).map { (plan, $0) } }
+        fillsPaper = place == nil && paper?.isBorderless == true
+        // The whole paper is the page's, so there's nothing for macOS to center.
+        let isWhole = place != nil || fillsPaper
+        info.isHorizontallyCentered = !isWhole
+        info.isVerticallyCentered = !isWhole
+        if isWhole {
+            for margin in [\NSPrintInfo.topMargin, \.bottomMargin, \.leftMargin, \.rightMargin] where info[keyPath: margin] != 0 { info[keyPath: margin] = 0 }
+        }
+        setFrameSize(isWhole ? info.paperSize : pageSize)
+    }
+
     override func beginDocument() {
         drawn.begin()
-        dotsPerInch = NSPrintOperation.current.flatMap { PrinterFacts.dotsPerInch(for: $0.printInfo) }
+        dotsPerInch = place?.plan.dotsPerInch ?? NSPrintOperation.current.flatMap { PrinterFacts.dotsPerInch(for: $0.printInfo) }
         super.beginDocument()
     }
 
@@ -128,16 +192,52 @@ final class BadgePrintView: NSView, BadgePrinting {
         let current = NSPrintOperation.current?.currentPage ?? 0, number = current > 0 ? current : page
         guard let page = pages.page(number) else { return }
         drawn.insert(number)
+        if let place {
+            let next = pages.page(number + 1).map(picture)
+            if let image = maker.image(of: picture(page), next: next) { return place.page.draw(image, in: context) }
+        }
         var options = RenderOptions.print
         options.bleed = bleed
         options.dotsPerInch = dotsPerInch
+        options.drawsResinAsBlack = true
+        if let place {
+            // There was no room for the picture. A page that's a little less sharp is better than a blank card.
+            let size = place.page.raster.pointSize, origin = place.page.raster.origin
+            context.saveGState()
+            context.concatenate(place.page.transform.scaledBy(x: 1, y: -1).translatedBy(x: 0, y: -size.height))
+            context.scaleBy(x: Units.pointsPerMillimeter, y: Units.pointsPerMillimeter)
+            context.translateBy(x: origin.x, y: origin.y)
+            CardRenderer.draw(page.side, of: badge(for: page.record), assets: run.assets, in: context, options: options)
+            context.restoreGState()
+            return
+        }
         // The view is flipped, so y already runs down: millimeters from the card's top-left corner.
         context.saveGState()
         context.scaleBy(x: Units.pointsPerMillimeter, y: Units.pointsPerMillimeter)
-        context.translateBy(x: bleed, y: bleed)
+        if fillsPaper {
+            let card = design.size
+            context.translateBy(x: (Units.millimeters(fromPoints: bounds.width) - card.width) / 2, y: (Units.millimeters(fromPoints: bounds.height) - card.height) / 2)
+        } else {
+            context.translateBy(x: bleed, y: bleed)
+        }
         CardRenderer.draw(page.side, of: badge(for: page.record), assets: run.assets, in: context, options: options)
         context.restoreGState()
     }
+
+    private func picture(_ page: (record: BadgeRecord?, side: SideKind)) -> CardPageMaker.Page {
+        let plan = place?.plan ?? CardPlan(), raster = place?.page.raster ?? CardRaster(card: design.size, dotsPerInch: plan.dotsPerInch)
+        return CardPageMaker.Page(record: page.record, side: page.side, plan: plan, raster: raster, bleed: bleed)
+    }
+
+    /// Makes the first page of a job before it's asked for, so the main thread doesn't wait for it.
+    func prepare(with info: NSPrintInfo) async {
+        layOut(on: info)
+        guard place != nil, let first = pages.page(1) else { return }
+        await maker.prepare(picture(first))
+    }
+
+    /// How many pages were made as pictures, for checks.
+    var pictureCount: Int { maker.count }
 
     private func badge(for record: BadgeRecord?) -> BadgeDesign {
         guard let record else { return design }

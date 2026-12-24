@@ -4,8 +4,8 @@ import DogTagsKit
 import SwiftUI
 
 /// `-DTPrintCheck YES` checks printing people's badges and laying them on sheets, on badges of its own: whose print, problems found
-/// first, the print history, sheets and backs behind fronts, aligning a printer, sheets people measure, exports, and what goes wrong or
-/// changes along the way (`PrintTroubleCheck.swift`). It uses the app's own commands, screens and print operations, but every print is
+/// first, the print history, sheets and backs behind fronts, aligning a printer, sheets people measure, exports, what goes wrong or
+/// changes along the way (`PrintTroubleCheck.swift`), and card printers (`CardPrintCheck.swift`). It uses the app's own commands, screens and print operations, but every print is
 /// saved to a PDF file with no panel (`PrintRehearsal`), and the pages are read back from it. It prints a line for anything wrong,
 /// then `DTPrintCheck: n of m checks, passed`, and exits 1 if any failed. `-DTPrintCheckOnly sheets,history` runs only some sections.
 enum PrintCheck {
@@ -33,11 +33,14 @@ enum PrintCheck {
     }
 
     private static func run() async {
+        // A line at a time, so a check that never ends still says how far it came.
+        setvbuf(stdout, nil, _IOLBF, 0)
         PrintBench.begin()
         let only = UserDefaults.standard.string(forKey: "DTPrintCheckOnly")?.components(separatedBy: ",")
         let sections: [(String, () async -> Void)] = [("choices", checkChoices), ("facts", checkFacts), ("printing", checkPrinting), ("many", checkMany),
                                                       ("problems", checkProblems), ("sheets", checkSheets), ("alignment", checkAlignment),
-                                                      ("measured", checkMeasuredSheets), ("history", checkHistory), ("export", checkExport), ("trouble", checkTrouble)]
+                                                      ("measured", checkMeasuredSheets), ("history", checkHistory), ("export", checkExport), ("trouble", checkTrouble),
+                                                      ("cards", checkCards)]
         for (name, section) in sections where only?.contains(name) ?? true {
             let start = Date(), before = failed
             await section()
@@ -45,6 +48,7 @@ enum PrintCheck {
             fflush(stdout)
         }
         PrintBench.end()
+        check("macOS had nothing to say", PrintBench.alerts.isEmpty, PrintBench.alerts.joined(separator: "; "))
         print("DTPrintCheck: \(passed) of \(passed + failed) checks, " + (failed == 0 ? "passed" : "FAILED \(failed)"))
     }
 

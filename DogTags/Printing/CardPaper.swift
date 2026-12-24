@@ -1,4 +1,5 @@
 import AppKit
+import ApplicationServices
 import DogTagsKit
 
 /// Sets a print's paper to the card. Card printers sent their default paper print the card at the wrong size (a quarter
@@ -20,6 +21,28 @@ enum CardPaper {
     @discardableResult
     static func apply(cardSize size: CGSize, to info: NSPrintInfo) -> PrintPaper.Choice {
         PrintPaper.apply(size, preferring: .borderless, name: ("DogTagsCard", "Card"), to: info)
+    }
+
+    /// Gives `info` one of the papers a printer offers for cards, turned the way the card is. `size` is the card's, in millimeters.
+    @discardableResult
+    static func apply(_ paper: CardPaperOption, cardSize size: CGSize, to info: NSPrintInfo) -> PrintPaper.Choice {
+        let short = Units.millimeters(fromPoints: min(paper.size.width, paper.size.height)), long = Units.millimeters(fromPoints: max(paper.size.width, paper.size.height))
+        let isWide = size.width > size.height
+        return PrintPaper.apply(CGSize(width: isWide ? long : short, height: isWide ? short : long), preferring: .borderless, name: ("DogTagsCard", "Card"),
+                                id: paper.id, to: info)
+    }
+
+    /// The paper a print is on, as its printer calls it, and as its driver does.
+    static func paper(of info: NSPrintInfo) -> String? {
+        var paper: PMPaper?, id: Unmanaged<CFString>?
+        guard PMGetPageFormatPaper(OpaquePointer(info.pmPageFormat()), &paper) == noErr, let paper, PMPaperGetID(paper, &id) == noErr else { return nil }
+        return id?.takeUnretainedValue() as String?
+    }
+
+    static func driverPaper(of info: NSPrintInfo) -> String? {
+        var paper: PMPaper?, name: Unmanaged<CFString>?
+        guard PMGetPageFormatPaper(OpaquePointer(info.pmPageFormat()), &paper) == noErr, let paper, PMPaperGetPPDPaperName(paper, &name) == noErr else { return nil }
+        return name?.takeUnretainedValue() as String?
     }
 
     /// Matches the paper again after the person picks another printer in the print panel, when the paper it was left

@@ -17,9 +17,7 @@ extension BadgeDocument {
     /// Every print of the badge comes through here, whoever asked for it, so each one that finishes is noted.
     override func runModalPrintOperation(_ printOperation: NSPrintOperation, delegate: Any?, didRun didRunSelector: Selector?,
                                          contextInfo: UnsafeMutableRawPointer?) {
-        let view = printOperation.view as? BadgePrintView
         func finish(_ success: Bool) {
-            if success, let view { PrintRecorder.note(printOperation, of: view, in: self) }
             // Tell whoever asked, as AppKit would have.
             guard let delegate = delegate as? NSObject, let didRunSelector, delegate.responds(to: didRunSelector) else { return }
             typealias DidRun = @convention(c) (NSObject, Selector, NSDocument, ObjCBool, UnsafeMutableRawPointer?) -> Void
@@ -28,8 +26,15 @@ extension BadgeDocument {
         #if DEBUG
         guard PrintRehearsal.allows(printOperation) else { return finish(false) }
         #endif
-        super.runModalPrintOperation(printOperation, delegate: PrintRelay(finished: finish),
-                                     didRun: #selector(PrintRelay.printOperationDidRun(_:success:contextInfo:)), contextInfo: nil)
+        func begin(_ relay: PrintRelay) {
+            super.runModalPrintOperation(printOperation, delegate: relay, didRun: #selector(PrintRelay.printOperationDidRun(_:success:contextInfo:)), contextInfo: nil)
+        }
+        guard let view = printOperation.view as? BadgePrintView else { return begin(PrintRelay(finished: finish)) }
+        var noted: [PrintJob] = []
+        BadgePrint.run(printOperation, of: view, on: windowForSheet, begin: begin, note: { [weak self] in
+            guard let self else { return }
+            noted = PrintRecorder.note($0, of: view.run, in: self, inPlaceOf: noted)
+        }, finished: finish)
     }
 
     /// A print operation for the badge's people. The sides and the bleed come from `sides` and `includesBleed` when they're
@@ -51,21 +56,17 @@ extension BadgeDocument {
         choices.onChange = { [weak self] choices in
             if let info = self?.printInfo { choices.store(in: info) }
         }
-        CardPaper.apply(cardSize: run.design.size, to: info)
-
-        let view = BadgePrintView(run: run, choices: choices)
-        let operation = NSPrintOperation(view: view, printInfo: info)
-        view.operation = operation
-        operation.jobTitle = BadgeExport.baseName(of: self)
-        operation.printPanel.options.formUnion([.showsPaperSize, .showsPreview])
-        operation.printPanel.addAccessoryController(BadgePrintAccessory(choices: choices, run: run, problems: problems ?? ProblemCheck(run: run)))
-        return operation
+        return BadgePrint.operation(for: run, choices: choices, info: info, title: BadgeExport.baseName(of: self), problems: problems ?? ProblemCheck(run: run))
     }
 
     #if DEBUG
     /// Prints `sides` to a PDF file at `url` through the real print operation, with no panels: for the self-test. The
     /// job is only ever saved (`jobDisposition` save), never sent to a printer. Returns whether it printed.
     func debugPrint(to url: URL, sides: [SideKind], includesBleed: Bool = false, badges: BadgeChoice = .design) -> Bool {
+        // The same pages come out whatever printer this Mac has.
+        let standIn = CardPrinters.standIn
+        CardPrinters.standIn = standIn ?? { _ in nil }
+        defer { CardPrinters.standIn = standIn }
         let operation = makeBadgePrintOperation(badges: badges, settings: [.jobDisposition: NSPrintInfo.JobDisposition.save.rawValue, .jobSavingURL: url],
                                                 sides: OutputSides(covering: sides), includesBleed: includesBleed)
         // Belt and braces: a job that isn't going to the file doesn't run.

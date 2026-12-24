@@ -89,6 +89,12 @@ final class BadgePrintChoices {
     var onChange: ((BadgePrintChoices) -> Void)?
     /// Called with the resolution of the printer chosen in the panel, each time the panel asks for its pages again.
     var printerChosen: ((Double?) -> Void)?
+    /// Called when whose badges print, or which sides, has changed.
+    var pagesChanged: (() -> Void)?
+    /// Called when the card itself has gained or lost its back, as a test card does with its printer.
+    var designChanged: ((BadgeRun) -> Void)?
+    /// Called when the papers to choose from, or the one the card is on, have changed.
+    var paperChanged: (() -> Void)?
 
     /// The print settings keys the choice is kept under. (Print settings use underscores where keys would have dots.)
     private static let sidesKey = "com_pugglesoft_DogTags_Sides"

@@ -133,10 +133,12 @@ struct PrintSheetsSheet: View {
     private var printer: some View {
         Section {
             Picker("Printer", selection: $model.printer) {
-                if model.printers.isEmpty { Text("No Printers").tag(String?.none) }
+                if model.printers.isEmpty { Text("No Printers").tag(String?.none) } else if model.printer == nil { Text("None").tag(String?.none) }
                 ForEach(model.printers, id: \.self) { Text($0).tag(String?.some($0)) }
             }
-            if model.printer != nil, !model.printerHasPaper {
+            if let note = model.cardPrinterNote {
+                Label(note, systemImage: "exclamationmark.triangle").font(.callout).fixedSize(horizontal: false, vertical: true)
+            } else if model.printer != nil, !model.printerHasPaper {
                 Label("This printer doesn’t list \(SheetPaper.name(of: model.sheet.paperSize)) paper.", systemImage: "exclamationmark.triangle").font(.callout)
             }
             if let margins = model.marginNote {

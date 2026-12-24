@@ -11,6 +11,8 @@ final class PrintSheetsModel {
     let cardSize: CGSize
     /// The printers this Mac has.
     let printers: [String]
+    /// The ones of them that print on cards and nothing else, which no sheet goes through.
+    private let cardPrinters: Set<String>
     /// The windows' unit, for lengths in what's said.
     let unit: LengthUnit
 
@@ -41,10 +43,12 @@ final class PrintSheetsModel {
     /// The page shown in the preview, counting from 0.
     var pageIndex = 0
 
-    init(run: BadgeRun, sides: OutputSides? = nil, unit: LengthUnit = .millimeters, printers: [String] = PrinterFacts.names) {
+    init(run: BadgeRun, sides: OutputSides? = nil, unit: LengthUnit = .millimeters, printers: [String] = PrinterFacts.names, cardPrinters: Set<String>? = nil) {
+        let cardPrinters = cardPrinters ?? Set(printers.filter(CardPrinters.isCardPrinter(named:)))
         self.run = run
         self.unit = unit
         self.printers = printers
+        self.cardPrinters = cardPrinters
         problems = ProblemCheck(run: run)
         cardSize = run.design.size
         choice = run.standardChoice
@@ -56,17 +60,25 @@ final class PrintSheetsModel {
         flip = SheetPreferences.flip
         includesBleed = SheetPreferences.includesBleed
         showsCropMarks = SheetPreferences.showsCropMarks
-        printer = Self.firstPrinter(of: printers, for: first.paperSize)
+        printer = Self.firstPrinter(of: printers, besides: cardPrinters, for: first.paperSize)
         lookUpAlignment()
         choiceChanged()
     }
 
     /// The printer to begin with: the one last used for sheets, or the default one, unless it hasn't the paper and another has.
-    private static func firstPrinter(of printers: [String], for paper: CGSize) -> String? {
-        let last = SheetPreferences.printer.flatMap { printers.contains($0) ? $0 : nil }
-        let usual = PrinterFacts.info(forPrinter: nil).printer.name
-        let likely = ([last, printers.contains(usual) ? usual : nil].compactMap(\.self)) + printers
+    /// Never a card printer, even when it's the Mac's default one or all there is: sheets don't go through it.
+    static func firstPrinter(of printers: [String], besides cardPrinters: Set<String>, usual: String = PrinterFacts.info(forPrinter: nil).printer.name,
+                             for paper: CGSize) -> String? {
+        let printers = printers.filter { !cardPrinters.contains($0) }
+        let likely = [SheetPreferences.printer, usual].compactMap(\.self).filter(printers.contains) + printers
         return likely.first { PrinterFacts.offers(paper: paper, printer: $0) } ?? likely.first
+    }
+
+    /// Why the printer won't do for sheets, or why none is chosen; nil when there's nothing to say.
+    var cardPrinterNote: String? {
+        if let printer { return cardPrinters.contains(printer) ? "This is a card printer: sheets don’t go through it. Print cards on it with Print Badges, in the File menu." : nil }
+        guard !printers.isEmpty else { return nil }
+        return "\(printers.count == 1 ? "This Mac’s only printer is a card printer" : "This Mac has only card printers"), and sheets don’t go through one. You can save the sheets as a PDF."
     }
 
     private func lookUpAlignment() {

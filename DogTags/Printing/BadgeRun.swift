@@ -107,20 +107,29 @@ nonisolated struct BadgePages: Sendable {
     /// Nobody, for the design alone.
     let records: [BadgeRecord]
     let sides: [SideKind]
+    /// Just these of the pages, in this order, for a job that prints part of them. Nil prints them all.
+    var order: [Int]?
 
-    var count: Int { max(records.count, 1) * max(sides.count, 1) }
+    var count: Int { order?.count ?? wholeCount }
+    private var wholeCount: Int { max(records.count, 1) * max(sides.count, 1) }
 
     /// What's on a page, counting from 1; nil past the end.
     func page(_ number: Int) -> (record: BadgeRecord?, side: SideKind)? {
-        guard (1...count).contains(number), !sides.isEmpty else { return nil }
-        let index = number - 1
+        guard let index = index(of: number) else { return nil }
         return (records.isEmpty ? nil : records[index / sides.count], sides[index % sides.count])
+    }
+
+    /// A page's place among all of them, counting from 0.
+    private func index(of number: Int) -> Int? {
+        guard number >= 1, number <= count, !sides.isEmpty else { return nil }
+        let whole = order?[number - 1] ?? number
+        return (1...wholeCount).contains(whole) ? whole - 1 : nil
     }
 
     /// The people on these pages, with the sides of theirs that are on them.
     func sent(on pages: IndexSet) -> [SentBadges] {
         guard !records.isEmpty, !sides.isEmpty else { return [] }
-        return SentBadges.grouped(pages.filter((1...count).contains).map { (sides[($0 - 1) % sides.count], [($0 - 1) / sides.count]) }, of: records)
+        return SentBadges.grouped(pages.compactMap(index(of:)).map { (sides[$0 % sides.count], [$0 / sides.count]) }, of: records)
     }
 }
 

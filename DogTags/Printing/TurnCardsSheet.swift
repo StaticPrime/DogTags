@@ -1,0 +1,78 @@
+import DogTagsKit
+import Observation
+import SwiftUI
+
+/// What's asked between the fronts and the backs of a print, on a printer that doesn't turn cards over.
+@Observable
+final class TurnCardsModel {
+    /// How many cards are waiting for their backs.
+    let count: Int
+    /// Whose fronts printed first and last; nil for a card that's nobody's.
+    let first: String?, last: String?
+    /// Whose back prints first: the last card's, on a printer that takes the bottom card of the stack first.
+    var lastCardFirst: Bool
+
+    init(count: Int, first: String?, last: String?, lastCardFirst: Bool = true) {
+        self.count = count
+        self.first = first
+        self.last = last
+        self.lastCardFirst = lastCardFirst
+    }
+
+    var hasOrder: Bool { count > 1 && first != nil && last != nil && first != last }
+
+    /// The first card to come out, and whose it has to be.
+    var check: String {
+        if count == 1 { return "Check that the back is the same way up as the front." }
+        guard hasOrder, let name = lastCardFirst ? last : first else { return "Check that its back is the same way up as its front." }
+        return "The first card to come out should have \(name) on both sides. If it doesn’t, stop the printer: it takes the cards in the other order."
+    }
+
+    var steps: [String] {
+        if count == 1 {
+            return ["Wait until the front has printed, and take the card out.", "Turn it over like the page of a book, so its top edge stays at the top.",
+                    "Put it back in the printer, by itself. Take out any other cards first."]
+        }
+        return ["Wait until all \(count.formatted()) fronts have printed, and take the cards out in one stack, in the order they came out.",
+                "Turn the whole stack over at once, like the page of a book, so every card’s top edge stays at the top.",
+                "Put the stack back in the printer, by itself. Take out any other cards first."]
+    }
+}
+
+/// Tells how to put the printed cards back in for their backs, and what to look at on the first one.
+struct TurnCardsSheet: View {
+    @Bindable var model: TurnCardsModel
+    /// Called with whether the backs are to print.
+    let finish: (Bool) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text(model.count == 1 ? "Turn the Card Over" : "Turn the Cards Over").font(.headline).accessibilityAddTraits(.isHeader)
+            VStack(alignment: .leading, spacing: 8) {
+                ForEach(Array(model.steps.enumerated()), id: \.offset) { index, step in
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Text("\((index + 1).formatted()).").monospacedDigit().foregroundStyle(.secondary)
+                        Text(step).fixedSize(horizontal: false, vertical: true)
+                    }
+                    .accessibilityElement(children: .combine)
+                }
+            }
+            if model.hasOrder, let first = model.first, let last = model.last {
+                Picker("First back:", selection: $model.lastCardFirst) {
+                    Text("\(last), the last card printed").tag(true)
+                    Text("\(first), the first card printed").tag(false)
+                }
+                .pickerStyle(.radioGroup)
+                .help("Most printers take the bottom card of the stack first, which is the last one printed once the stack is turned over")
+            }
+            Label(model.check, systemImage: "eye").font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            HStack {
+                Spacer()
+                Button("Cancel", role: .cancel) { finish(false) }.keyboardShortcut(.cancelAction).help("Leave the cards with only their fronts")
+                Button(model.count == 1 ? "Print Back" : "Print Backs") { finish(true) }.keyboardShortcut(.defaultAction)
+            }
+        }
+        .padding(20)
+        .frame(width: 460)
+    }
+}
