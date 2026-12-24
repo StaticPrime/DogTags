@@ -19,6 +19,17 @@ import Testing
         #expect(ExportFileNames.safe(title) == name)
     }
 
+    /// Characters the disk turns down can come in a spreadsheet, or in a name typed on a newer device.
+    @Test(arguments: ["Ana\u{FFFF} Silva", "Ana\u{378} Silva", "Ana\u{1FFFE} Silva", "Ana\u{E1000} Silva"])
+    func charactersTheDiskRefusesAreLeftOut(title: String) throws {
+        let name = ExportFileNames.safe(title)
+        #expect(name == "Ana Silva")
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("\(name) \(UUID().uuidString).txt")
+        defer { try? FileManager.default.removeItem(at: file) }
+        try Data("x".utf8).write(to: file)
+        #expect(throws: (any Error).self) { try Data("x".utf8).write(to: file.deletingLastPathComponent().appendingPathComponent(title + UUID().uuidString)) }
+    }
+
     @Test func longNamesAreCutBetweenCharacters() {
         let name = ExportFileNames.safe(String(repeating: "👩‍👩‍👧", count: 60))
         #expect(name.utf8.count <= ExportFileNames.longest && !name.isEmpty)

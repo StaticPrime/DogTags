@@ -31,6 +31,9 @@ public enum ExportFileNames {
             case .control, .lineSeparator, .paragraphSeparator: name.append(" ")
             // Marks that turn the direction of what follows them would show a name as something it isn't.
             case .format where scalar != "\u{200D}" && scalar != "\u{200C}": break
+            // Macs' disks refuse a name with a character Unicode hasn't given out, or that this macOS doesn't know yet (a new emoji
+            // from a newer device), and one refused file would stop everyone's.
+            case .unassigned: break
             default:
                 switch scalar {
                 case "/", ":", "\\": name.append("-")
