@@ -122,7 +122,7 @@ struct PrintHistorySheet: View {
             }
             Button("Done", action: close).keyboardShortcut(.defaultAction)
                 // Escape closes it too: a button has only one shortcut.
-                .background { Button("Done", action: close).keyboardShortcut(.cancelAction).opacity(0).accessibilityHidden(true) }
+                .background { Button("Done", action: close).keyboardShortcut(.cancelAction).focusable(false).opacity(0).accessibilityHidden(true) }
         }
     }
 

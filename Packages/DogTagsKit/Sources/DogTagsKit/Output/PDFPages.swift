@@ -1,7 +1,8 @@
 import CoreGraphics
 import Foundation
 
-/// Writes a PDF file a page at a time, so one with thousands of badges is never all in memory.
+/// Writes a PDF file a page at a time, so the pages of thousands of badges are never all in memory. Core Graphics keeps the
+/// pictures as they're stored in the file until it's finished, so with photos it takes about as much memory as the file's size.
 ///
 /// Each page is drawn in millimeters from its top-left corner, y running down, as the renderers draw.
 public final class PDFPages {
