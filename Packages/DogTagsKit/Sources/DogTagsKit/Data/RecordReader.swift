@@ -1,0 +1,125 @@
+import Foundation
+
+/// Works out one record's values, each computed field once however many use it.
+final class RecordReader {
+    /// What the values are written for.
+    enum Purpose {
+        /// People: dates and numbers the way the locale writes them.
+        case people
+        /// Barcodes, which have to come out the same on every Mac: dates as they're kept, and formats in plain English with
+        /// the digits 0 to 9.
+        case machines
+    }
+
+    let index: FieldIndex
+    let record: BadgeRecord
+    let context: ValueContext
+    private let purpose: Purpose
+    private var computed: [Int: String] = [:]
+
+    /// The most text tokens add to the text they're in, in bytes. It's past anything a badge can show, and keeps a damaged
+    /// file's fields that double each other from filling the memory.
+    static let longestMerge = 200_000
+
+    init(_ index: FieldIndex, record: BadgeRecord, context: ValueContext, purpose: Purpose = .people) {
+        self.index = index
+        self.record = record
+        self.context = context
+        self.purpose = purpose
+    }
+
+    /// How what's typed is read, and how values are written.
+    private lazy var reading = LocaleFormats.formats(for: context.locale)
+    private lazy var writing = purpose == .people ? reading : .fixed
+    private lazy var today = CivilDate(context.date, in: context.timeZone)
+
+    // MARK: Values as they're kept
+
+    func value(_ field: Int) -> String {
+        switch index.fields[field].kind {
+        case .picture: return ""
+        case .computed:
+            if let known = computed[field] { return known }
+            for step in index.steps(for: field) where computed[step] == nil { computed[step] = workOut(step) }
+            return computed[field] ?? ""
+        case .text, .number, .date, .serial: return record[index.fields[field].id]
+        }
+    }
+
+    /// A computed field's value, once the ones it uses are known.
+    private func workOut(_ field: Int) -> String {
+        guard !index.isCircular(field) else { return "" }
+        switch index.fields[field].formula {
+        case nil: return ""
+        case .today?: return today?.stored ?? ""
+        case let .dateAfter(base, years, months, days)?:
+            let start: CivilDate? = if let base { index.index(of: base).flatMap(day) } else { today }
+            return start?.adding(years: years, months: months, days: days)?.stored ?? ""
+        case let .combined(text)?: return merge(text)
+        }
+    }
+
+    /// The day a field holds, if it holds one.
+    func day(_ field: Int) -> CivilDate? { day(from: value(field)) }
+
+    func day(from text: String) -> CivilDate? {
+        text.isEmpty ? nil : CivilDate(stored: text) ?? reading.day(from: text, today: today)
+    }
+
+    func number(from text: String) -> ExactNumber? { reading.number(from: text) }
+
+    // MARK: Values as they're shown
+
+    func isDate(_ field: Int) -> Bool {
+        switch (index.fields[field].kind, index.fields[field].formula) {
+        case (.date, _), (.computed, .today?), (.computed, .dateAfter?): true
+        default: false
+        }
+    }
+
+    func display(_ field: Int, format: String? = nil) -> String {
+        let value = value(field)
+        guard !value.isEmpty else { return "" }
+        /// The value as it's shown with no format.
+        func plain() -> String {
+            guard isDate(field), let day = day(from: value) else { return value }
+            return purpose == .machines ? day.stored : writing.text(for: day, as: .style(.medium))
+        }
+        switch format.flatMap(TokenFormat.init) {
+        case nil: return plain()
+        case let .text(format)?: return format.apply(to: plain(), locale: writing.locale)
+        case let .padded(digits)?:
+            guard let number = number(from: value), number.fraction.isEmpty else { return plain() }
+            // The zeros go in front of the digits typed: a value's own zeros aren't taken away.
+            let whole = value.trimmed.utf8.allSatisfy({ (UInt8(ascii: "0")...UInt8(ascii: "9")).contains($0) }) ? value.trimmed : number.whole
+            return (number.isNegative ? "-" : "") + String(repeating: "0", count: max(digits - whole.utf8.count, 0)) + whole
+        case let .number(pattern)?:
+            return number(from: value).flatMap { writing.text(for: $0, pattern: pattern) } ?? plain()
+        case let .date(format)?:
+            return day(from: value).map { writing.text(for: $0, as: format) } ?? plain()
+        }
+    }
+
+    // MARK: Text
+
+    /// `text` with each token that names a field replaced by its value. The values aren't looked at for tokens.
+    func merge(_ text: String) -> String {
+        let tokens = FieldTokens.tokens(in: text)
+        guard !tokens.isEmpty else { return text }
+        var result = "", position = text.startIndex, room = Self.longestMerge
+        for token in tokens {
+            guard let field = index.index(named: token.name) else { continue }
+            result += text[position..<token.range.lowerBound]
+            position = token.range.upperBound
+            let value = display(field, format: token.format)
+            if value.utf8.count <= room {
+                result += value
+                room -= value.utf8.count
+            } else {
+                result += value[..<value.utf8.index(value.startIndex, offsetBy: room)]
+                room = 0
+            }
+        }
+        return result + text[position...]
+    }
+}
