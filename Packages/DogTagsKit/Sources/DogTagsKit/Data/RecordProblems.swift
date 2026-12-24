@@ -5,12 +5,14 @@ public struct RecordProblem: Hashable, Sendable {
     public enum Kind: Hashable, Sendable {
         /// A barcode that can't be made of the record's value.
         case barcode(BarcodeError)
-        /// No picture for a placeholder.
+        /// No picture for a placeholder, or one whose file the badge has lost.
         case missingPicture
         /// A field shown on the card is empty.
         case emptyField(FieldID)
         /// Text that doesn't fit its box, even at its smallest size.
         case textOverflows
+        /// A name in braces that isn't a field's, which prints as it's typed: "{Full Nmae}".
+        case unknownField(String)
     }
 
     public var record: RecordID
@@ -31,9 +33,11 @@ public struct RecordProblem: Hashable, Sendable {
 
 extension BadgeDesign {
     /// What would print wrong for a record, on `sides` (all of them by default). Layers that are hidden for the record are
-    /// passed over, and so are ones that are never printed.
-    public func problems(for record: BadgeRecord, on sides: [SideKind]? = nil, context: ValueContext = ValueContext()) -> [RecordProblem] {
-        var finder = ProblemFinder(data: data, record: record, context: context)
+    /// passed over, and so are ones that are never printed. With the badge's `assets`, a person's picture that isn't among
+    /// them (a damaged file's) is found too.
+    public func problems(for record: BadgeRecord, on sides: [SideKind]? = nil, context: ValueContext = ValueContext(),
+                         assets: AssetStore? = nil) -> [RecordProblem] {
+        var finder = ProblemFinder(data: data, record: record, context: context, assets: assets)
         for side in self.sides where sides?.contains(side) ?? true { finder.look(through: self[side].layers, on: side) }
         return finder.problems
     }
@@ -43,13 +47,15 @@ struct ProblemFinder {
     let data: BadgeData
     let context: ValueContext
     let merger: RecordMerger
+    let assets: AssetStore?
     var problems: [RecordProblem] = []
     /// Worked out when there's a problem to name it in.
     private lazy var title = data.title(of: merger.record, context: context)
 
-    init(data: BadgeData, record: BadgeRecord, context: ValueContext) {
+    init(data: BadgeData, record: BadgeRecord, context: ValueContext, assets: AssetStore? = nil) {
         self.data = data
         self.context = context
+        self.assets = assets
         merger = RecordMerger(data, record: record, context: context)
     }
 
@@ -62,21 +68,50 @@ struct ProblemFinder {
             case let .barcode(barcode): check(barcode, of: layer, on: side)
             case let .placeholder(placeholder):
                 // Merging makes a picture of a placeholder that has one.
-                if merger.merged(layer).kind == .placeholder { addMissingPicture(placeholder, of: layer, on: side) }
+                if let image = merger.merged(layer).image {
+                    if let assets, assets[image.asset] == nil { addMissingPicture(placeholder, isLost: true, of: layer, on: side) }
+                } else {
+                    addMissingPicture(placeholder, isLost: false, of: layer, on: side)
+                }
             case .image, .shape: break
             }
         }
     }
 
-    private mutating func check(_ text: TextContent, of layer: Layer, on side: SideKind) {
-        var seen = Set<Int>()
-        for token in FieldTokens.tokens(in: text.string) {
-            // A picture's field has no text for anyone, so it says nothing about this record.
-            guard let index = merger.text.index.index(named: token.name), seen.insert(index).inserted,
-                  merger.text.index.fields[index].kind != .picture, merger.text.value(index).trimmed.isEmpty else { continue }
-            let field = merger.text.index.fields[index]
-            add(.emptyField(field.id), "\(title)’s \(field.name) is empty.", layer, side)
+    /// Finds the names in braces that aren't fields', in a layer's text or in the computed fields it shows, and with
+    /// `includingEmpty`, the fields that are empty.
+    private mutating func checkTokens(in text: String, includingEmpty: Bool, of layer: Layer, on side: SideKind) {
+        let index = merger.text.index
+        var seen = Set<Int>(), unknown = Set<String>()
+        func noteUnknown(in text: String) -> [String] {
+            FieldTokens.tokens(in: text).filter { index.index(named: $0.name) == nil && Self.isMeantAsField($0.name) }
+                .map(\.name).filter { unknown.insert(BadgeData.key(for: $0)).inserted }
         }
+        var strays = noteUnknown(in: text)
+        for token in FieldTokens.tokens(in: text) {
+            guard let place = index.index(named: token.name), seen.insert(place).inserted else { continue }
+            let field = index.fields[place]
+            if field.kind == .computed {
+                for step in index.steps(for: place) {
+                    if case let .combined(text)? = index.fields[step].formula { strays += noteUnknown(in: text) }
+                }
+            }
+            // A picture's field has no text for anyone, so it says nothing about this record.
+            if includingEmpty, field.kind != .picture, merger.text.isBlank(place) {
+                add(.emptyField(field.id), "\(title)’s \(field.name) is empty.", layer, side)
+            }
+        }
+        for name in strays {
+            let name = name.shortened(to: 40)
+            add(.unknownField(name), "\(title)’s badge has “{\(name)}” in it, but there’s no field with that name.", layer, side)
+        }
+    }
+
+    /// Whether braces are round what could be a field's name, and not a piece of data for a machine to read: {"site":4}.
+    private static func isMeantAsField(_ name: String) -> Bool { !name.contains("\"") }
+
+    private mutating func check(_ text: TextContent, of layer: Layer, on side: SideKind) {
+        checkTokens(in: text.string, includingEmpty: true, of: layer, on: side)
         var merged = text
         merged.string = merger.text.merge(text.string)
         if !Self.fits(merged, in: layer.placement) {
@@ -104,7 +139,10 @@ struct ProblemFinder {
         let value = merger.code.merge(barcode.value)
         do {
             _ = try BarcodeEncoder.encode(value, as: barcode.symbology, correction: barcode.correction)
+            // It scans, but as "E-" for everyone without a number.
+            checkTokens(in: barcode.value, includingEmpty: true, of: layer, on: side)
         } catch {
+            checkTokens(in: barcode.value, includingEmpty: false, of: layer, on: side)
             let error = error as? BarcodeError ?? .unsupportedCharacters(value.shortened(to: 40), barcode.symbology)
             let message = switch error {
             case .empty: "\(title)’s \(barcode.symbology.title) has no value."
@@ -114,10 +152,17 @@ struct ProblemFinder {
         }
     }
 
-    private mutating func addMissingPicture(_ placeholder: PlaceholderContent, of layer: Layer, on side: SideKind) {
+    private mutating func addMissingPicture(_ placeholder: PlaceholderContent, isLost: Bool, of layer: Layer, on side: SideKind) {
         let picture = placeholder.kind == .photo ? "photo" : "signature"
         let hasField = placeholder.field.flatMap(data.field(id:))?.kind == .picture
-        add(.missingPicture, hasField ? "\(title) has no \(picture)." : "\(title)’s \(picture) can’t show: no field is chosen for it.", layer, side)
+        let message = if isLost {
+            "\(title)’s \(picture) is missing from the badge’s file."
+        } else if hasField {
+            "\(title) has no \(picture)."
+        } else {
+            "\(title)’s \(picture) can’t show: no field is chosen for it."
+        }
+        add(.missingPicture, message, layer, side)
     }
 
     private mutating func add(_ kind: RecordProblem.Kind, _ message: String, _ layer: Layer, _ side: SideKind) {

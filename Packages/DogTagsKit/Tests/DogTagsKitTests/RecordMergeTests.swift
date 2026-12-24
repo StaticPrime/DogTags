@@ -5,6 +5,21 @@ import Testing
 
 /// Badges merged with a record, and fields renamed and removed throughout a design.
 @Suite struct RecordMergeTests {
+    /// A damaged badge's fields can double each other thousands of times over, and its text name one long value as often.
+    @Test func endlessMergesAreGivenUpOn() {
+        let fields = (0..<5_000).map { place in
+            DataField(name: "F\(place)", kind: .computed, formula: .combined(place == 0 ? String(repeating: "x", count: 1_000) : "{F\(place - 1)}{F\(place - 1)}"))
+        }
+        let reader = RecordReader(FieldIndex(fields), record: BadgeRecord(), context: RecordSamples.context())
+        let values = fields.indices.reversed().map { reader.value($0).utf8.count }
+        #expect(values.reduce(0, +) <= RecordReader.longestComputed + RecordReader.longestMerge && values.contains(RecordReader.longestMerge))
+
+        let data = RecordSamples.data(["Name"], [[String(repeating: "ana ", count: 25_000)]])
+        let text = RecordSamples.text(String(repeating: "{Name|initials}{Name|title}", count: 2_000))
+        let seconds = WorkTimer.seconds { _ = BadgeDesign(front: CardSide(layers: [text]), data: data).merged(with: data.records[0], context: RecordSamples.context()) }
+        #expect(seconds < 5, "merged in \(seconds) seconds")
+    }
+
     private let context = RecordSamples.context()
 
     @Test func layersShowTheRecord() throws {

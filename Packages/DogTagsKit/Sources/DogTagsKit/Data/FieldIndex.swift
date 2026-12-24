@@ -44,6 +44,8 @@ final class FieldIndex: Sendable {
     func index(named name: String) -> Int? { byName[BadgeData.key(for: name)] }
     func index(of id: FieldID) -> Int? { byID[id] }
     func isCircular(_ index: Int) -> Bool { circular.contains(index) }
+    /// The fields a computed field's formula uses.
+    func uses(of index: Int) -> [Int] { uses[index] }
 
     /// The computed fields to work out for one of them: the ones it uses, however far down, before itself.
     func steps(for index: Int) -> [Int] {
