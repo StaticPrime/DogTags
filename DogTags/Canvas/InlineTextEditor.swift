@@ -68,8 +68,16 @@ final class InlineTextEditor: NSObject, NSTextViewDelegate, NSLayoutManagerDeleg
         box.addSubview(textView)
     }
 
-    /// The text as typed so far.
+    /// The text as typed so far, fields by their names in braces.
     var string: String { textView.string }
+
+    /// The badge's fields, for the text's own menu.
+    fileprivate var fieldChoices: [InsertFieldChoice] { InsertFieldChoice.choices(for: canvas?.controller.data.fields ?? []) }
+
+    /// Types words at the insertion point, in place of what's selected.
+    func insert(_ words: String) {
+        textView.insertText(words, replacementRange: textView.selectedRange())
+    }
 
     // MARK: Showing
 
@@ -434,6 +442,21 @@ final class InlineTextView: NSTextView {
 
     private func finish() {
         editor?.finish()
+    }
+
+    /// The usual menu for text, with the badge's fields at the top.
+    override func menu(for event: NSEvent) -> NSMenu? {
+        guard let editor else { return super.menu(for: event) }
+        let menu = (super.menu(for: event)?.copy() as? NSMenu) ?? NSMenu()
+        let fields = NSMenuItem(title: "Insert Field", action: nil, keyEquivalent: "")
+        fields.submenu = InsertFieldMenu.menu(for: editor.fieldChoices, target: self, action: #selector(insertField(_:)))
+        menu.insertItem(fields, at: 0)
+        if menu.items.count > 1 { menu.insertItem(.separator(), at: 1) }
+        return menu
+    }
+
+    @objc func insertField(_ sender: NSMenuItem) {
+        if let words = sender.representedObject as? String { editor?.insert(words) }
     }
 
     // Pictures dragged over the editor are for the canvas under it.
