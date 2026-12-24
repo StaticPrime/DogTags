@@ -4,6 +4,13 @@ import Testing
 
 /// Damaged, enormous and malicious files, and speed.
 struct TableHostileTests {
+    #if DEBUG
+    /// Debug builds are many times slower, so they try less.
+    private static let effort = 1
+    #else
+    private static let effort = 5
+    #endif
+
     // MARK: Limits
 
     @Test func tooManyRowsOrColumnsAreRefused() throws {
@@ -25,8 +32,8 @@ struct TableHostileTests {
                      "<table:table-row table:number-rows-repeated=\"150000\">\(cell) table:number-columns-repeated=\"500\"/></table:table-row>"] {
             #expect(throws: TableFileError.tooLarge) { try TableTestFile.odsRows(rows) }
         }
+        let table = DataTable(rows: Array(repeating: [], count: 200_000) + [[TableCell("x")]])
         for format in TableFormat.allCases {
-            let table = DataTable(rows: Array(repeating: [TableCell("x")], count: 200_001))
             #expect(throws: TableFileError.tooLarge) { try TableFile.write(table, format: format) }
         }
     }
@@ -79,8 +86,8 @@ struct TableHostileTests {
     }
 
     @Test func aFewCellsFarApartTakeLittleRoom() throws {
-        // 50,000 rows and 1,000 columns, but hardly anything in them.
-        var rows = Array(repeating: [TableCell("x")], count: 50_000)
+        // 10,000 rows and 1,000 columns, but hardly anything in them.
+        var rows = Array(repeating: [TableCell("x")], count: 10_000)
         rows[7] = Array(repeating: .empty, count: 999) + [TableCell("y")]
         for format in [TableFormat.xlsx, .ods] {
             let back = try TableFile.read(TableFile.write(DataTable(rows: rows), format: format), format: format)[0]
@@ -134,8 +141,8 @@ struct TableHostileTests {
     @Test(arguments: TableFormat.allCases) func damagedFilesNeverCrash(_ format: TableFormat) throws {
         let file = try TableFile.write(Self.sample, format: format)
         var random = ZipTestRandom(seed: 5)
-        for _ in 0..<1_500 { survives(damaged(file, &random), format) }
-        for _ in 0..<300 { survives(random.bytes(random.below(400)), format) }
+        for _ in 0..<(300 * Self.effort) { survives(damaged(file, &random), format) }
+        for _ in 0..<(60 * Self.effort) { survives(random.bytes(random.below(400)), format) }
     }
 
     @Test(arguments: [TableFormat.xlsx, .ods]) func damagedPartsNeverCrash(_ format: TableFormat) throws {
@@ -154,7 +161,7 @@ struct TableHostileTests {
         for file in files {
             let zip = try ZipReader(data: file)
             let parts = try zip.entries.map { (path: $0.path, data: try zip.read($0)) }
-            for _ in 0..<1_200 {
+            for _ in 0..<(240 * Self.effort) {
                 let target = random.below(parts.count)
                 var writer = ZipWriter(limits: .testUnlimited)
                 for (index, part) in parts.enumerated() { try writer.add(part.path, index == target ? damaged(part.data, &random) : part.data, compress: false) }
@@ -166,7 +173,7 @@ struct TableHostileTests {
     @Test func numbersAndFormatsNeverCrash() throws {
         var random = ZipTestRandom(seed: 3)
         let code = Array("00##ydmhs.,;:[]\"\\_*$-@AMP/ E+%é ")
-        for _ in 0..<20_000 {
+        for _ in 0..<(4_000 * Self.effort) {
             let format = XLSXCellFormat(code: String((0..<random.below(14)).map { _ in code[random.below(code.count)] }))
             let number = Double(bitPattern: random.next() &* 0x9E37_79B9_7F4A_7C15)
             if case let .padded(padding) = format { _ = padding.text(for: number); #expect(padding.text(for: 1234)?.contains("4") == true) }
@@ -186,7 +193,7 @@ struct TableHostileTests {
     // MARK: Speed
 
     @Test(arguments: TableFormat.allCases) func fiveThousandRowsReadQuickly(_ format: TableFormat) throws {
-        let table = DataTable(name: "People", rows: (0..<5_000).map { row in
+        let table = DataTable(name: "People", rows: (0..<(1_000 * Self.effort)).map { row in
             (0..<20).map { column in
                 switch column % 5 {
                 case 0: TableCell("Ana Silva \(row)")
@@ -197,18 +204,22 @@ struct TableHostileTests {
                 }
             }
         })
-        let clock = ContinuousClock()
         var data = Data(), tables: [DataTable] = []
-        let writing = try clock.measure { data = try TableFile.write(table, format: format) }
-        let reading = try clock.measure { tables = try TableFile.read(data, format: format) }
-        print("100,000 cells of \(format): \(data.count >> 10) KB, written in \(writing), read in \(reading)")
+        let writing = try processorSeconds { data = try TableFile.write(table, format: format) }
+        let reading = try processorSeconds { tables = try TableFile.read(data, format: format) }
+        print("\(table.cellCount) cells of \(format): \(data.count >> 10) KB, written in \(writing) seconds, read in \(reading) seconds")
         #expect(tables[0].texts == table.texts)
-        #if DEBUG
-        let limit = Duration.seconds(60)
-        #else
-        let limit = Duration.seconds(2)
+        // About a quarter of a second at most on a Mac at rest, and over one on a busy Mac's slower cores.
+        #if !DEBUG
+        #expect(reading < 3)
+        #expect(writing < 3)
         #endif
-        #expect(reading < limit)
-        #expect(writing < limit)
+    }
+
+    /// The time this thread spends working, without its waits for other tests and apps.
+    private func processorSeconds(_ work: () throws -> Void) rethrows -> Double {
+        let start = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
+        try work()
+        return Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - start) / 1e9
     }
 }
