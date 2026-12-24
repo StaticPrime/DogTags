@@ -5,7 +5,8 @@ import SwiftUI
 
 /// `-DTFieldsCheck YES` checks fields from end to end, on badges of its own: the Insert commands, typing with fields in it while
 /// a person is on the card, the Edit Fields sheet, a template made ready for visitors, and 5,000 people. It prints a line for
-/// anything wrong, then `DTFieldsCheck: n of m checks, passed`, and exits 1 if any failed.
+/// anything wrong, then `DTFieldsCheck: n of m checks, passed`, and exits 1 if any failed. `-DTFieldsOnly "the card"` does only
+/// one part.
 ///
 /// `-DTFieldsSnapshots YES` pictures the sheet and the window instead, light and dark, printing each as base64 after
 /// `DTFieldsSnapshot name: `; `-DTFieldsOnly serial,rule` takes only some of them.
@@ -30,7 +31,7 @@ enum FieldsCheck {
     private static var passed = 0
     private static var failed = 0
 
-    private static func check(_ name: String, _ condition: Bool, _ detail: @autoclosure () -> String = "") {
+    static func check(_ name: String, _ condition: Bool, _ detail: @autoclosure () -> String = "") {
         if condition {
             passed += 1
         } else {
@@ -41,8 +42,10 @@ enum FieldsCheck {
 
     private static func run() async {
         let sections: [(String, () async -> Void)] = [("inserting", checkInserting), ("typing", checkTyping), ("sheet", checkSheet), ("fields' settings", checkModel),
-                                                      ("visitors", checkVisitors), ("many", checkMany)]
-        for (name, section) in sections {
+                                                      ("visitors", checkVisitors), ("the card", checkCard), ("conditions", checkConditions),
+                                                      ("the sheet's controls", checkControls), ("text", checkText), ("many", checkMany)]
+        let only = UserDefaults.standard.string(forKey: "DTFieldsOnly")
+        for (name, section) in sections where only == nil || only == name {
             let start = Date(), before = failed
             await section()
             print(String(format: "DTFieldsCheck: %@ %@ (%.1f s)", name, failed == before ? "ok" : "FAILED", Date().timeIntervalSince(start)))
@@ -53,7 +56,7 @@ enum FieldsCheck {
 
     // MARK: A badge to work on
 
-    private final class Bench {
+    final class Bench {
         let document: BadgeDocument
         let window: BadgeWindowController
         var controller: DesignController { window.controller }
@@ -97,7 +100,7 @@ enum FieldsCheck {
     }
 
     @discardableResult
-    private static func wait(_ seconds: Double = 20, until condition: () -> Bool) async -> Bool {
+    static func wait(_ seconds: Double = 20, until condition: () -> Bool) async -> Bool {
         let end = Date(timeIntervalSinceNow: seconds)
         while !condition() {
             guard Date() < end else { return false }
@@ -107,13 +110,13 @@ enum FieldsCheck {
     }
 
     /// Ends the event going on, as the next click or key would, so what comes after is an undo step of its own.
-    private static func endEvent() async {
+    static func endEvent() async {
         if let event = NSEvent.otherEvent(with: .applicationDefined, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil,
                                           subtype: 0, data1: 0, data2: 0) { NSApp.postEvent(event, atStart: false) }
         try? await Task.sleep(for: .milliseconds(60))
     }
 
-    private static func press(_ characters: String, _ code: UInt16, in window: NSWindow) {
+    static func press(_ characters: String, _ code: UInt16, in window: NSWindow) {
         for type in [NSEvent.EventType.keyDown, .keyUp] {
             guard let event = NSEvent.keyEvent(with: type, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
                                                windowNumber: window.windowNumber, context: nil, characters: characters, charactersIgnoringModifiers: characters,
@@ -124,7 +127,7 @@ enum FieldsCheck {
 
     /// Presses a key as the keyboard does, through the app's queue of events: in a text field, Return finds the default button by
     /// the event the app is handling.
-    private static func post(_ characters: String, _ code: UInt16, in window: NSWindow) {
+    static func post(_ characters: String, _ code: UInt16, in window: NSWindow) {
         for type in [NSEvent.EventType.keyDown, .keyUp] {
             guard let event = NSEvent.keyEvent(with: type, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
                                                windowNumber: window.windowNumber, context: nil, characters: characters, charactersIgnoringModifiers: characters,
@@ -504,6 +507,27 @@ enum FieldsCheck {
             await shoot("delete") { model in
                 choose("Job Title")(model)
                 model.deleteSelection()
+            }
+            if wants("smallest") {
+                window.setFrame(NSRect(origin: window.frame.origin, size: window.minSize), display: true)
+                for name in ["Job Title", "ID Number", "Expires"] {
+                    let model = FieldsSheetModel(design: bench.design, person: bench.controller.data.records[1])
+                    choose(name)(model)
+                    let sheet = FieldsSheet.present(on: window, model: model) { _ in }
+                    try? await Task.sleep(for: .milliseconds(700))
+                    print("DTFieldsSnapshots: the window is \(window.frame), its sheet \(sheet.window.frame), the screen \(window.screen?.visibleFrame ?? .zero)")
+                    snapshot(sheet.window, name: "smallest-\(name.components(separatedBy: " ")[0])-\(suffix)")
+                    if name == "Job Title" {
+                        snapshot(window, name: "smallest-window-\(suffix)")
+                        model.setKind(.picture, of: model.selection!)
+                        try? await Task.sleep(for: .milliseconds(700))
+                        snapshot(sheet.window.attachedSheet ?? sheet.window, name: "smallest-question-\(suffix)")
+                        model.answer(false)
+                        try? await Task.sleep(for: .milliseconds(500))
+                    }
+                    sheet.close()
+                    await wait { window.attachedSheet == nil }
+                }
             }
             bench.end()
             if wants("inspector") {
