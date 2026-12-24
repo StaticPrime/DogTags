@@ -244,8 +244,9 @@ import Testing
     @Test func aFieldsNameShowsASampleOnScreen() throws {
         let frame = CGRect(x: 10, y: 10, width: 40, height: 16)
         func png(_ value: String, _ kind: Symbology, _ options: RenderOptions) -> Data? {
-            CardRenderer.pngData(of: .front, in: BarcodeProbe.design(BarcodeContent(symbology: kind, value: value), frame), assets: AssetStore(),
-                                 dpi: 150, options: options)
+            var design = BarcodeProbe.design(BarcodeContent(symbology: kind, value: value), frame)
+            design.data.fields = [DataField(name: "ID"), DataField(name: "ID Number")]
+            return CardRenderer.pngData(of: .front, in: design, assets: AssetStore(), dpi: 150, options: options)
         }
         for kind in Symbology.allCases {
             #expect(png("{ID}", kind, .screen) == png(BarcodeEncoder.sample(for: kind), kind, .screen), "\(kind)")
@@ -253,6 +254,27 @@ import Testing
         #expect(png("https://example.org/{ID Number|0000}", .qr, .screen) == png("000123", .qr, .screen))
         // In print the value is drawn as it's given.
         #expect(png("{ID}", .qr, .print) != png("000123", .qr, .print))
+    }
+
+    /// Text in braces that names no field prints as it was typed, so with the badge's fields known, that's what's shown.
+    @Test func onlyTokensOfTheBadgesFieldsShowASample() throws {
+        let fields = FieldIndex([DataField(name: "ID Number")])
+        func picture(_ value: String, _ kind: Symbology, showsProblems: Bool = true) throws -> Data? {
+            let context = try #require(CGContext(data: nil, width: 300, height: 300, bitsPerComponent: 8, bytesPerRow: 0, space: RenderPaint.sRGB,
+                                                 bitmapInfo: CardRenderer.bitmapInfo))
+            RenderBarcodes.draw(BarcodeContent(symbology: kind, value: value), size: CGSize(width: 300, height: 300), dotsPerMillimeter: nil,
+                                showsProblems: showsProblems, fields: fields, in: context)
+            return context.makeImage()?.dataProvider?.data as Data?
+        }
+        for kind in Symbology.allCases {
+            #expect(try picture("{id number}", kind) == picture(BarcodeEncoder.sample(for: kind), kind), "\(kind)")
+        }
+        for value in [#"{"id":1}"#, "{ID Numbr}", "{Name} 000123"] {
+            #expect(try picture(value, .qr) == picture(value, .qr, showsProblems: false), "\(value)")
+            #expect(try picture(value, .qr) != picture("000123", .qr), "\(value)")
+        }
+        // One that can't be made is marked: nothing would print.
+        #expect(try picture("{ID Numbr}", .ean13) != picture(BarcodeEncoder.sample(for: .ean13), .ean13))
     }
 
     // MARK: Cache

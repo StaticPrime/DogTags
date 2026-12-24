@@ -7,10 +7,15 @@ enum RenderBarcodes {
     /// Draws a barcode in its own space, `size` in millimeters. With `dotsPerMillimeter` (the printer's), every module is a
     /// whole number of dots wide. A value that can't be encoded shows as a marked box when `showsProblems` is set, and as
     /// nothing otherwise.
-    static func draw(_ barcode: BarcodeContent, size: CGSize, dotsPerMillimeter: Double?, showsProblems: Bool, in context: CGContext) {
+    ///
+    /// `fields` are the badge's. With them, only a token that names one gets a stand-in; other text in braces is part of the
+    /// value, and drawn as it prints. Without them, any token does.
+    static func draw(_ barcode: BarcodeContent, size: CGSize, dotsPerMillimeter: Double?, showsProblems: Bool, fields: FieldIndex? = nil,
+                     in context: CGContext) {
         guard size.width > 0, size.height > 0, size.width.isFinite, size.height.isFinite else { return }
         // A design shown without a record still names its fields. A code of the right kind stands in for theirs.
-        let value = showsProblems && !FieldTokens.tokens(in: barcode.value).isEmpty ? BarcodeEncoder.sample(for: barcode.symbology) : barcode.value
+        let isUnfilled = showsProblems && FieldTokens.tokens(in: barcode.value).contains { fields == nil || fields?.index(named: $0.name) != nil }
+        let value = isUnfilled ? BarcodeEncoder.sample(for: barcode.symbology) : barcode.value
         switch RenderBarcodeCache.shared.code(value, symbology: barcode.symbology, correction: barcode.correction) {
         case let .success(code):
             draw(code, barcode: barcode, size: size, dotsPerMillimeter: dotsPerMillimeter, in: context)
