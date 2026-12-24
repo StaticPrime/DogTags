@@ -45,10 +45,10 @@ enum CardPaper {
         return name?.takeUnretainedValue() as String?
     }
 
-    /// Matches the paper again after the person picks another printer in the print panel, when the paper it was left
-    /// with isn't the card's. A paper they chose themselves on the same printer stands.
+    /// Matches the paper again after the person picks another printer in the print panel, even when what it was left with is about
+    /// the card's size: that's the last printer's, and a dot off this one's. A paper they chose themselves on the same printer stands.
     static func refresh(cardSize size: CGSize, in info: NSPrintInfo) {
-        guard PrintPaper.hasNewPrinter(info), !fits(info.paperSize, card: size) else { return }
+        guard PrintPaper.hasNewPrinter(info) else { return }
         apply(cardSize: size, to: info)
     }
 }
