@@ -49,6 +49,8 @@ final class CardPrinterModel {
     /// Whether the settings have been looked at since the panel opened.
     @ObservationIgnored private var isSettled = false
     @ObservationIgnored private var advisedOn: AdviceKey?
+    /// The options last put into the settings.
+    @ObservationIgnored private var put = SentOptions()
 
     init(run: BadgeRun, pages: BadgePrintChoices) {
         self.run = run
@@ -86,15 +88,16 @@ final class CardPrinterModel {
     /// Takes up what's been set in the driver's own pane, or by a preset, since the options were last put in.
     private func readBack(from info: NSPrintInfo) {
         guard let profile = printer?.profile else { return }
-        let options = DriverOptions.read(info), sent = DriverOptions.sent(in: info).options
+        // A preset saved with DogTags' options in it has the notes of them too, which say nothing of what was put in this time.
+        let options = DriverOptions.read(info), sent = DriverOptions.sent(in: info) == SentOptions() ? [:] : put.options
         var choices = choices, elsewhere = setElsewhere
         for setting in profile.settings where !setting.role.isTrack {
             let value = options[setting.keyword]
             // What was put in and is still there says nothing new, and neither does what wasn't and isn't.
             guard value != sent[setting.keyword]?.value else { continue }
             let role = shownRole(of: setting, in: profile)
-            if let value, let choice = setting.choices.first(where: { $0.id == value }) {
-                choices[role] = role == setting.role ? value : profile.setting(role)?.choices.first { $0.bare.map(Set.init) == choice.bare.map(Set.init) }?.id
+            if let value, let choice = shownChoice(for: value, of: setting, as: role, in: profile) {
+                choices[role] = choice
                 elsewhere[role] = nil
             } else {
                 choices[role] = nil
@@ -111,11 +114,25 @@ final class CardPrinterModel {
         setting.role == .frontCoat && sides == [.back] && profile.setting(.backCoat) != nil ? .backCoat : setting.role
     }
 
+    /// The choice an option's value is shown as. For a back by itself it's the back's own clear coat that puts the value there, by name when
+    /// there are several, since a coat for a wide stripe leaves the same thing bare as one for a narrow stripe. Nil when there's none, and
+    /// then what was set stays as it is.
+    private func shownChoice(for value: String, of setting: PrinterProfile.Setting, as role: SettingRole, in profile: PrinterProfile) -> String? {
+        guard let set = setting.choices.first(where: { $0.id == value }) else { return nil }
+        guard role != setting.role else { return value }
+        let same = profile.setting(role)?.choices.filter { choice in
+            choice.bare.map(Set.init) == set.bare.map(Set.init)
+                && profile.options(for: PrinterChoices([role: choice.id]), sides: sides)[setting.keyword] ?? setting.defaultChoice == value
+        } ?? []
+        return (same.first { $0.id == value } ?? same.first { $0.title == set.title } ?? same.first)?.id
+    }
+
     /// Puts what's chosen into the print's settings, and takes out what the last choice needed and this one doesn't.
     private func apply() {
         guard let info else { return }
         let wanted = printer?.profile.options(for: choices, sides: sides) ?? [:]
         DriverOptions.change(info, to: wanted)
+        put = DriverOptions.sent(in: info)
         if let printer, let redesign, designedFor?.printer != printer || designedFor?.choices != choices {
             designedFor = (printer, choices)
             let design = redesign(printer, choices), sides = run.design.sides
