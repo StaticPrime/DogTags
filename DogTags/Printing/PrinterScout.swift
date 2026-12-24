@@ -104,10 +104,12 @@ nonisolated enum PrinterScout {
         }
     }
 
-    /// Whether a printer is there: for a USB one, whether it's plugged in; for others, only what the queue last heard.
+    /// Whether a printer is there. A USB one is when it's plugged in, whatever its queue last heard; for others there's only that,
+    /// and nil when it says nothing.
     private static func isConnected(_ address: String?, reasons: [String], devices: [USBDevice]) -> Bool? {
-        if reasons.contains(where: { $0.hasPrefix("offline") }) { return false }
-        guard let address, let url = URLComponents(string: address), url.scheme == "usb" else { return nil }
+        guard let address, let url = URLComponents(string: address), url.scheme == "usb" else {
+            return reasons.contains { $0.hasPrefix("offline") } ? false : nil
+        }
         let maker = url.host ?? "", model = String(url.path.dropFirst()), serial = url.queryItems?.first { $0.name == "serial" }?.value
         return devices.contains { device in
             if let serial, let own = device.serial { return serial == own }
@@ -141,8 +143,9 @@ nonisolated enum PrinterScout {
     }
 
     private static func beginning(of path: String) -> Data? {
-        // The sandbox keeps DogTags out of the folder most programs are in.
-        guard let handle = FileHandle(forReadingAtPath: path) else { return nil }
+        // The path comes from the driver, so only an ordinary file is opened. The sandbox keeps DogTags out of the folder most
+        // programs are in.
+        guard let mode = mode(of: path), mode & S_IFMT == S_IFREG, let handle = FileHandle(forReadingAtPath: path) else { return nil }
         defer { try? handle.close() }
         return try? handle.read(upToCount: 4096)
     }

@@ -248,7 +248,7 @@ struct PrinterExamination {
         guard blocked.isEmpty, !has("driver.programsMissing") else { return }
         if blockedFiles.contains(where: profiles.contains) {
             add("driver.filesBlocked", .warning, "Colors aren’t corrected for this printer.",
-                "macOS can’t open the driver’s color profiles: they’re closed to the printing system. It still prints, with colors a little off. \(how)", command)
+                "macOS can’t open the driver’s color profiles: they’re closed to the printing system. It still prints, with colors a little off, and cards printed once that’s put right look a little different. \(how)", command)
         } else if files(description.files, .missing).contains(where: profiles.contains) {
             add("driver.filesMissing", .warning, "Colors aren’t corrected for this printer.",
                 "The driver’s color profiles are missing. It still prints, with colors a little off. "
