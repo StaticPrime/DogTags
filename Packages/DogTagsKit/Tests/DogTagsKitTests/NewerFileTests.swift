@@ -175,7 +175,7 @@ struct NewerFileTests {
         func contents(_ version: String) throws -> BadgeFileContents {
             try BadgeFile.read(try FormatTestFile.archive([("badge.json", Data("{\"formatVersion\": \(version), \"orientation\": \"portrait\"}".utf8))]))
         }
-        for version in ["\(BadgeDesign.formatVersion + 1)", "99", "2.5", "1e300"] {
+        for version in ["\(BadgeDesign.formatVersion + 1)", "99", "\(BadgeDesign.formatVersion).5", "1e300"] {
             #expect(try contents(version).isFromNewerVersion, "\(version)")
             #expect(try contents(version).design == .blank(orientation: .portrait))
         }

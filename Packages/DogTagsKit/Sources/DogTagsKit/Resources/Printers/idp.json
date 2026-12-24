@@ -1,0 +1,68 @@
+{
+  "id": "idp",
+  "name": "IDP",
+  "matches": ["IDP"],
+  "drivers": [
+    {
+      "id": "smart51",
+      "name": "IDP SMART-21, 31 and 51",
+      "version": "1.25",
+      "architectures": ["x86_64"],
+      "evidence": "driver",
+      "settings": [
+        {
+          "role": "ribbon",
+          "keyword": "SmartRibbon",
+          "choices": [
+            { "id": "YMCKO", "title": "Color, black and clear coat (YMCKO)", "front": ["color", "resinBlack", "overlay"], "back": [] },
+            { "id": "YMCKOK", "title": "Color, with a black back (YMCKOK)", "front": ["color", "resinBlack", "overlay"], "back": ["resinBlack"] },
+            { "id": "hYMCKO", "title": "Half panel color, black and clear coat (hYMCKO)", "front": ["color", "resinBlack", "overlay"], "back": [] },
+            { "id": "YMCKFO", "title": "Color, black, UV and clear coat (YMCKFO)", "front": ["color", "resinBlack", "overlay"], "back": [] },
+            { "id": "KO", "title": "Black and clear coat (KO)", "front": ["resinBlack", "overlay"], "back": ["resinBlack", "overlay"] },
+            { "id": "K", "title": "Black (K)", "front": ["resinBlack"], "back": ["resinBlack"] },
+            { "id": "BO", "title": "Dye black and clear coat (BO)", "front": ["dyeBlack", "overlay"], "back": ["dyeBlack", "overlay"] },
+            { "id": "B", "title": "Dye black (B)", "front": ["dyeBlack"], "back": ["dyeBlack"] }
+          ]
+        },
+        {
+          "role": "ribbonGrade",
+          "keyword": "RibbonType",
+          "choices": [
+            { "id": "Premium", "title": "Premium", "also": { "ColorModel": "Premium" } },
+            { "id": "Standard", "title": "Standard", "also": { "ColorModel": "Standard" } }
+          ]
+        },
+        {
+          "role": "black",
+          "keyword": "SmartResinExtraction",
+          "choices": [
+            { "id": "BlackDots", "title": "Resin over color", "black": "resinOverColor" },
+            { "id": "BlackDotsOnly", "title": "Resin only", "black": "resinOnly" },
+            { "id": "NotUse", "title": "Color only", "black": "color" }
+          ]
+        },
+        {
+          "role": "quality",
+          "keyword": "SmartSpeed",
+          "choices": [
+            { "id": "HighQuality", "title": "Best" },
+            { "id": "Standard", "title": "Faster" }
+          ]
+        }
+      ],
+      "resin": { "threshold": 55 },
+      "oneSided": { "SmartSide": "Front", "Duplex": "None" },
+      "twoSided": { "SmartSide": "Both", "Duplex": "DuplexNoTumble" },
+      "notes": [
+        "The driver’s settings for a magnetic stripe, a chip or no clear coat change nothing in what it sends, so the coat covers the whole card.",
+        "Choosing the YMC ribbon stops the driver before it prints, so it isn’t offered.",
+        "The installer leaves the driver’s color profiles where macOS can’t open them, so colors aren’t corrected for the ribbon."
+      ]
+    }
+  ],
+  "models": [
+    { "id": "smart-21", "name": "SMART-21", "matches": ["SMART-21"], "dotsPerInch": 300, "sides": 1, "driver": "smart51", "evidence": "driver" },
+    { "id": "smart-31", "name": "SMART-31", "matches": ["SMART-31"], "dotsPerInch": 300, "sides": 1, "driver": "smart51", "evidence": "driver" },
+    { "id": "smart-51", "name": "SMART-51", "matches": ["SMART-51"], "dotsPerInch": 300, "sides": 1, "driver": "smart51", "evidence": "driver" }
+  ]
+}

@@ -38,13 +38,16 @@ struct CanvasOverlayOptions: Equatable {
     }
 }
 
-/// How the canvas pictures the card. Later previews (black light, a hologram's tilt, a printer's output) join these.
+/// How the canvas pictures the card. Later previews (black light, a hologram's tilt) join these.
 enum PreviewMode: String, CaseIterable {
     case design
+    /// As the chosen printer will make it (see `PrintSimulator`).
+    case printed
 
     var title: String {
         switch self {
         case .design: "Design"
+        case .printed: "As Printed"
         }
     }
 }
@@ -74,6 +77,8 @@ final class EditorState {
         didSet { if overlays != oldValue { overlays.save() } }
     }
     var previewMode = PreviewMode.design
+    /// The one panel shown in the preview as printed; nil for the whole card.
+    var previewPanel: Panel?
     var sidebarTab = SidebarTab.layers
     /// The record the card shows; nil shows the design itself. Set with `DesignController.showRecord`.
     var shownRecordID: RecordID?

@@ -6,7 +6,7 @@ import Foundation
 /// Everything is in millimeters from the card's top-left corner, y running down.
 public struct BadgeDesign: Hashable, Sendable {
     /// The version of the design format this DogTags writes. Files from newer versions open with what this one knows.
-    public static let formatVersion = 2
+    public static let formatVersion = 3
 
     public var stock: CardStock
     public var orientation: Orientation
@@ -17,10 +17,12 @@ public struct BadgeDesign: Hashable, Sendable {
     public var margins: CardMargins
     /// The fields and records merged into the card.
     public var data: BadgeData
+    /// What's written to the card's magnetic stripe; nil for nothing.
+    public var stripe: MagneticStripe?
 
     public init(stock: CardStock = .cr80, orientation: Orientation = .landscape, front: CardSide = CardSide(),
                 back: CardSide? = nil, guides: [Guide] = [], margins: CardMargins = CardMargins(),
-                data: BadgeData = BadgeData()) {
+                data: BadgeData = BadgeData(), stripe: MagneticStripe? = nil) {
         self.stock = stock
         self.orientation = orientation
         self.front = front
@@ -28,6 +30,7 @@ public struct BadgeDesign: Hashable, Sendable {
         self.guides = guides
         self.margins = margins
         self.data = data
+        self.stripe = stripe
     }
 
     /// A white card with nothing on it.
@@ -107,7 +110,7 @@ public struct CardMargins: Hashable, Sendable {
 
 /// The records aren't in the design's JSON: a badge file keeps them in an entry of their own (see `BadgeFile`).
 extension BadgeDesign: Codable {
-    private enum CodingKeys: String, CodingKey { case formatVersion, stock, orientation, front, back, guides, margins, data }
+    private enum CodingKeys: String, CodingKey { case formatVersion, stock, orientation, front, back, guides, margins, data, stripe }
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
@@ -118,6 +121,7 @@ extension BadgeDesign: Codable {
         guides = container.decodeLossyArray(.guides)
         margins = container.decode(.margins, or: CardMargins())
         data = container.decode(.data, or: BadgeData())
+        stripe = container.decode(.stripe, or: nil)
         // Layers are found by their ids, so layers that share one (in a damaged file) each get their own.
         var seen = Set<LayerID>()
         Self.giveEachLayerItsOwnID(&front.layers, seen: &seen)
@@ -150,6 +154,7 @@ extension BadgeDesign: Codable {
         try container.encode(guides, forKey: .guides)
         try container.encode(margins, forKey: .margins)
         if !data.fields.isEmpty || data.source != nil { try container.encode(data, forKey: .data) }
+        try container.encodeIfPresent(stripe, forKey: .stripe)
     }
 }
 

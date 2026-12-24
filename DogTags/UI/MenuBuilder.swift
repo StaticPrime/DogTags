@@ -10,6 +10,8 @@ import DogTagsKit
     func dtExportPNG(_ sender: Any?)
     func dtPrintSheets(_ sender: Any?)
     func dtShowPrintHistory(_ sender: Any?)
+    /// The app delegate's: it works with no badge open.
+    func showPrinterDoctor(_ sender: Any?)
     // Edit
     func dtDeselectAll(_ sender: Any?)
     func dtDuplicate(_ sender: Any?)
@@ -55,6 +57,7 @@ import DogTagsKit
     func dtSetOrientation(_ sender: Any?)
     /// The item's `representedObject` is a `ZoneKind` raw value.
     func dtToggleZone(_ sender: Any?)
+    func dtEditStripe(_ sender: Any?)
     // Data
     func dtEditFields(_ sender: Any?)
     func dtAddRecord(_ sender: Any?)
@@ -82,6 +85,9 @@ import DogTagsKit
     func dtZoomOut(_ sender: Any?)
     func dtActualSize(_ sender: Any?)
     func dtZoomToFit(_ sender: Any?)
+    func dtTogglePrintedPreview(_ sender: Any?)
+    /// The item's `representedObject` is a `Panel` raw value, or nil for the whole card.
+    func dtShowPanel(_ sender: Any?)
     func dtToggleRulers(_ sender: Any?)
     func dtToggleGuides(_ sender: Any?)
     func dtToggleSnapping(_ sender: Any?)
@@ -184,6 +190,7 @@ enum MenuBuilder {
         menu.addItem(item("Print Badges…", #selector(NSDocument.printDocument(_:)), "p"))
         menu.addItem(item("Print on Sheets…", #selector(BadgeCommands.dtPrintSheets(_:)), "p", [.command, .option]))
         menu.addItem(item("Print History", #selector(BadgeCommands.dtShowPrintHistory(_:))))
+        menu.addItem(item("Printer Doctor", #selector(BadgeCommands.showPrinterDoctor(_:))))
         return menu
     }
 
@@ -338,6 +345,7 @@ enum MenuBuilder {
             zones.addItem(entry)
         }
         menu.addItem(submenu(zones))
+        menu.addItem(item("Magnetic Stripe…", #selector(BadgeCommands.dtEditStripe(_:))))
         return menu
     }
 
@@ -380,6 +388,15 @@ enum MenuBuilder {
         menu.addItem(item("Zoom Out", #selector(BadgeCommands.dtZoomOut(_:)), "-"))
         menu.addItem(item("Actual Size", #selector(BadgeCommands.dtActualSize(_:)), "0"))
         menu.addItem(item("Zoom to Fit", #selector(BadgeCommands.dtZoomToFit(_:)), "0", [.command, .option]))
+        menu.addItem(.separator())
+        menu.addItem(item("Preview as Printed", #selector(BadgeCommands.dtTogglePrintedPreview(_:)), "p", [.command, .control]))
+        let panels = NSMenu(title: "Show Panel")
+        for panel in [Panel?.none, .color, .resinBlack, .overlay] {
+            let entry = item(panel?.title ?? "Whole Card", #selector(BadgeCommands.dtShowPanel(_:)))
+            entry.representedObject = panel?.rawValue
+            panels.addItem(entry)
+        }
+        menu.addItem(submenu(panels))
         menu.addItem(.separator())
         menu.addItem(item("Show Rulers", #selector(BadgeCommands.dtToggleRulers(_:)), "r"))
         menu.addItem(item("Show Guides", #selector(BadgeCommands.dtToggleGuides(_:)), ";"))

@@ -10,7 +10,7 @@ let package = Package(
         .library(name: "PuggleUpdate", targets: ["PuggleUpdate"]),
     ],
     targets: [
-        .target(name: "DogTagsKit"),
+        .target(name: "DogTagsKit", resources: [.copy("Resources/Printers")]),
         .target(name: "PuggleUpdate"),
         .testTarget(name: "DogTagsKitTests", dependencies: ["DogTagsKit"]),
         .testTarget(name: "PuggleUpdateTests", dependencies: ["PuggleUpdate"]),

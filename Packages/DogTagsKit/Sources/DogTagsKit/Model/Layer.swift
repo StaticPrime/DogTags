@@ -20,13 +20,15 @@ public struct Layer: Identifiable, Hashable, Sendable {
     public var isHidden: Bool
     /// Which of a card printer's panels prints the layer.
     public var channel: PrintChannel
+    /// What becomes of the layer on a printer that hasn't got its panel, or can't be told to use it.
+    public var fallback: ChannelFallback
     public var shadow: Shadow?
     /// When the layer shows, by what's in each person's record; nil always shows it.
     public var rule: VisibilityRule?
 
     public init(id: LayerID = UUID(), name: String, content: LayerContent, placement: Placement, opacity: Double = 1,
                 blendMode: BlendMode = .normal, isLocked: Bool = false, isHidden: Bool = false,
-                channel: PrintChannel = .color, shadow: Shadow? = nil, rule: VisibilityRule? = nil) {
+                channel: PrintChannel = .color, fallback: ChannelFallback = .leaveOut, shadow: Shadow? = nil, rule: VisibilityRule? = nil) {
         self.id = id
         self.name = name
         self.content = content
@@ -36,6 +38,7 @@ public struct Layer: Identifiable, Hashable, Sendable {
         self.isLocked = isLocked
         self.isHidden = isHidden
         self.channel = channel
+        self.fallback = fallback
         self.shadow = shadow
         self.rule = rule
     }
@@ -219,6 +222,24 @@ public enum PrintChannel: String, Codable, CaseIterable, Sendable {
         case .previewOnly: "Preview Only"
         }
     }
+
+    /// Whether only some card printers have the panel, so the layer's `fallback` matters.
+    public var isSpecial: Bool { self == .uv || self == .overlayMask || self == .metallic }
+}
+
+/// What becomes of a layer whose panel a printer can't print.
+public enum ChannelFallback: String, Codable, CaseIterable, Sendable {
+    /// The layer isn't printed.
+    case leaveOut
+    /// The layer prints with the color panels, as it looks on screen.
+    case printInColor
+
+    public var title: String {
+        switch self {
+        case .leaveOut: "Leave Out"
+        case .printInColor: "Print in Color"
+        }
+    }
 }
 
 // MARK: Moving and resizing, groups included
@@ -354,7 +375,7 @@ extension GroupContent: Codable {
 
 extension Layer: Codable {
     private enum CodingKeys: String, CodingKey {
-        case id, name, content, placement, opacity, blendMode, isLocked, isHidden, channel, shadow, rule
+        case id, name, content, placement, opacity, blendMode, isLocked, isHidden, channel, fallback, shadow, rule
     }
 
     public init(from decoder: Decoder) throws {
@@ -369,6 +390,7 @@ extension Layer: Codable {
         isLocked = container.decode(.isLocked, or: false)
         isHidden = container.decode(.isHidden, or: false)
         channel = container.decode(.channel, or: .color)
+        fallback = container.decode(.fallback, or: .leaveOut)
         shadow = container.decode(.shadow, or: nil)
         rule = container.decode(.rule, or: nil)
         if case .group = content { refreshGroupBounds() }
@@ -385,6 +407,7 @@ extension Layer: Codable {
         if isLocked { try container.encode(true, forKey: .isLocked) }
         if isHidden { try container.encode(true, forKey: .isHidden) }
         if channel != .color { try container.encode(channel, forKey: .channel) }
+        if fallback != .leaveOut { try container.encode(fallback, forKey: .fallback) }
         try container.encodeIfPresent(shadow, forKey: .shadow)
         try container.encodeIfPresent(rule, forKey: .rule)
     }
