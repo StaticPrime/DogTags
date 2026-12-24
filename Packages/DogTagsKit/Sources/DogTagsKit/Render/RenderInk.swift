@@ -445,13 +445,20 @@ struct InkMask {
         let rowBytes = context.bytesPerRow, top = context.height - Int(frame.maxY), left = Int(frame.minX), reach = 2
         let rows = max(-reach, -top)..<max(min(height + reach, context.height - top), 0)
         let columns = max(-reach, -left)..<max(min(width + reach, context.width - left), 0)
+        // The mask with as much room around it as is looked at, so nothing has to be kept from looking past its edges.
+        let across = width + reach * 4, start = reach * 2
+        var padded = [UInt8](repeating: 255, count: across * (height + reach * 4))
+        for y in 0..<height {
+            let first = (y + start) * across + start
+            padded.replaceSubrange(first..<first + width, with: bytes[y * width..<(y + 1) * width])
+        }
         var total = 0, count = 0
-        bytes.withUnsafeBufferPointer { mask in
-            func isOn(_ x: Int, _ y: Int) -> Bool { x >= 0 && y >= 0 && x < width && y < height && mask[y * width + x] == 0 }
+        padded.withUnsafeBufferPointer { mask in
             for y in rows {
-                let row = data.advanced(by: (top + y) * rowBytes).assumingMemoryBound(to: UInt32.self)
-                for x in columns where !isOn(x, y) && (isOn(x - reach, y) || isOn(x + reach, y) || isOn(x, y - reach) || isOn(x, y + reach)) {
-                    total += 255 - PanelPixels.luma(row[left + x])
+                let row = data.advanced(by: (top + y) * rowBytes).assumingMemoryBound(to: UInt32.self) + left
+                let own = mask.baseAddress! + (y + start) * across + start
+                for x in columns where own[x] != 0 && own[x - reach] & own[x + reach] & own[x - reach * across] & own[x + reach * across] == 0 {
+                    total += 255 - PanelPixels.luma(row[x])
                     count += 1
                 }
             }
