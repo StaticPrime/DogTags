@@ -98,10 +98,13 @@ final class CardPrintFlow {
             operation.showsProgressPanel = false
             return autoreleasepool { operation.run() }
         }
-        return await withCheckedContinuation { done in
+        let isDone = await withCheckedContinuation { done in
             let relay = PrintRelay { done.resume(returning: $0) }
             operation.runModal(for: window, delegate: relay, didRun: #selector(PrintRelay.printOperationDidRun(_:success:contextInfo:)), contextInfo: nil)
         }
+        // Somebody's Cancel in macOS's own progress panel.
+        if !isDone, operation.printInfo.jobDisposition == .cancel { isCanceled = true }
+        return isDone
     }
 
     // MARK: What's shown

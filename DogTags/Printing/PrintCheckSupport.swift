@@ -29,10 +29,13 @@ enum PrintBench {
         return ((view as? NSTextField).map { [$0.stringValue] } ?? []) + view.subviews.flatMap(texts)
     }
 
+    /// Whether a window is macOS's progress panel for a print, which goes by itself.
+    static func isProgress(_ window: NSWindow) -> Bool { window.isVisible && window.className.contains("ProgressPanel") }
+
     private static func watchForAlerts() {
         let watch = Timer(timeInterval: 0.5, repeats: true) { _ in
             MainActor.assumeIsolated {
-                guard let window = NSApp.modalWindow else { return }
+                guard let window = NSApp.modalWindow, !isProgress(window) else { return }
                 alerts.append(texts(window.contentView).filter { !$0.isEmpty }.joined(separator: " / "))
                 print("DTPrintCheck: an alert was put up and closed: \(alerts.last ?? "")")
                 NSApp.abortModal()

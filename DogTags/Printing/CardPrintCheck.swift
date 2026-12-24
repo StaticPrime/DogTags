@@ -22,6 +22,9 @@ extension PrintCheck {
         var sent: [SentJob] = []
         /// The job that fails, counting from 1.
         var failing: Int?
+        /// The one that's canceled, in macOS's progress panel.
+        var canceling: Int?
+        private(set) var wasCanceled = false
         /// Called after each job is taken.
         var taken: ((Int) -> Void)?
 
@@ -32,12 +35,25 @@ extension PrintCheck {
                 let info = operation.printInfo
                 sent.append(SentJob(title: operation.jobTitle ?? "", options: PrintCheck.jobOptions(info), copies: info.dictionary()[NSPrintInfo.AttributeKey.copies.rawValue] as? Int ?? 0,
                                     isPicture: (operation.view as? BadgePrintView)?.place != nil, url: url))
+                if canceling == sent.count { operation.showsProgressPanel = true }
                 taken?(sent.count)
                 return url
             }
+            PrintRehearsal.drawing = { [weak self] _ in
+                guard let self, canceling == sent.count, !wasCanceled else { return }
+                guard let button = NSApp.windows.lazy.filter(PrintBench.isProgress).compactMap({ Self.cancelButton(in: $0.contentView) }).first else { return }
+                wasCanceled = true
+                button.performClick(nil)
+            }
         }
 
-        func end() { PrintRehearsal.jobFile = nil }
+        private static func cancelButton(in view: NSView?) -> NSButton? {
+            guard let view else { return nil }
+            if let button = view as? NSButton, button.title == "Cancel" { return button }
+            return view.subviews.lazy.compactMap(cancelButton).first
+        }
+
+        func end() { (PrintRehearsal.jobFile, PrintRehearsal.drawing) = (nil, nil) }
 
         /// Whose page each is, over all the jobs: "Ana Silva front".
         var pages: [String] { sent.flatMap { job in job.pdf.map { pdf in (1...max(pdf.count, 1)).map { PrintCheck.who(pdf.text($0)) } } ?? [] } }
@@ -495,6 +511,21 @@ extension PrintCheck {
         check("and only fronts are noted", document.history.jobs.map(\.sides) == [[.front]])
         jobs.end()
 
+        // Cancel in macOS's own progress panel, which a job by itself has.
+        document.editHistory { $0.jobs = [] }
+        jobs = Jobs()
+        jobs.canceling = 2
+        start()
+        sheet = await self.sheet(on: window, saying: "Turn the Cards Over")
+        _ = await PrintBench.press("Print Backs", in: sheet)
+        sheet = await self.sheet(on: window, saying: "only their fronts")
+        check("a job can be canceled as it prints", jobs.wasCanceled)
+        check("and isn't said to have failed", PrintBench.words(in: sheet).contains("Printing was canceled."), PrintBench.words(in: sheet))
+        _ = await PrintBench.press("OK", in: sheet)
+        await gone(from: window)
+        check("and what had printed is noted", document.history.jobs.map(\.sides) == [[.front]])
+        jobs.end()
+
         // Saving a PDF is one file with every page.
         document.editHistory { $0.jobs = [] }
         PrintRehearsal.countsAsSent = false
@@ -687,6 +718,8 @@ extension PrintCheck {
         let office = CardPapers(CardPrintSamples.officePapers, card: card)
         check("a printer with neither says what it has", office.offered.isEmpty && office.note(printer: "Front Desk").contains("“Front Desk” lists no paper the size of a card, and none without borders. It has US Letter, A4, and 2 more."),
               office.note(printer: "Front Desk"))
+        let plain = CardPapers([CardPaperOption(id: "na-letter", title: "US Letter", size: CGSize(width: 612, height: 792), margins: 0)], card: card).note(printer: "Front Desk")
+        check("one whose papers all come without borders isn't said to have none", plain.hasPrefix("“Front Desk” lists no paper the size of a card. It has US Letter."), plain)
         let cards = CardPapers([CardPaperOption(id: "CR80", title: "CR80", size: CGSize(width: 153, height: 243), margins: 0)], card: card)
         check("a card printer's paper isn't called borderless", cards.cards.first.map(cards.isBorderless) == false)
 

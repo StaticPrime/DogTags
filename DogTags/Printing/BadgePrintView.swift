@@ -196,6 +196,9 @@ final class BadgePrintView: NSView, BadgePrinting {
         let current = NSPrintOperation.current?.currentPage ?? 0, number = current > 0 ? current : page
         guard let page = pages.page(number) else { return }
         drawn.insert(number)
+        #if DEBUG
+        if let operation = NSPrintOperation.current { PrintRehearsal.drawing?(operation) }
+        #endif
         if let place {
             let next = pages.page(number + 1).map(picture)
             if let image = maker.image(of: picture(page), next: next) { return place.page.draw(image, in: context) }

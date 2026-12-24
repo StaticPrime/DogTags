@@ -62,7 +62,8 @@ struct CardPapers: Equatable {
         guard offered.isEmpty else { return "" }
         var seen = Set<String>()
         let names = others.map(\.title).filter { !$0.isEmpty && seen.insert($0).inserted }
-        let start = "“\(printer)” lists no paper the size of a card, and none without borders."
+        // One whose papers all come without borders has nothing marked as such.
+        let start = "“\(printer)” lists no paper the size of a card\(others.contains { $0.margins <= 0.01 } ? "" : ", and none without borders")."
         guard !names.isEmpty else { return start }
         let shown = names.count > 3 ? Array(names.prefix(2)) + ["\((names.count - 2).formatted()) more"] : names
         return "\(start) It has \(shown.formatted(.list(type: .and).locale(Locale(identifier: "en_US")))). Print on Sheets, in the File menu, fits several badges on those."
