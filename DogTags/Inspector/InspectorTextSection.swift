@@ -7,12 +7,14 @@ import SwiftUI
 struct InspectorTextSection: View {
     let target: InspectorTarget
     let texts: [TextContent]
+    /// The badge's fields, which text can show.
+    let fields: [DataField]
 
     var body: some View {
         let target = target
         let family = target.shared { $0.text?.font.family }
         Section("Text") {
-            InspectorTextField(title: "Text", value: target.shared { $0.text?.string }, isMultiline: true) { string in
+            InspectorTextField(title: "Text", value: target.shared { $0.text?.string }, isMultiline: true, fields: fields) { string in
                 target.edit("Change Text") { $0.text?.string = string }
             }
             .labelsHidden()

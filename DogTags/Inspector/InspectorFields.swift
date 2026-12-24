@@ -119,6 +119,9 @@ struct InspectorNumberField: View {
 
 /// Text applied when Return is pressed or the field loses focus, to the layers selected when the typing began. Text
 /// not applied yet when the badge is reverted is dropped.
+///
+/// With `fields`, a menu under it puts one of them in the text, at the insertion point while it's being typed in and
+/// otherwise at the end, and applies it at once.
 struct InspectorTextField: View {
     let title: String
     /// What the layers share; nil when it differs between them.
@@ -126,15 +129,34 @@ struct InspectorTextField: View {
     var isMultiline = false
     /// When false, an empty entry puts the old text back.
     var allowsEmpty = true
+    /// The badge's fields, for text that can name them; nil for text that can't.
+    var fields: [DataField]?
     let commit: @MainActor (String) -> Void
 
     @State private var text = ""
     @State private var pending: InspectorTyping<@MainActor (String) -> Void>?
     @FocusState private var isFocused: Bool
+    @State private var typing = FieldTyping()
     /// The window's state, which counts the times the badge has been reverted.
     @Environment(EditorState.self) private var editorState: EditorState?
 
     var body: some View {
+        if let fields {
+            VStack(alignment: .leading, spacing: 6) {
+                textField
+                InsertFieldMenu(choices: InsertFieldChoice.choices(for: fields), insert: insert)
+                    // Layers with different texts have no one place for it.
+                    .disabled(value == nil && pending == nil)
+            }
+            .background(WindowReader { typing.window = $0 })
+            .onChange(of: isFocused) { _, focused in typing.setActive(focused) }
+            .onDisappear { typing.setActive(false) }
+        } else {
+            textField
+        }
+    }
+
+    private var textField: some View {
         TextField(title, text: $text, prompt: value == nil ? Text("Mixed") : nil,
                   axis: isMultiline ? .vertical : .horizontal)
             .lineLimit(isMultiline ? 2...6 : 1...1)
@@ -157,6 +179,15 @@ struct InspectorTextField: View {
                 text = value ?? ""
             }
             .onDisappear(perform: save)
+    }
+
+    private func insert(_ words: String) {
+        if isFocused, typing.insert(words) {
+            // Once the text has it. What's typed goes on from there.
+            DispatchQueue.main.async { save() }
+        } else {
+            commit(FieldTyping.appending(words, to: text))
+        }
     }
 
     private func save() {

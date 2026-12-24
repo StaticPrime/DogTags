@@ -4,7 +4,8 @@ import SwiftUI
 /// The inspector: the selected layers' settings, or the card's when nothing is selected. While the sidebar shows records,
 /// it shows the selected record's values instead of the card.
 ///
-/// Arrange and Layer show for any selection; Text, Shape and Image show when every selected layer is of that kind.
+/// Arrange, Layer and Show When show for any selection; Text, Shape, Image, Barcode and Placeholder show when every selected
+/// layer is of that kind.
 /// Settings the selected layers don't share show as mixed (an empty field, "Mixed", a dash) until a value is chosen
 /// for all of them.
 ///
@@ -104,7 +105,7 @@ private struct InspectorPanel: View, Equatable {
                 InspectorArrangeSection(target: target, units: shown.units, constrainsProportions: $constrainsProportions)
                 InspectorLayerSection(target: target)
                 if let texts = target.all(\.text) {
-                    InspectorTextSection(target: target, texts: texts)
+                    InspectorTextSection(target: target, texts: texts, fields: shown.card.data.fields)
                 }
                 if let shapes = target.all(\.shape) {
                     InspectorShapeSection(target: target, shapes: shapes, units: shown.units)
@@ -112,6 +113,13 @@ private struct InspectorPanel: View, Equatable {
                 if let images = target.all(\.image) {
                     InspectorImageSection(target: target, images: images, units: shown.units)
                 }
+                if let barcodes = target.all(\.barcode) {
+                    InspectorBarcodeSection(target: target, barcodes: barcodes, fields: shown.card.data.fields, units: shown.units)
+                }
+                if let placeholders = target.all(\.placeholder) {
+                    InspectorPlaceholderSection(target: target, placeholders: placeholders, fields: shown.card.data.fields, units: shown.units)
+                }
+                InspectorRuleSection(target: target, fields: shown.card.data.fields)
             }
             .formStyle(.grouped)
             // A new selection starts with fresh fields: nothing typed for the last one carries over.
