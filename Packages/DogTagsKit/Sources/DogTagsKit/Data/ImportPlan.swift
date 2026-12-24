@@ -49,6 +49,8 @@ public struct ImportPlan: Sendable {
     public var updates: Bool
     /// The field that says whose row is whose.
     public var key: FieldID?
+    /// The field a linked file's rows were matched by, while no column goes into it.
+    private var earlierKey: FieldID?
     /// Whether records no row is about are deleted, when `updates` is on.
     public var removesMissing = false
 
@@ -117,6 +119,7 @@ public struct ImportPlan: Sendable {
             updates = true
             removesMissing = removes
             key = columns.contains { $0.field == matching } ? matching : nil
+            if key == nil { earlierKey = matching }
         }
     }
 
@@ -169,7 +172,10 @@ public struct ImportPlan: Sendable {
         guard let place = columns.firstIndex(where: { $0.id == id }) else { return }
         change(&columns[place])
         if let key, !keyChoices.contains(where: { $0.id == key }) { self.key = suggestedKey }
+        if key == nil, let earlierKey, column(for: earlierKey) != nil { key = earlierKey }
     }
+
+    private func column(for field: FieldID) -> Column? { columns.first { $0.field == field } }
 
     private func unusedName(_ name: String, for column: Int) -> String {
         let others = newFields(besides: column)

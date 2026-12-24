@@ -131,8 +131,11 @@ import Testing
         let (after, result) = plan.apply(context: context)
         #expect(after.records[0].id == data.records[0].id && after.records[0][unit.id] == "Research" && (result.unchanged, result.added) == (1, 2))
         // Without the column rows were matched by, it has to be chosen again.
-        let without = ImportPlan(RecordSamples.table([["Full Name", "Team"], ["Ana Silva", "Research"]]), data: data, keeping: options, context: context)
+        var without = ImportPlan(RecordSamples.table([["Full Name", "Team"], ["Ana Silva", "Research"]]), data: data, keeping: options, context: context)
         #expect(without.columns.map(\.destination) == [.field(name.id), .field(unit.id)] && without.key == nil && without.problem != nil)
+        // Or it comes back with a column sent to it.
+        without.send(column: 1, to: badge.id)
+        #expect(without.key == badge.id && without.problem == nil)
         // Columns with no headings are known by their places.
         let bare = ImportOptions(hasHeader: false, columns: [ColumnMapping(column: 1, field: name.id)], mode: .update(matching: name.id, removesMissing: false))
         let places = ImportPlan(RecordSamples.table([["1", "Ana Silva"]]), data: data, keeping: bare, context: context)
