@@ -36,9 +36,3 @@ public struct PrintAdvice: Hashable, Identifiable, Sendable {
         self.message = message
     }
 }
-
-extension BadgeDesign {
-    // PLACEHOLDER (panels worker)
-    /// What to know before printing the design on a printer, each thing once.
-    public func advice(for profile: PrinterProfile, choices: PrinterChoices, sides: [SideKind]? = nil) -> [PrintAdvice] { [] }
-}
