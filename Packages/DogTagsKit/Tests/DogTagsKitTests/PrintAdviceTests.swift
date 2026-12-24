@@ -141,13 +141,13 @@ import Testing
         #expect(advice(zoned(.signaturePanel, [photo], frame: slot)).isEmpty)
     }
 
-    @Test func backgroundsAreFineWhereTheDriverCanLeaveTheStripeBare() {
+    /// Leaving the clear coat off a stripe doesn't keep the colors off it.
+    @Test(arguments: [true, false]) func backgroundsOverTheStripe(_ canLeaveBare: Bool) {
         let band = named("Band", P.box(red, CGRect(x: -1, y: -1, width: 87.6, height: 20), .color))
         let banded = zoned(.magneticStripe, [band]), filled = zoned(.magneticStripe, [], background: .solid(red))
-        #expect(advice(banded).isEmpty && advice(filled).isEmpty)
-        let plain = P.printer(canLeaveBare: false)
-        #expect(advice(banded, printer: plain).map(\.layer) == [band.id])
-        let found = advice(filled, printer: plain)
+        let printer = P.printer(canLeaveBare: canLeaveBare)
+        #expect(advice(banded, printer: printer).map(\.layer) == [band.id])
+        let found = advice(filled, printer: printer)
         #expect(found.first?.kind == .coversZone(.magneticStripe) && found.first?.layer == nil)
         #expect(found.first?.message == "The front’s background covers the magnetic stripe, which has to stay clean to be read.")
         // The slot goes through anything, and only words, codes and pictures of its size are missed.

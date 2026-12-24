@@ -75,7 +75,9 @@ extension BadgeTemplates {
         ])
         let signature = P.signaturePanel(CGRect(x: 6, y: 20, width: 48, height: 8.5), caption: "Authorized Signature",
                                          captionColor: "#6B7280", font: P.font("GillSans", gill, 5.5))
-        let back = CardSide(background: .solid(P.color("#F5F6FB")), layers: signature.layers + [
+        // Nothing is printed over the stripe, which has to stay clean to be read.
+        let tint = P.shape("Tint", .rectangle, CGRect(x: -1, y: 17, width: 87.6, height: 37.98), fill: .solid(P.color("#F5F6FB")))
+        let back = CardSide(background: .solid(.white), layers: [tint] + signature.layers + [
             P.idNumber(number, CGRect(x: 58, y: 21.25, width: 21.6, height: 6), font: P.font("AvenirNext-DemiBold", avenir, 7.5), alignment: .right),
             P.text("Terms", "This card is the property of Organization Name and must be shown on request. If found, please return it to "
                        + "Street Address, City, Region Postal Code.",

@@ -186,21 +186,14 @@ struct PrintAdvisor {
                 return PrintAdvice(side: side, layer: first.id, kind: .coversZone(zone.kind),
                                    message: "\(Self.names(lost)) \(lost.count == 1 ? "is" : "are") where the slot is punched.")
             }
-            let isLeftBare = canLeaveBare(zone.kind == .contactChip ? .chip : .magneticStripe, on: side)
-            let covering = over.filter { !isLeftBare || !isBackdrop($0, for: place) }.map(\.layer)
-            let isUnderBackground = !isLeftBare && Self.colors(of: design[side].background).contains { !RenderInk.isBare($0) }
+            // A driver that can leave the clear coat off it still prints the colors there.
+            let covering = over.map(\.layer), isUnderBackground = Self.colors(of: design[side].background).contains { !RenderInk.isBare($0) }
             guard isUnderBackground || !covering.isEmpty else { return nil }
             let subject = isUnderBackground ? "The \(side.title.lowercased())’s background" : Self.names(covering)
             let verb = isUnderBackground || covering.count == 1 ? "covers" : "cover"
             let object = zone.kind == .contactChip ? "the chip, whose contacts have to stay clean" : "the magnetic stripe, which has to stay clean to be read"
             return PrintAdvice(side: side, layer: isUnderBackground ? nil : covering.first?.id, kind: .coversZone(zone.kind), message: "\(subject) \(verb) \(object).")
         }
-    }
-
-    /// Whether the driver has a way to leave a part of a side bare, chosen or not.
-    private func canLeaveBare(_ gap: CoatGap, on side: SideKind) -> Bool {
-        let gaps = (plan?.gaps(on: side) ?? []) + (profile.setting(side == .front ? .frontCoat : .backCoat)?.choices.flatMap { $0.bare ?? [] } ?? [])
-        return gaps.contains(gap) || gaps.contains(.everything)
     }
 
     /// Whether a layer is a background for a place on the card: a shape or a picture that runs right across the card there, or
