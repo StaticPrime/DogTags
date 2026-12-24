@@ -324,7 +324,9 @@ enum OutputDebug {
     private static func showOptionViews(name: String) {
         guard let document else { quit("DTOutputOptions: no badge") }
         let design = document.design
-        let accessory = BadgePrintAccessory(choices: BadgePrintChoices(sides: .standard(for: design), includesBleed: false), design: design)
+        let run = document.badgeRun()
+        let accessory = BadgePrintAccessory(choices: BadgePrintChoices(badges: run.standardChoice, sides: .standard(for: design), includesBleed: false),
+                                            run: run, problems: ProblemCheck(run: run))
         let views = BadgeWindowController.debugExportOptionViews(for: design, currentSide: .front) + [accessory.view]
         let titles = ["Export as PDF: the save panel’s options", "Export as PNG: the options sheet’s", "Print: the print panel’s section"]
         let stack = NSStackView()
@@ -351,7 +353,8 @@ enum OutputDebug {
         NSApp.activate()
         window.makeKeyAndOrderFront(nil)
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
-            picture(window, name: name)
+            // Kept until now, so its note about problems is up to date.
+            withExtendedLifetime(accessory) { picture(window, name: name) }
             quit()
         }
     }

@@ -2,12 +2,14 @@ import AppKit
 import DogTagsKit
 import UniformTypeIdentifiers
 
-/// File ▸ Export as PDF and Export as PNG.
+/// File ▸ Export as PDF and Export as PNG. A badge with people in it asks whose badges to export first, and then where: one
+/// PDF with all of them, or files named after them in a folder.
 extension BadgeWindowController {
     /// A PDF of the card, a page a side, with or without the bleed, chosen in the save panel.
     @objc func dtExportPDF(_ sender: Any?) {
         guard let window, window.attachedSheet == nil else { return }
         canvas.endTextEditing(commit: true)
+        if let run = badgeDocument?.badgeRun(), run.hasRecords { return askWhatToExport(run, as: .pdf, on: window) }
         let design = controller.design, assets = controller.assets
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.pdf]
@@ -28,6 +30,7 @@ extension BadgeWindowController {
     @objc func dtExportPNG(_ sender: Any?) {
         guard let window, window.attachedSheet == nil else { return }
         canvas.endTextEditing(commit: true)
+        if let run = badgeDocument?.badgeRun(), run.hasRecords { return askWhatToExport(run, as: .png, on: window) }
         let design = controller.design, assets = controller.assets, current = controller.currentSide
         let options = PNGExportOptionsView(design: design, currentSide: current)
         let alert = NSAlert()
@@ -50,6 +53,137 @@ extension BadgeWindowController {
             }
         }
     }
+
+    // MARK: People's badges
+
+    private func askWhatToExport(_ run: BadgeRun, as kind: BadgeExportOptions.Kind, on window: NSWindow) {
+        let options = BadgeExportOptions(run: run, kind: kind), alert = Self.exportQuestion(options)
+        alert.beginSheetModal(for: window) { [weak self] response in
+            guard response == .alertFirstButtonReturn else { return }
+            options.remember()
+            // The alert's sheet is still closing: the panel follows it.
+            DispatchQueue.main.async { self?.chooseWhereToExport(options) }
+        }
+    }
+
+    /// The question asked before people's badges are exported, with its options.
+    static func exportQuestion(_ options: BadgeExportOptions) -> NSAlert {
+        let alert = NSAlert()
+        alert.messageText = options.kind == .pdf ? "Export as PDF" : "Export as PNG"
+        alert.informativeText = options.kind == .pdf ? "Each badge is a page, or two when both sides are exported."
+            : "Each side of each badge is saved as a picture, named after the person."
+        alert.accessoryView = options
+        alert.addButton(withTitle: "Export…")
+        alert.addButton(withTitle: "Cancel")
+        return alert
+    }
+
+    private func chooseWhereToExport(_ options: BadgeExportOptions) {
+        guard let window, window.attachedSheet == nil else { return }
+        let exporter = options.exporter(baseName: BadgeExport.baseName(of: badgeDocument))
+        if options.makesOneFile {
+            let panel = NSSavePanel()
+            panel.allowedContentTypes = [options.kind == .pdf ? .pdf : .png]
+            panel.nameFieldStringValue = options.kind == .pdf ? BadgeExport.baseName(of: badgeDocument) + ".pdf" : exporter.files[0].name
+            panel.beginSheetModal(for: window) { [weak self] response in
+                guard response == .OK, let url = panel.url else { return }
+                DispatchQueue.main.async { self?.exportOneFile(exporter, to: url) }
+            }
+        } else {
+            let panel = NSOpenPanel()
+            panel.canChooseFiles = false
+            panel.canChooseDirectories = true
+            panel.canCreateDirectories = true
+            panel.allowsMultipleSelection = false
+            panel.prompt = "Export"
+            panel.message = "Choose a folder for \(exporter.files.count.formatted()) \(options.kind == .pdf ? "PDFs" : "pictures")."
+            panel.beginSheetModal(for: window) { [weak self] response in
+                guard response == .OK, let folder = panel.url else { return }
+                DispatchQueue.main.async { self?.exportFiles(exporter, to: folder) }
+            }
+        }
+    }
+
+    /// Writes one file where the save panel said.
+    func exportOneFile(_ exporter: BadgeExporter, to url: URL) {
+        guard let window else { return }
+        Task {
+            await printWaitForSheets()
+            do {
+                try await OutputWork.run(Self.exportTitle(exporter.count), total: exporter.count, on: window) { progress in
+                    if case let .png(dpi) = exporter.format {
+                        guard let side = exporter.sides.first, let data = BadgeExport.pngData(of: side, in: exporter.run.badge(for: exporter.records.first),
+                                                                                              assets: exporter.run.assets, dpi: dpi) else {
+                            throw ExportProblem.cannotDraw(url.lastPathComponent)
+                        }
+                        try FinishedFile.save(data, to: url)
+                    } else {
+                        try await exporter.writePDF(to: url, progress: progress)
+                    }
+                }
+            } catch is CancellationError {
+            } catch {
+                showExportProblem(error.localizedDescription)
+            }
+        }
+    }
+
+    /// Writes a file or two each into a folder, asking first when some would be written over, and says how many there are when it's
+    /// stopped part of the way.
+    func exportFiles(_ exporter: BadgeExporter, to folder: URL) {
+        guard let window else { return }
+        Task {
+            await printWaitForSheets()
+            let existing = exporter.existing(in: folder)
+            if !existing.isEmpty {
+                guard await Self.replaceQuestion(existing, of: exporter.files.count, in: folder).beginSheetModal(for: window) == .alertFirstButtonReturn else { return }
+                await printWaitForSheets()
+            }
+            let total = exporter.files.count, counted = WorkProgress(total: total)
+            do {
+                try await OutputWork.run(Self.exportTitle(exporter.count), total: total, on: window) { progress in
+                    // Counted twice: the sheet's count goes with the sheet.
+                    try await withThrowingTaskGroup(of: Void.self) { group in
+                        group.addTask { try await exporter.writeFiles(to: folder, progress: progress) }
+                        defer { counted.add(progress.done) }
+                        try await group.waitForAll()
+                    }
+                }
+            } catch {
+                await printWaitForSheets()
+                guard window.attachedSheet == nil else { return }
+                let alert = Self.stoppedExport(error, written: counted.done, of: total, in: folder)
+                await alert.beginSheetModal(for: window)
+            }
+        }
+    }
+
+    private static func exportTitle(_ count: Int) -> String { count == 1 ? "Exporting the badge…" : "Exporting \(count.formatted()) badges…" }
+
+    /// Asked before files already in the folder are written over.
+    static func replaceQuestion(_ existing: [String], of total: Int, in folder: URL) -> NSAlert {
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        let name = folder.lastPathComponent
+        alert.messageText = existing.count == 1 ? "“\(existing[0])” already exists. Do you want to replace it?"
+            : "\(existing.count.formatted()) of the \(total.formatted()) files already exist. Do you want to replace them?"
+        alert.informativeText = existing.count == 1 ? "Replacing it overwrites the file in “\(name)”." : "Replacing them overwrites the files in “\(name)”."
+        alert.addButton(withTitle: "Replace")
+        alert.addButton(withTitle: "Cancel")
+        return alert
+    }
+
+    /// Says what an export that didn't finish left behind.
+    static func stoppedExport(_ error: any Error, written: Int, of total: Int, in folder: URL) -> NSAlert {
+        let alert = NSAlert(), wasCanceled = error is CancellationError
+        alert.alertStyle = wasCanceled ? .informational : .warning
+        alert.messageText = wasCanceled ? "The export was stopped." : "Not every badge could be exported."
+        let left = written == 0 ? "No files were saved." : "\(written.formatted()) of \(total.formatted()) files are in “\(folder.lastPathComponent)”."
+        alert.informativeText = wasCanceled ? left : "\(error.localizedDescription) \(left)"
+        return alert
+    }
+
+    // MARK: The card on its own
 
     private func exportPNG(of side: SideKind, design: BadgeDesign, assets: AssetStore, dpi: Double) {
         guard let window else { return }
@@ -123,7 +257,7 @@ extension BadgeWindowController {
     }
 
     /// Says what went wrong, once the panel that's closing has gone.
-    private func showExportProblem(_ detail: String) {
+    func showExportProblem(_ detail: String) {
         DispatchQueue.main.async { [weak self] in
             guard let window = self?.window, window.attachedSheet == nil else { return }
             let alert = NSAlert()
@@ -139,6 +273,7 @@ extension BadgeWindowController {
 private enum ExportDefaults {
     static let pdfBleedKey = "ExportPDFIncludesBleed"
     static let pngResolutionKey = "ExportPNGResolution"
+    static let pdfFilesKey = "ExportPDFFileEach"
 }
 
 /// The PDF save panel's options: which sides, and whether the artwork runs into the bleed.
@@ -207,6 +342,108 @@ private final class PNGExportOptionsView: NSView {
     @objc private func sidesChosen(_ sender: NSButton) {
         currentRadio.state = sender === currentRadio ? .on : .off
         bothRadio.state = sender === bothRadio ? .on : .off
+    }
+}
+
+/// What's asked before people's badges are exported: whose, which sides, one PDF or a file each, and the bleed or the resolution.
+final class BadgeExportOptions: NSView {
+    enum Kind { case pdf, png }
+
+    let kind: Kind
+    private let run: BadgeRun
+    private let badgesPopup = NSPopUpButton(), sidesPopup = NSPopUpButton(), resolutionPopup = NSPopUpButton()
+    private let oneRadio = NSButton(radioButtonWithTitle: "One PDF with Every Badge", target: nil, action: nil)
+    private let eachRadio = NSButton(radioButtonWithTitle: "A PDF for Each Badge", target: nil, action: nil)
+    private let bleedCheckbox = NSButton(checkboxWithTitle: "Include Bleed", target: nil, action: nil)
+
+    var choice: BadgeChoice {
+        get { run.choices[max(badgesPopup.indexOfSelectedItem, 0)] }
+        set { badgesPopup.selectItem(at: run.choices.firstIndex(of: newValue) ?? 0); badgesChosen(nil) }
+    }
+    var sides: OutputSides {
+        get { OutputSides.allCases[max(sidesPopup.indexOfSelectedItem, 0)] }
+        set { sidesPopup.selectItem(at: OutputSides.allCases.firstIndex(of: newValue) ?? 0) }
+    }
+    var makesFileEach: Bool {
+        get { eachRadio.state == .on }
+        set { filesChosen(newValue ? eachRadio : oneRadio) }
+    }
+    var includesBleed: Bool { bleedCheckbox.state == .on }
+    var dpi: Double { BadgeExport.resolutions[max(resolutionPopup.indexOfSelectedItem, 0)] }
+
+    /// Whether it all goes in one file, saved where a save panel says.
+    var makesOneFile: Bool {
+        if kind == .pdf { return !makesFileEach || run.count(choice) == 1 }
+        return run.count(choice) == 1 && sides.sides(of: run.design).count == 1
+    }
+
+    init(run: BadgeRun, kind: Kind) {
+        self.run = run
+        self.kind = kind
+        super.init(frame: .zero)
+        badgesPopup.autoenablesItems = false
+        for choice in run.choices {
+            badgesPopup.addItem(withTitle: run.title(choice))
+            badgesPopup.lastItem?.isEnabled = run.isAvailable(choice)
+        }
+        badgesPopup.target = self
+        badgesPopup.action = #selector(badgesChosen(_:))
+        badgesPopup.setAccessibilityLabel("Badges")
+        sidesPopup.autoenablesItems = false
+        for choice in OutputSides.allCases {
+            sidesPopup.addItem(withTitle: choice.title)
+            sidesPopup.lastItem?.isEnabled = choice.isAvailable(in: run.design)
+        }
+        sidesPopup.setAccessibilityLabel("Sides")
+        var rows: [[NSView]] = [[NSTextField(labelWithString: "Badges:"), badgesPopup], [NSTextField(labelWithString: "Sides:"), sidesPopup]]
+        switch kind {
+        case .pdf:
+            for radio in [oneRadio, eachRadio] {
+                radio.target = self
+                radio.action = #selector(filesChosen(_:))
+            }
+            bleedCheckbox.state = UserDefaults.standard.bool(forKey: ExportDefaults.pdfBleedKey) ? .on : .off
+            bleedCheckbox.toolTip = "Adds \(LengthUnit.millimeters.format(run.design.margins.bleed)) past each edge, for printers and print shops that trim"
+            rows += [[NSTextField(labelWithString: "Save:"), oneRadio], [NSGridCell.emptyContentView, eachRadio], [NSGridCell.emptyContentView, bleedCheckbox]]
+        case .png:
+            for dpi in BadgeExport.resolutions { resolutionPopup.addItem(withTitle: "\(Int(dpi)) dpi") }
+            resolutionPopup.selectItem(at: BadgeExport.resolutions.firstIndex(of: UserDefaults.standard.double(forKey: ExportDefaults.pngResolutionKey)) ?? 0)
+            resolutionPopup.setAccessibilityLabel("Resolution")
+            rows.append([NSTextField(labelWithString: "Resolution:"), resolutionPopup])
+        }
+        exportOptionsLayout(NSGridView(views: rows), in: self)
+        sides = .standard(for: run.design)
+        makesFileEach = UserDefaults.standard.bool(forKey: ExportDefaults.pdfFilesKey)
+        choice = run.standardChoice
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+
+    /// One badge is one file either way.
+    @objc private func badgesChosen(_ sender: Any?) {
+        for radio in [oneRadio, eachRadio] { radio.isEnabled = run.count(choice) > 1 }
+    }
+
+    @objc private func filesChosen(_ sender: NSButton) {
+        oneRadio.state = sender === oneRadio ? .on : .off
+        eachRadio.state = sender === eachRadio ? .on : .off
+    }
+
+    /// Keeps the options for the next export.
+    func remember() {
+        switch kind {
+        case .pdf:
+            UserDefaults.standard.set(includesBleed, forKey: ExportDefaults.pdfBleedKey)
+            UserDefaults.standard.set(makesFileEach, forKey: ExportDefaults.pdfFilesKey)
+        case .png:
+            UserDefaults.standard.set(dpi, forKey: ExportDefaults.pngResolutionKey)
+        }
+    }
+
+    func exporter(baseName: String) -> BadgeExporter {
+        BadgeExporter(run: run, choice: choice, sides: sides.sides(of: run.design), format: kind == .pdf ? .pdf(includesBleed: includesBleed) : .png(dpi: dpi),
+                      baseName: baseName)
     }
 }
 

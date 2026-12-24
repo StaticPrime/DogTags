@@ -4,7 +4,7 @@ import ImageIO
 import UniformTypeIdentifiers
 
 /// Which sides of the card an export or a print covers.
-enum OutputSides: String, CaseIterable {
+nonisolated enum OutputSides: String, CaseIterable, Sendable {
     case front, back, both
 
     var title: String {
@@ -42,12 +42,12 @@ enum OutputSides: String, CaseIterable {
 }
 
 /// What exports write: file names, PDFs and PNGs, all drawn by the card renderer.
-enum BadgeExport {
+nonisolated enum BadgeExport {
     /// The resolutions PNGs are offered at, in dots per inch.
     static let resolutions: [Double] = [300, 600]
 
     /// A badge's name for the files made from it: the document's name without its extension.
-    static func baseName(of document: NSDocument?) -> String {
+    @MainActor static func baseName(of document: NSDocument?) -> String {
         var name = document?.displayName ?? "Badge"
         if name.lowercased().hasSuffix(".\(BadgeFile.fileExtension)") { name = (name as NSString).deletingPathExtension }
         name = name.replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: ":", with: "-")
@@ -78,29 +78,32 @@ enum BadgeExport {
     }
 }
 
-/// What a badge prints: its sides, and whether the artwork runs into the bleed. The print panel's options change it and
-/// the printed pages follow it, so the panel's preview keeps up.
+/// What a badge prints: whose badges, its sides, and whether the artwork runs into the bleed. The print panel's options change
+/// it and the printed pages follow it, so the panel's preview keeps up.
 final class BadgePrintChoices {
+    /// Whose badges print. It isn't kept for the next print, which starts from who's selected then.
+    var badges: BadgeChoice
     var sides: OutputSides
     var includesBleed: Bool
-    /// Called after the print panel changes either, so the document can remember the choice.
+    /// Called after the print panel changes the sides or the bleed, so the document can remember them.
     var onChange: ((BadgePrintChoices) -> Void)?
 
     /// The print settings keys the choice is kept under. (Print settings use underscores where keys would have dots.)
     private static let sidesKey = "com_pugglesoft_DogTags_Sides"
     private static let bleedKey = "com_pugglesoft_DogTags_IncludesBleed"
 
-    init(sides: OutputSides, includesBleed: Bool) {
+    init(badges: BadgeChoice, sides: OutputSides, includesBleed: Bool) {
+        self.badges = badges
         self.sides = sides
         self.includesBleed = includesBleed
     }
 
     /// The choice kept in a print info's settings by an earlier print or a preset; otherwise both sides of a two-sided
     /// card, and no bleed.
-    convenience init(from info: NSPrintInfo, for design: BadgeDesign) {
+    convenience init(from info: NSPrintInfo, for run: BadgeRun) {
         let stored = (info.printSettings[Self.sidesKey] as? String).flatMap(OutputSides.init(rawValue:))
-        let sides = stored.flatMap { $0.isAvailable(in: design) ? $0 : nil } ?? .standard(for: design)
-        self.init(sides: sides, includesBleed: (info.printSettings[Self.bleedKey] as? Bool) ?? false)
+        let sides = stored.flatMap { $0.isAvailable(in: run.design) ? $0 : nil } ?? .standard(for: run.design)
+        self.init(badges: run.standardChoice, sides: sides, includesBleed: (info.printSettings[Self.bleedKey] as? Bool) ?? false)
     }
 
     /// Keeps the choice in a print info's settings, so a preset saved in the print panel includes it.

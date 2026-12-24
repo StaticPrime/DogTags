@@ -1,20 +1,57 @@
 import AppKit
 import DogTagsKit
 
-/// The pages a badge prints on: each chosen side on a page of its own, stacked top to bottom. The card renderer draws
-/// them in millimeters straight into the print context, so text and shapes stay vectors. A page is the card, and the
-/// bleed all round when it's included; the paper is the card's (see `CardPaper`), with the page centered on it.
-final class BadgePrintView: NSView {
-    let design: BadgeDesign
-    let assets: AssetStore
-    let choices: BadgePrintChoices
+/// A view whose pages are badges: what a finished print of it is noted as in the badge's history.
+protocol BadgePrinting: NSView {
+    var run: BadgeRun { get }
+    /// The people on the pages sent, in order; nobody when it's the design alone.
+    var printedRecords: [BadgeRecord] { get }
+    var printedSides: [SideKind] { get }
+}
 
-    init(design: BadgeDesign, assets: AssetStore, choices: BadgePrintChoices) {
-        self.design = design
-        self.assets = assets
+/// The pages drawn in a print. Drawing begins again for each preview in the print panel and once more for the print itself, so
+/// what's here at the end is what was sent, even when only some of the pages were asked for.
+struct DrawnPages {
+    private(set) var pages = IndexSet()
+
+    mutating func begin() { pages = [] }
+    mutating func insert(_ page: Int) { if page > 0 { pages.insert(page) } }
+
+    /// The pages sent with a print's settings, which name the range when it isn't every page.
+    func sent(with info: NSPrintInfo?) -> IndexSet {
+        guard let settings = info?.dictionary(), settings[NSPrintInfo.AttributeKey.allPages.rawValue] as? Bool == false,
+              let first = settings[NSPrintInfo.AttributeKey.firstPage.rawValue] as? Int, let last = settings[NSPrintInfo.AttributeKey.lastPage.rawValue] as? Int,
+              first >= 1, last >= first else { return pages }
+        return pages.intersection(IndexSet(integersIn: first...last))
+    }
+}
+
+/// The pages badges print on, one after another: each chosen person's front and then their back. The card renderer draws them
+/// in millimeters straight into the print context, so text and shapes stay vectors. A page is the card, and the bleed all
+/// round when it's included; the paper is the card's (see `CardPaper`), with the page centered on it.
+///
+/// Every page is the view's whole frame: which one is being drawn comes from the print operation. A person's record is merged
+/// into the card as their page is drawn, so thousands of badges cost nothing until they print.
+final class BadgePrintView: NSView, BadgePrinting {
+    let run: BadgeRun
+    let choices: BadgePrintChoices
+    private var drawn = DrawnPages()
+    /// The page last asked for.
+    private var page = 1
+    /// The badge last drawn, for its other side.
+    private var merged: (record: RecordID, badge: BadgeDesign)?
+    /// The chosen pages, until the choice changes.
+    private var chosen: (badges: BadgeChoice, sides: [SideKind], pages: BadgePages)?
+    /// The printer's resolution, looked up as drawing begins.
+    private var dotsPerInch: Double?
+    /// How many records have been merged, for the check that they aren't until they're drawn.
+    private(set) var mergeCount = 0
+
+    init(run: BadgeRun, choices: BadgePrintChoices) {
+        self.run = run
         self.choices = choices
         super.init(frame: .zero)
-        fitFrameToPages()
+        setFrameSize(pageSize)
     }
 
     @available(*, unavailable)
@@ -22,8 +59,15 @@ final class BadgePrintView: NSView {
 
     override var isFlipped: Bool { true }
 
-    /// The sides printed, a page each.
-    var sides: [SideKind] { choices.sides.sides(of: design) }
+    private var design: BadgeDesign { run.design }
+
+    var pages: BadgePages {
+        let sides = choices.sides.sides(of: design)
+        if let chosen, chosen.badges == choices.badges, chosen.sides == sides { return chosen.pages }
+        let pages = BadgePages(records: run.records(choices.badges), sides: sides)
+        chosen = (choices.badges, sides, pages)
+        return pages
+    }
 
     /// How far the artwork runs past the card's edge, in millimeters.
     var bleed: Double { choices.includesBleed ? design.margins.bleed : 0 }
@@ -34,38 +78,60 @@ final class BadgePrintView: NSView {
                height: Units.points(fromMillimeters: design.size.height + bleed * 2))
     }
 
-    private func fitFrameToPages() {
-        setFrameSize(NSSize(width: pageSize.width, height: pageSize.height * CGFloat(max(sides.count, 1))))
-    }
-
     // MARK: Pages
 
     override func knowsPageRange(_ range: NSRangePointer) -> Bool {
-        // The print panel asks again after its options change: the sides, the bleed or the printer.
-        if let info = NSPrintOperation.current?.printInfo { CardPaper.refresh(cardSize: design.size, in: info) }
-        fitFrameToPages()
-        range.pointee = NSRange(location: 1, length: max(sides.count, 1))
+        // The print panel asks again after its options change: whose badges, the sides, the bleed or the printer.
+        if let info = NSPrintOperation.current?.printInfo {
+            CardPaper.refresh(cardSize: design.size, in: info)
+            dotsPerInch = PrinterFacts.dotsPerInch(for: info)
+        }
+        setFrameSize(pageSize)
+        range.pointee = NSRange(location: 1, length: pages.count)
         return true
     }
 
+    override func beginDocument() {
+        drawn.begin()
+        dotsPerInch = NSPrintOperation.current.flatMap { PrinterFacts.dotsPerInch(for: $0.printInfo) }
+        super.beginDocument()
+    }
+
     override func rectForPage(_ page: Int) -> NSRect {
-        NSRect(x: 0, y: CGFloat(page - 1) * pageSize.height, width: pageSize.width, height: pageSize.height)
+        self.page = page
+        return bounds
     }
 
     override func draw(_ dirtyRect: NSRect) {
         guard let context = NSGraphicsContext.current?.cgContext else { return }
+        let current = NSPrintOperation.current?.currentPage ?? 0, number = current > 0 ? current : page
+        guard let page = pages.page(number) else { return }
+        drawn.insert(number)
         var options = RenderOptions.print
         options.bleed = bleed
-        for (index, side) in sides.enumerated() {
-            let page = rectForPage(index + 1)
-            guard page.intersects(dirtyRect) else { continue }
-            // The view is flipped, so y already runs down: millimeters from the card's top-left corner.
-            context.saveGState()
-            context.translateBy(x: page.minX, y: page.minY)
-            context.scaleBy(x: Units.pointsPerMillimeter, y: Units.pointsPerMillimeter)
-            context.translateBy(x: bleed, y: bleed)
-            CardRenderer.draw(side, of: design, assets: assets, in: context, options: options)
-            context.restoreGState()
-        }
+        options.dotsPerInch = dotsPerInch
+        // The view is flipped, so y already runs down: millimeters from the card's top-left corner.
+        context.saveGState()
+        context.scaleBy(x: Units.pointsPerMillimeter, y: Units.pointsPerMillimeter)
+        context.translateBy(x: bleed, y: bleed)
+        CardRenderer.draw(page.side, of: badge(for: page.record), assets: run.assets, in: context, options: options)
+        context.restoreGState()
     }
+
+    private func badge(for record: BadgeRecord?) -> BadgeDesign {
+        guard let record else { return design }
+        if let merged, merged.record == record.id { return merged.badge }
+        let badge = run.badge(for: record)
+        merged = (record.id, badge)
+        mergeCount += 1
+        return badge
+    }
+
+    // MARK: History
+
+    var printedRecords: [BadgeRecord] { pages.records(on: drawn.sent(with: printInfo)) }
+    var printedSides: [SideKind] { pages.sides }
+    /// The settings the print ran with, for which pages were asked for.
+    weak var operation: NSPrintOperation?
+    private var printInfo: NSPrintInfo? { operation?.printInfo }
 }

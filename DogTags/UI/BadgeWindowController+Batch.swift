@@ -1,9 +1,104 @@
 import AppKit
 import DogTagsKit
 
-// File ▸ Print on Sheets… and Print History.
+// File ▸ Print Badges…, Print on Sheets… and Print History. Prints are the document's (`BadgeDocument+Printing`) or a sheet's
+// (`SheetPrintFlow`); this is what comes before them.
 
 extension BadgeWindowController {
-    /// PLACEHOLDER (printing worker): checks these commands' items; nil for items that aren't theirs.
-    func validateBatchItem(_ item: NSMenuItem) -> Bool? { nil }
+    /// Checks these commands' items; nil for items that aren't theirs.
+    func validateBatchItem(_ item: NSMenuItem) -> Bool? {
+        switch item.action {
+        case #selector(BadgeCommands.dtPrintSheets(_:)), #selector(BadgeCommands.dtShowPrintHistory(_:)):
+            return badgeDocument != nil && window?.attachedSheet == nil
+        default:
+            return nil
+        }
+    }
+
+    /// Lays badges out on sheets of labels or badge stock.
+    @objc func dtPrintSheets(_ sender: Any?) { printOnSheets() }
+
+    /// What's been sent to a printer from this badge, to print some of it again.
+    @objc func dtShowPrintHistory(_ sender: Any?) {
+        commandsFinishTyping()
+        guard let window, let badgeDocument, window.attachedSheet == nil else { return NSSound.beep() }
+        PrintHistorySheet.present(on: window, document: badgeDocument) { [weak self] in self?.printAgain($0) }
+    }
+
+    /// Prints people chosen in the history again, once its sheet has gone.
+    func printAgain(_ request: PrintAgainRequest) {
+        Task {
+            await printWaitForSheets()
+            switch request.way {
+            case .badges: printBadges(again: request.people, sides: request.sides)
+            case .sheets: printOnSheets(again: request.people, sides: request.sides)
+            }
+        }
+    }
+
+    // MARK: Printing
+
+    /// Prints badges, a page a side: the ones selected in the list, everyone, or `again`. Whatever would print wrong is shown
+    /// first, before the print panel opens.
+    func printBadges(again: Set<RecordID> = [], sides: OutputSides? = nil) {
+        commandsFinishTyping()
+        guard let window, let document = badgeDocument, window.attachedSheet == nil else { return NSSound.beep() }
+        let run = document.badgeRun(again: again), problems = ProblemCheck(run: run)
+        let starting = BadgePrintChoices(from: document.printInfo, for: run)
+        if let sides, sides.isAvailable(in: run.design) { starting.sides = sides }
+        Task {
+            guard await askAboutProblems(of: run.records(starting.badges), on: starting.sides.sides(of: run.design), found: problems) == .goOn else { return }
+            await printWaitForSheets()
+            // Another sheet came up in the meantime.
+            guard window.attachedSheet == nil else { return NSSound.beep() }
+            let operation = document.makeBadgePrintOperation(run, sides: starting.sides, problems: problems)
+            document.runModalPrintOperation(operation, delegate: nil, didRun: nil, contextInfo: nil)
+        }
+    }
+
+    /// Opens Print on Sheets…, with the same badges chosen as Print Badges… would have.
+    func printOnSheets(again: Set<RecordID> = [], sides: OutputSides? = nil) {
+        commandsFinishTyping()
+        guard let window, let document = badgeDocument, window.attachedSheet == nil else { return NSSound.beep() }
+        SheetPrintFlow(window: self, run: document.badgeRun(again: again), sides: sides).showOptions()
+    }
+
+    /// Looks for badges that would print wrong, and asks what to do about them. Unless it answers to go on, they aren't to be
+    /// printed after all: it was canceled, or the record chosen is being shown instead.
+    func askAboutProblems(of records: [BadgeRecord], on sides: [SideKind], found problems: ProblemCheck) async -> ProblemAnswer {
+        guard let window else { return .cancel }
+        let left = problems.remaining(records), run = problems.run
+        if !left.isEmpty {
+            do {
+                let count = left.count
+                problems.keep(try await OutputWork.run(count == 1 ? "Checking the badge…" : "Checking \(count.formatted()) badges…", total: count, on: window) {
+                    try await ProblemCheck.find(in: run, records: left, progress: $0)
+                })
+            } catch {
+                return .cancel
+            }
+        }
+        let people = problems.problems(of: records, on: sides)
+        guard !people.isEmpty else { return .goOn }
+        await printWaitForSheets()
+        guard window.attachedSheet == nil else { return .cancel }
+        let answer = await ProblemsSheet.ask(on: window, people: people, total: records.count)
+        if case let .show(person) = answer { showProblems(of: person) }
+        return answer
+    }
+
+    /// Shows someone's badge, on the side with the problem, and their record in the list, ready to be put right.
+    func showProblems(of person: PersonProblems) {
+        if let side = person.problems.first?.side { controller.showSide(side) }
+        controller.select([])
+        controller.showRecord(person.id)
+        controller.selectRecords([person.id])
+        state.sidebarTab = .records
+        if sidebarItem.isCollapsed { sidebarItem.animator().isCollapsed = false }
+    }
+
+    /// Waits for a sheet that's closing to go, so the window can take the next one.
+    func printWaitForSheets() async {
+        for _ in 0..<100 where window?.attachedSheet != nil { try? await Task.sleep(for: .milliseconds(10)) }
+    }
 }
