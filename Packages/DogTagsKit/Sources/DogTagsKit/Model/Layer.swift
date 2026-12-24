@@ -216,10 +216,10 @@ public enum PrintChannel: String, Codable, CaseIterable, Sendable {
         switch self {
         case .color: "Color"
         case .resinBlack: "Resin Black"
-        case .uv: "UV (Black Light)"
-        case .overlayMask: "Overlay"
+        case .uv: "UV"
+        case .overlayMask: "Clear Coat"
         case .metallic: "Metallic"
-        case .previewOnly: "Preview Only"
+        case .previewOnly: "Not Printed"
         }
     }
 

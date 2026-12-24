@@ -4,7 +4,7 @@ import SwiftUI
 /// The inspector: the selected layers' settings, or the card's when nothing is selected. While the sidebar shows records,
 /// it shows the selected record's values instead of the card.
 ///
-/// Arrange, Layer and Show When show for any selection; Text, Shape, Image, Barcode and Placeholder show when every selected
+/// Arrange, Layer, Print and Show When show for any selection; Text, Shape, Image, Barcode and Placeholder show when every selected
 /// layer is of that kind.
 /// Settings the selected layers don't share show as mixed (an empty field, "Mixed", a dash) until a value is chosen
 /// for all of them.
@@ -50,6 +50,8 @@ nonisolated struct InspectorShown: Equatable, Sendable {
     let card: BadgeDesign
     /// Whether a selected layer is inside a locked group, which keeps it where it is.
     let isInLockedGroup: Bool
+    /// What the groups around each layer are printed with, which goes for the layer too when it's in color.
+    let groupChannels: [PrintChannel]
 
     @MainActor init(_ controller: DesignController) {
         side = controller.currentSide
@@ -63,6 +65,7 @@ nonisolated struct InspectorShown: Equatable, Sendable {
         self.card = card
         let inLocked = InspectorArrange.idsInLockedGroups(controller.side.layers)
         isInLockedGroup = layers.contains { inLocked.contains($0.id) }
+        groupChannels = controller.side.groupChannels(of: layers.map(\.id))
     }
 
     /// Whether `other` shows the same layers (wherever they are now) on the same card, in the same units.
@@ -123,6 +126,7 @@ private struct InspectorPanel: View, Equatable {
                 if let placeholders = target.all(\.placeholder) {
                     InspectorPlaceholderSection(target: target, placeholders: placeholders, fields: shown.card.data.fields, units: shown.units)
                 }
+                InspectorPrintSection(target: target, groupChannels: shown.groupChannels)
                 InspectorRuleSection(target: target, fields: shown.card.data.fields)
             }
             .formStyle(.grouped)

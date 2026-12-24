@@ -1,0 +1,85 @@
+import DogTagsKit
+import SwiftUI
+
+/// Print: which of a card printer's panels the layers are printed with, and for the ones few printers have, what becomes of the
+/// layers on a printer that can't.
+struct InspectorPrintSection: View {
+    let target: InspectorTarget
+    /// What the groups around each layer are printed with.
+    let groupChannels: [PrintChannel]
+
+    var body: some View {
+        let target = target, layers = target.current
+        Section("Print") {
+            InspectorPopUp(title: "Printed with", value: target.shared { $0.channel }, choices: PrintChannel.allCases, label: \.title) { channel in
+                InspectorPrinting.setChannel(channel, of: target)
+            }
+            if layers.contains(where: \.channel.isSpecial) {
+                InspectorPopUp(title: "If the printer can’t", value: InspectorPrinting.sharedFallback(of: target), choices: ChannelFallback.allCases,
+                               label: \.title) { fallback in
+                    InspectorPrinting.setFallback(fallback, of: target)
+                }
+            }
+            let notes = InspectorPrinting.notes(for: layers, in: groupChannels)
+            if !notes.isEmpty { FieldNote(notes.joined(separator: " ")) }
+        }
+    }
+}
+
+/// The edits the Print section makes, each to every layer it's about and each an undo step, and what it says.
+enum InspectorPrinting {
+    /// Has the layers printed with something else. What becomes of them on a printer that can't starts afresh, for those it changes:
+    /// gold and silver artwork usually still belongs on the card in color, and the others are extras a card does without.
+    static func setChannel(_ channel: PrintChannel, of target: InspectorTarget) {
+        target.edit("Change Printing") { layer in
+            guard layer.channel != channel else { return }
+            layer.channel = channel
+            layer.fallback = channel == .metallic ? .printInColor : .leaveOut
+        }
+    }
+
+    static func setFallback(_ fallback: ChannelFallback, of target: InspectorTarget) {
+        target.edit("Change Printing") { if $0.channel.isSpecial { $0.fallback = fallback } }
+    }
+
+    /// What becomes of the layers for special panels; nil when they differ.
+    static func sharedFallback(of target: InspectorTarget) -> ChannelFallback? { target.shared { $0.channel.isSpecial ? $0.fallback : nil } }
+
+    /// What's worth knowing about how the layers print, in plain words. `groups` is what the groups around each are printed with.
+    static func notes(for layers: [Layer], in groups: [PrintChannel]) -> [String] {
+        guard let first = layers.first else { return [] }
+        var notes: [String] = []
+        let it = layers.count == 1
+        let special = layers.filter(\.channel.isSpecial)
+        if layers.allSatisfy({ $0.channel == first.channel }) {
+            switch first.channel {
+            case .color: break
+            case .resinBlack: notes.append("Prints solid black with sharp edges, whatever color it is here. Best for text and barcodes.")
+            case .uv: notes.append("Shows only under a black light.")
+            case .overlayMask: notes.append("Marks where the clear coat goes.")
+            case .metallic: notes.append("For ribbons with a metallic or pearl panel.")
+            case .previewOnly: notes.append("Shows on screen only: for notes and mock-ups.")
+            }
+        }
+        if let one = special.first {
+            let same = special.allSatisfy { $0.fallback == one.fallback }
+            let they = special.count == 1 ? (it ? "it" : "that layer") : "they", verb = special.count == 1 ? "’s" : "’re"
+            let outcome = !same ? "each does what’s chosen here" : one.fallback == .leaveOut ? "\(they)\(verb) left out of every print" : "\(they)\(special.count == 1 ? " prints" : " print") in color"
+            notes.append("No printer maker’s Mac driver can be told about \(special.count == 1 ? "this" : "these") yet, so for now \(outcome).")
+        }
+        // Groups pass theirs on, and what's in them can have its own.
+        if it, let group = groups.first, group != .color, first.channel.inGroup(group) != first.channel {
+            notes.append(group == .previewOnly ? "Its group isn’t printed, so neither is this." : "Its group is printed with \(name(of: group)), and so is this.")
+        }
+        if layers.contains(where: { $0.channel != .previewOnly && hasOwnChoices($0) }) {
+            notes.append("Layers in the group with a choice of their own keep it.")
+        }
+        return notes
+    }
+
+    /// Whether anything in a group is printed with something it was given itself.
+    private static func hasOwnChoices(_ group: Layer) -> Bool { group.children.contains { $0.channel != .color || hasOwnChoices($0) } }
+
+    /// A panel's name in the middle of a sentence.
+    private static func name(of channel: PrintChannel) -> String { channel == .uv ? channel.title : channel.title.lowercased() }
+}
