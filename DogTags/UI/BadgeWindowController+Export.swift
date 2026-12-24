@@ -151,9 +151,9 @@ extension BadgeWindowController {
                 }
             } catch {
                 await printWaitForSheets()
-                guard window.attachedSheet == nil else { return }
                 let alert = Self.stoppedExport(error, written: counted.done, of: total, in: folder)
-                await alert.beginSheetModal(for: window)
+                // With another sheet up, it follows that one.
+                if isBadgeOpen { await alert.beginSheetModal(for: window) } else { alert.runModal() }
             }
         }
     }
@@ -250,21 +250,23 @@ extension BadgeWindowController {
 
     private func writeExport(_ files: [(Data, URL)]) {
         do {
-            for (data, url) in files { try data.write(to: url) }
+            for (data, url) in files { try FinishedFile.save(data, to: url) }
         } catch {
             showExportProblem(error.localizedDescription)
         }
     }
 
-    /// Says what went wrong, once the panel that's closing has gone.
+    /// Says what went wrong, once the panel or the progress that's closing has gone. It's always said: with another sheet up, after
+    /// that one, and when the badge has been closed, in a window of its own.
     func showExportProblem(_ detail: String) {
-        DispatchQueue.main.async { [weak self] in
-            guard let window = self?.window, window.attachedSheet == nil else { return }
+        Task {
+            await Task.yield()
+            await printWaitForSheets()
             let alert = NSAlert()
             alert.alertStyle = .warning
             alert.messageText = "The badge couldn’t be exported."
             alert.informativeText = detail
-            alert.beginSheetModal(for: window)
+            if let window, isBadgeOpen { await alert.beginSheetModal(for: window) } else { alert.runModal() }
         }
     }
 }
