@@ -79,9 +79,13 @@ import Testing
         let expires = DataField(name: "Expires", kind: .date), price = DataField(name: "Price", kind: .number), id = DataField(name: "ID")
         let both = DataField(name: "Both", kind: .computed, formula: .combined("{ID|upper}/{Expires}"))
         let data = RecordSamples.data([expires, price, id, both], [["2026-12-24", "1250.5", "i7"]])
-        let layer = RecordSamples.code("{Expires}|{Expires|yyyyMMdd}|{Expires|MMM}|{Price|#,##0.00}|{ID|upper}|{ID|0000}|{Both}")
+        let layer = RecordSamples.code("{Expires}|{Expires|yyyyMMdd}|{Expires|MMM}|{Price|#,##0.00}|{Price}|{ID|upper}|{ID|0000}|{Both}")
         let merged = BadgeDesign(front: CardSide(layers: [layer]), data: data).merged(with: data.records[0], context: RecordSamples.context(locale))
-        #expect(merged.front.layers[0].barcode?.value == "2026-12-24|20261224|Dec|1,250.50|I7|i7|I7/2026-12-24")
+        #expect(merged.front.layers[0].barcode?.value == "2026-12-24|20261224|Dec|1,250.50|1250.5|I7|i7|I7/2026-12-24")
+        // A little over one, not over a thousand.
+        let small = RecordSamples.data([DataField(name: "Price", kind: .number)], [["1.234"]])
+        let codes = BadgeDesign(front: CardSide(layers: [RecordSamples.code("{Price|0000}"), RecordSamples.code("{Price|0.0}")]), data: small)
+        #expect(codes.merged(with: small.records[0], context: RecordSamples.context(locale)).front.layers.map { $0.barcode?.value } == ["1.234", "1.2"])
     }
 
     @Test func aMergedBadgeDrawsWithoutTokens() throws {

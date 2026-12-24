@@ -18,6 +18,13 @@ final class LocaleFormats: @unchecked Sendable {
     private var dateFormatters: [DateFormat: DateFormatter] = [:]
     private var numberFormatters: [String: NumberFormatter] = [:]
     private var knownWords: DateWords?
+    /// What the locale writes for the digits 0 to 9 and for a minus sign.
+    private lazy var ownDigits: (digits: [String], minus: String) = {
+        let formatter = NumberFormatter()
+        formatter.locale = locale
+        formatter.numberStyle = .none
+        return ((0...9).map { formatter.string(from: $0 as NSNumber) ?? String($0) }, formatter.minusSign ?? "-")
+    }()
     /// A design uses a handful; a damaged file can ask for any number.
     private static let formatterLimit = 64
 
@@ -73,6 +80,22 @@ final class LocaleFormats: @unchecked Sendable {
         return numberFormatter(pattern).string(from: value as NSDecimalNumber)
     }
 
+    /// A number as records keep it ("1250.50") the way the locale writes it, digit for digit and with no group separators:
+    /// "1250,50" in Germany. Text that isn't one stays as it is.
+    func text(forStored number: String) -> String {
+        guard ExactNumber(stored: number) != nil else { return number }
+        lock.lock()
+        defer { lock.unlock() }
+        let (digits, minus) = ownDigits
+        return number.trimmed.utf8.reduce(into: "") { text, byte in
+            switch byte {
+            case UInt8(ascii: "-"): text += minus
+            case UInt8(ascii: "."): text += decimalSeparator
+            default: text += digits[Int(byte - UInt8(ascii: "0"))]
+            }
+        }
+    }
+
     private func dateFormatter(_ format: DateFormat) -> DateFormatter {
         if let known = dateFormatters[format] { return known }
         if dateFormatters.count >= Self.formatterLimit { dateFormatters.removeAll() }
@@ -122,6 +145,11 @@ final class LocaleFormats: @unchecked Sendable {
     /// The number `text` is, as the locale writes them or plainly; nil when it isn't one.
     func number(from text: String) -> ExactNumber? {
         ExactNumber(text, decimalSeparator: decimalSeparator, groupingSeparator: groupingSeparator)
+    }
+
+    /// The same in the form records keep: "1250.50".
+    func storedNumber(from text: String) -> String? {
+        ExactNumber.stored(text, decimalSeparator: decimalSeparator, groupingSeparator: groupingSeparator)
     }
 
     /// The day `text` is: as records keep it, the way the locale writes dates, or in the common ways besides. Nil when it

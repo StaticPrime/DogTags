@@ -33,9 +33,33 @@ import Testing
 
     @Test func numbersAreComparedByValue() {
         #expect(isMet("9", .isLessThan, "10") && isMet("10", .isGreaterThan, "9.5") && !isMet("10", .isLessThan, "10") && isMet("-5", .isLessThan, "1"))
-        #expect(isMet("7", .equals, "7.0") && isMet("1,000", .equals, "1000") && isMet("007", .equals, "7") && !isMet("7", .doesNotEqual, "7.0"))
-        #expect(isMet("1.000", .equals, "1000", locale: "de_DE") && isMet("2,5", .isLessThan, "2,6", locale: "de_DE"))
+        #expect(isMet("7", .equals, "7.0") && isMet("1,000.0", .equals, "1000") && isMet("007", .equals, "7") && !isMet("7", .doesNotEqual, "7.0"))
         #expect(isMet("12345678901234567891", .isGreaterThan, "12345678901234567890"))
+    }
+
+    /// A layer that shows on one Mac shows on all of them.
+    @Test(arguments: ["en_US", "de_DE", "fr_FR", "ar_EG", "sv_SE", "de_CH"]) func numbersAreTheSameOnEveryMac(_ locale: String) {
+        for kind in [FieldKind.number, .text] {
+            #expect(isMet("1.234", .isLessThan, "2", kind: kind, locale: locale) && isMet("1234", .isGreaterThan, "1000", kind: kind, locale: locale))
+            #expect(isMet("1250.50", .equals, "1250.5", kind: kind, locale: locale) && !isMet("1.234", .equals, "1234", kind: kind, locale: locale))
+        }
+        #expect(isMet("2,5", .isLessThan, "2,6", locale: locale) && isMet("1,234", .doesNotEqual, "1234", locale: locale) && isMet("1,234", .doesNotEqual, "1.234", locale: locale))
+        #expect(isMet("Ärta", .isLessThan, "Zoo", locale: locale))
+        // Text worked out from a number.
+        let rate = DataField(name: "Rate", kind: .number), label = DataField(name: "Label", kind: .computed, formula: .combined("{Rate}"))
+        let data = RecordSamples.data([rate, label], [["1250.5"]]), context = RecordSamples.context(locale)
+        func labelIs(_ test: RuleTest, _ value: String) -> Bool {
+            VisibilityRule(conditions: [RuleCondition(field: label.id, test: test, value: value)]).isMet(by: data.records[0], in: data, context: context)
+        }
+        #expect(labelIs(.isGreaterThan, "1250") && labelIs(.isLessThan, "1251") && labelIs(.equals, "1250.5") && labelIs(.contains, "50.5") && !labelIs(.doesNotEqual, "1250.50"))
+        // Chosen from what the list shows.
+        #expect(labelIs(.equals, data.value(of: label, in: data.records[0], context: context)))
+    }
+
+    /// A condition's number that was put in as it was typed still counts as what it says there.
+    @Test func numbersInConditionsCanBeAsTyped() {
+        #expect(isMet("1250", .equals, "1.250,00", kind: .number, locale: "de_DE") && isMet("1250", .isGreaterThan, "1,000", kind: .number))
+        #expect(isMet("2.5", .isLessThan, "2,6", kind: .number, locale: "de_DE") && isMet("5", .isGreaterThan, "٤", kind: .number, locale: "ar_EG"))
     }
 
     @Test func datesAreComparedByValue() {

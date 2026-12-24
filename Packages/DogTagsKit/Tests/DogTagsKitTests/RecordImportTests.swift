@@ -157,7 +157,7 @@ import Testing
         var data = RecordSamples.data([DataField(name: "Day", kind: .date), DataField(name: "Rate", kind: .number), DataField(name: "Code")])
         let cells = [TableCell("2026-12-24", kind: .date), TableCell("1.234", kind: .number), TableCell("1.234", kind: .number)]
         RecordImport.apply(DataTable(rows: [cells]), options: options(data, hasHeader: false), to: &data, context: RecordSamples.context("de_DE"))
-        #expect(values(data) == [["2026-12-24", "1,234", "1.234"]])
+        #expect(values(data) == [["2026-12-24", "1.234", "1.234"]])
         #expect(data.displayValue(of: data.fields[1], in: data.records[0], format: "0.0", context: RecordSamples.context("de_DE")) == "1,2")
     }
 
@@ -300,7 +300,8 @@ import Testing
             return result == ImportResult(updated: 1) && data.records[0].id == before.records[0].id && data.records[0][field.id] == stored
         }
         let number = DataField(name: "ID", kind: .number), plain = DataField(name: "ID", kind: .serial), prefixed = serial()
-        #expect(isFound(number, "1,250", .number("1250")) && isFound(number, "1.250", .number("1250"), "de_DE") && isFound(number, "1250.50", .number("1250.5")))
+        #expect(isFound(number, "1250", TableCell("1,250")) && isFound(number, "1250", TableCell("1.250"), "de_DE") && isFound(number, "1250.50", .number("1250.5")))
+        #expect(isFound(number, "1.25", .number("1.25"), "de_DE") && isFound(number, "1.25", TableCell("1,25"), "de_DE") && !isFound(number, "1.234", TableCell("1.234"), "de_DE"))
         #expect(isFound(plain, "000124", TableCell("124")) && isFound(plain, "000124", .number("124")) && isFound(prefixed, "E-0124", TableCell("E-124")))
         #expect(!isFound(number, "0124", .number("124")) && !isFound(prefixed, "E-0124", TableCell("124")) && !isFound(DataField(name: "ID"), "00124", TableCell("124")))
 
@@ -318,8 +319,10 @@ import Testing
             RecordImport.apply(DataTable(rows: [[TableCell("ID"), TableCell("Rate")], [TableCell("1"), cell]]), options: updating(data), to: &data, context: context)
             return data.records[0][fields[1].id]
         }
-        #expect(updated("1,250.50", .number("1250.5")) == "1,250.50" && updated("1,250.50", TableCell("1250.5")) == "1,250.50")
-        #expect(updated("5", TableCell("5.00")) == "5.00" && updated("1,250.50", .number("1250.75")) == "1250.75" && updated("007", .number("7")) == "7")
+        #expect(updated("1250.50", .number("1250.5")) == "1250.50" && updated("1250.50", TableCell("1,250.5")) == "1250.50")
+        #expect(updated("5", TableCell("5.00")) == "5.00" && updated("1250.50", .number("1250.75")) == "1250.75" && updated("007", .number("7")) == "7")
+        // Numbers from before they were kept in one form are put right.
+        #expect(updated("1,250.50", .number("1250.5")) == "1250.5")
         #expect(updated("", .number("7")) == "7" && updated("7", .empty) == "")
     }
 
@@ -377,13 +380,13 @@ import Testing
         let photo = DataField(name: "Photo", kind: .picture)
         let fields = [serial(), DataField(name: "Name"), DataField(name: "Issued", kind: .date), DataField(name: "Rate", kind: .number),
                       DataField(name: "Expires", kind: .computed, formula: .dateAfter(field: nil, years: 1, months: 0, days: 0)), photo]
-        var data = RecordSamples.data(fields, [["E-0001", "Ana", "2026-12-24", "1,250.50"], ["7", "Bo", "soon", "007"], ["", "", "", "12345678901234567890"]])
+        var data = RecordSamples.data(fields, [["E-0001", "Ana", "2026-12-24", "1250.50"], ["7", "Bo", "soon", "007"], ["", "", "", "12345678901234567890"]])
         data.records[0].pictures[photo.id] = RecordSamples.picture()
         data.records[1].pictures[photo.id] = RecordPicture(asset: AssetID(rawValue: "ab12.png"), pixelWidth: 1, pixelHeight: 1)
         let table = RecordImport.table(of: data.records, in: data, context: context), expires = TableCell("2027-12-24", kind: .date)
         #expect(table.rows == [
             ["ID", "Name", "Issued", "Rate", "Expires", "Photo"].map { TableCell($0) },
-            [TableCell("E-0001"), TableCell("Ana"), TableCell("2026-12-24", kind: .date), TableCell("1250.5", kind: .number), expires,
+            [TableCell("E-0001"), TableCell("Ana"), TableCell("2026-12-24", kind: .date), TableCell("1250.50", kind: .number), expires,
              TableCell("ana-original.jpg")],
             [TableCell("7"), TableCell("Bo"), TableCell("soon"), TableCell("007"), expires, TableCell("ab12.png")],
             [.empty, .empty, .empty, TableCell("12345678901234567890"), expires, .empty],
@@ -391,12 +394,31 @@ import Testing
         #expect(RecordImport.table(of: [], in: data).rows.count == 1)
     }
 
-    /// In a text file, "1.234" is over a thousand in Germany: a little over one has to stay "1,234".
-    @Test func numbersAreWrittenAsTheyllBeRead() {
-        let context = RecordSamples.context("de_DE"), rate = DataField(name: "Rate", kind: .number)
-        let data = RecordSamples.data([rate], [["1,234"], ["1.234"], ["1,25"], ["0,125"]])
+    /// Numbers are real ones in spreadsheets. In a text file, "1.234" is over a thousand in Germany: a little over one is "1,234".
+    @Test func numbersAreWrittenAsTheyllBeRead() throws {
+        let context = RecordSamples.context("de_DE"), rate = DataField(name: "Rate", kind: .number), name = DataField(name: "Name")
+        let data = RecordSamples.data([rate, name], [["1.234", "1.234"], ["1234", ""], ["1.250", ""], ["n/a", ""]])
         let table = RecordImport.table(of: data.records, in: data, context: context)
-        #expect(table.rows.dropFirst().map { $0[0] } == [TableCell("1,234"), .number("1234"), .number("1.25"), .number("0.125")])
+        #expect(table.rows.dropFirst().map { $0[0] } == [.number("1.234"), .number("1234"), .number("1.250"), TableCell("n/a")])
+        func written(_ format: TableFormat, _ locale: String) throws -> String {
+            String(decoding: try TableFile.write(table, format: format, locale: Locale(identifier: locale)).drop { $0 >= 0x80 }, as: UTF8.self)
+        }
+        #expect(try written(.csv, "de_DE") == "Rate,Name\r\n\"1,234\",1.234\r\n1234,\r\n\"1,250\",\r\nn/a,\r\n")
+        #expect(try written(.csv, "en_US") == "Rate,Name\r\n1.234,1.234\r\n1234,\r\n1.250,\r\nn/a,\r\n")
+        #expect(try TableFile.read(TableFile.write(table, format: .xlsx, locale: context.locale), format: .xlsx)[0].rows[1][0] == .number("1.234"))
+    }
+
+    /// Numbers are kept in one form whatever the file says them in.
+    @Test func numbersAreKeptInOneForm() {
+        func kept(_ cell: TableCell, _ locale: String) -> (String, [String]) {
+            var data = RecordSamples.data([DataField(name: "Rate", kind: .number)])
+            let result = RecordImport.apply(DataTable(rows: [[cell]]), options: options(data, hasHeader: false), to: &data, context: RecordSamples.context(locale))
+            return (values(data)[0][0], result.warnings)
+        }
+        #expect(kept(TableCell("1.250,50"), "de_DE") == ("1250.50", []) && kept(TableCell("1,250.50"), "en_US") == ("1250.50", []) && kept(TableCell("007"), "de_DE") == ("007", []))
+        #expect(kept(.number("1.234"), "de_DE") == ("1.234", []) && kept(.number("1.5E+22"), "de_DE") == ("15000000000000000000000", []))
+        #expect(kept(.number("-1.25E-9"), "en_US") == ("-0.00000000125", []) && kept(.number("0"), "en_US") == ("0", []))
+        #expect(kept(TableCell("n/a"), "de_DE") == ("n/a", ["Row 1: “n/a” isn’t a number."]) && kept(.number("1E+300"), "en_US") == ("1E+300", ["Row 1: “1E+300” isn’t a number."]))
     }
 
     /// What's written out comes back the same.

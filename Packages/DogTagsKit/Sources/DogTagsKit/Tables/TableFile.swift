@@ -93,12 +93,15 @@ public enum TableFile {
     /// ("+351 …") and handles ("@ana") would come back changed when the file is imported again, or go wrong in whatever else
     /// reads it. The spreadsheet formats don't have the problem, since they say which cells are text.
     ///
+    /// Text files have numbers with a decimal comma where `locale` writes one, as its spreadsheet apps write and read them:
+    /// "1.234" would be taken for over a thousand there.
+    ///
     /// Line breaks are written as "\n". Only characters nobody sees can be left out: NUL in text files, and in OpenDocument
     /// spreadsheets, which can't hold them, control characters other than tabs and line breaks.
     ///
     /// Throws `TableFileError.tooLarge` for a table that `read` wouldn't take back, or with a cell of more than 32,767
     /// characters in an Excel workbook, which can't hold it.
-    public static func write(_ table: DataTable, format: TableFormat) throws -> Data {
+    public static func write(_ table: DataTable, format: TableFormat, locale: Locale = .current) throws -> Data {
         do {
             // Building it again checks its size, and leaves out what's empty at the ends.
             var builder = TableBuilder()
@@ -108,7 +111,7 @@ public enum TableFile {
             }
             let table = DataTable(name: table.name, rows: builder.rows)
             return switch format {
-            case .csv, .tsv: try TableText.write(table, format: format)
+            case .csv, .tsv: try TableText.write(table, format: format, locale: locale)
             case .xlsx: try XLSXWriter.write(table)
             case .ods: try ODSWriter.write(table)
             }

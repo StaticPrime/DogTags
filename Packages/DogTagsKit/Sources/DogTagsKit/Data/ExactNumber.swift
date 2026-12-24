@@ -30,7 +30,47 @@ struct ExactNumber: Hashable, Sendable {
     /// One mark can be either a decimal point or a group separator. Between groups of three digits it's what the locale has
     /// it be: "1.234" is over a thousand in Germany. Anywhere else, it's a decimal point.
     init?(_ text: String, decimalSeparator: String, groupingSeparator: String) {
-        guard text.utf8.count <= Self.longest * 2 else { return nil }
+        guard let parts = Self.parts(of: text, decimalSeparator: decimalSeparator, groupingSeparator: groupingSeparator) else { return nil }
+        self.init(isNegative: parts.isNegative, whole: parts.whole, fraction: parts.fraction)
+    }
+
+    /// The same number in the form records keep: "1250.50" for "1.250,50" in Germany. Every digit typed is kept, zeros at
+    /// either end too; there are no separators, and a plus sign goes.
+    static func stored(_ text: String, decimalSeparator: String, groupingSeparator: String) -> String? {
+        guard let parts = parts(of: text, decimalSeparator: decimalSeparator, groupingSeparator: groupingSeparator) else { return nil }
+        let isZero = !(parts.whole + parts.fraction).contains { $0 != "0" }
+        return (parts.isNegative && !isZero ? "-" : "") + (parts.whole.isEmpty ? "0" : parts.whole) + (parts.fraction.isEmpty ? "" : ".\(parts.fraction)")
+    }
+
+    /// The number a record keeps: the digits 0 to 9, perhaps with a minus sign in front and a point among them, and nothing
+    /// else. It's the same number on every Mac. Nil for text that isn't one.
+    init?(stored text: String) {
+        let text = text.trimmed, isNegative = text.utf8.first == UInt8(ascii: "-")
+        let body = isNegative ? text.utf8.dropFirst() : text.utf8[...]
+        guard body.count <= Self.longest + 1, let first = body.first, let last = body.last, Self.isDigit(first), Self.isDigit(last) else { return nil }
+        let point = body.firstIndex(of: UInt8(ascii: ".")) ?? body.endIndex
+        let whole = body[..<point], fraction = body[point...].dropFirst()
+        guard whole.count + fraction.count <= Self.longest, whole.allSatisfy(Self.isDigit), fraction.allSatisfy(Self.isDigit) else { return nil }
+        self.init(isNegative: isNegative, whole: String(decoding: whole, as: UTF8.self), fraction: String(decoding: fraction, as: UTF8.self))
+    }
+
+    /// The number text is on any Mac: one as records keep it, or typed so that it's the same whichever mark the decimals have.
+    /// "1,250.50" and "2,5" are; "1,250" isn't, since it's a little over one in Germany.
+    init?(anywhere text: String) {
+        if let number = ExactNumber(stored: text) {
+            self = number
+        } else if let number = ExactNumber(text, decimalSeparator: ".", groupingSeparator: ","),
+                  number == ExactNumber(text, decimalSeparator: ",", groupingSeparator: ".") {
+            self = number
+        } else {
+            return nil
+        }
+    }
+
+    /// A number's sign, and its digits as they were typed on either side of the point.
+    private static func parts(of text: String, decimalSeparator: String,
+                              groupingSeparator: String) -> (isNegative: Bool, whole: String, fraction: String)? {
+        guard text.utf8.count <= longest * 2 else { return nil }
         // Digits as 0 to 9 and marks as ".", ",", "'" or " ", without the invisible marks some locales write.
         var body: [UInt8] = [], isNegative = false, hasSign = false
         for scalar in text.trimmed.unicodeScalars {
@@ -53,10 +93,7 @@ struct ExactNumber: Hashable, Sendable {
         }
         guard body.count <= Self.longest, body.contains(where: Self.isDigit), let last = body.last, Self.isDigit(last) else { return nil }
         let marks = body.indices.filter { !Self.isDigit(body[$0]) }
-        guard let lastMark = marks.last else {
-            self.init(isNegative: isNegative, whole: String(decoding: body, as: UTF8.self))
-            return
-        }
+        guard let lastMark = marks.last else { return (isNegative, String(decoding: body, as: UTF8.self), "") }
         let kinds = Set(marks.map { body[$0] })
         let mark = body[lastMark]
         let isDecimalMark = mark == UInt8(ascii: ".") || mark == UInt8(ascii: ",")
@@ -76,8 +113,7 @@ struct ExactNumber: Hashable, Sendable {
         }
         let whole = isDecimal ? body[..<lastMark] : body[...], fraction = isDecimal ? body[(lastMark + 1)...] : []
         guard Self.isGrouped(whole) || !whole.contains(where: { !Self.isDigit($0) }) else { return nil }
-        self.init(isNegative: isNegative, whole: String(decoding: whole.filter(Self.isDigit), as: UTF8.self),
-                  fraction: String(decoding: fraction, as: UTF8.self))
+        return (isNegative, String(decoding: whole.filter(Self.isDigit), as: UTF8.self), String(decoding: fraction, as: UTF8.self))
     }
 
     private static func isDigit(_ byte: UInt8) -> Bool { (UInt8(ascii: "0")...UInt8(ascii: "9")).contains(byte) }

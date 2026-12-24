@@ -30,6 +30,7 @@ public struct DataField: Identifiable, Hashable, Sendable {
 
 public enum FieldKind: String, Codable, CaseIterable, Sendable {
     case text
+    /// Kept as "1250.5" and shown with the Mac's own decimal sign, or as a token's own format asks.
     case number
     /// Kept as "2026-12-24" and shown the way the Mac shows dates, or as a token's own format asks.
     case date

@@ -15,8 +15,8 @@ public struct ValueContext: Sendable {
 }
 
 extension BadgeData {
-    /// A field's value for a record as records keep it: typed text, a date as "2026-12-24", a computed field worked out. ""
-    /// when there's none, and for pictures. `field` can be one that's still being set up, before the badge has it.
+    /// A field's value for a record as records keep it: typed text, a date as "2026-12-24", a number as "1250.5", a computed
+    /// field worked out. "" when there's none, and for pictures. `field` can be one that's still being set up, before the badge has it.
     public func value(of field: DataField, in record: BadgeRecord, context: ValueContext = ValueContext()) -> String {
         if field.kind.isTyped { return record[field.id] }
         let (index, place) = Self.index(for: fields, with: field)
@@ -86,5 +86,42 @@ extension BadgeData {
     /// besides; nil when it isn't a date.
     public static func storedDate(from typed: String, context: ValueContext = ValueContext()) -> String? {
         LocaleFormats.formats(for: context.locale).day(from: typed.trimmed, today: CivilDate(context.date, in: context.timeZone))?.stored
+    }
+
+    /// What's typed for a number field as it's kept, the same on every Mac: the digits 0 to 9, "." for the decimal point, "-"
+    /// for a minus sign and no group separators. It's read the way the Mac writes numbers ("1.250,50" is "1250.50" in Germany),
+    /// or plainly, and keeps every digit typed, zeros at either end too. Nil when it isn't a number.
+    ///
+    /// It's for what a person types, not for values that are kept already: "1.234" is over a thousand when it's typed in
+    /// Germany, and a little over one when it's kept. `shownNumber` turns those into what a person would type.
+    public static func storedNumber(from typed: String, context: ValueContext = ValueContext()) -> String? {
+        LocaleFormats.formats(for: context.locale).storedNumber(from: typed)
+    }
+
+    /// A number as it's kept ("1250.50") the way the Mac writes it, for showing and editing: "1250,50" in Germany. Nil when it
+    /// isn't a number as records keep them. `storedNumber` gives back what went in.
+    public static func shownNumber(from stored: String, context: ValueContext = ValueContext()) -> String? {
+        ExactNumber(stored: stored) == nil ? nil : LocaleFormats.formats(for: context.locale).text(forStored: stored)
+    }
+
+    /// What's typed for a field of this kind as records keep it: dates and numbers in the one form they have on every Mac.
+    /// Anything else, and a date or number that can't be read, stays as it's typed.
+    public static func storedValue(from typed: String, kind: FieldKind, context: ValueContext = ValueContext()) -> String {
+        switch kind {
+        case .date: storedDate(from: typed, context: context) ?? typed
+        case .number: storedNumber(from: typed, context: context) ?? typed
+        case .text, .serial, .picture, .computed: typed
+        }
+    }
+
+    /// Puts a field's values in the form its kind keeps them in, after a text field with dates or numbers typed in it was made
+    /// a field for those.
+    public mutating func storeValues(of field: FieldID, context: ValueContext = ValueContext()) {
+        guard let kind = self.field(id: field)?.kind, kind == .date || kind == .number else { return }
+        for index in records.indices {
+            guard let value = records[index].values[field] else { continue }
+            let stored = Self.storedValue(from: value, kind: kind, context: context)
+            if stored != value { records[index].values[field] = stored }
+        }
     }
 }

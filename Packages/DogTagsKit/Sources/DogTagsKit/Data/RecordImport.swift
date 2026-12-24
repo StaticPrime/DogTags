@@ -78,7 +78,8 @@ public enum RecordImport {
         ColumnReading(table, context: context).suggestion(hasHeader: hasHeader, data: data)
     }
 
-    /// Brings a table's rows into `data`, whose fields already include the ones mapped to. An empty cell empties its field,
+    /// Brings a table's rows into `data`, whose fields already include the ones mapped to. Dates and numbers are kept in one form
+    /// (see `BadgeData.storedNumber(from:)`): text is read the way the locale writes them. An empty cell empties its field,
     /// but a record always keeps its serial number, and new records are given the next where the file has none.
     @discardableResult
     public static func apply(_ table: DataTable, options: ImportOptions, to data: inout BadgeData, context: ValueContext = ValueContext()) -> ImportResult {
@@ -142,9 +143,8 @@ public enum RecordImport {
         if value.isEmpty { return .empty }
         if reader.isDate(index) { return TableCell(value, kind: CivilDate(stored: value) == nil ? .text : .date) }
         // A number a spreadsheet would round, or take the zeros off, stays text.
-        if field.kind == .number, let number = reader.number(from: value), number.digitCount <= 15, !hasLeadingZeros(value) {
-            // In a text file, "1.234" would be read back as over a thousand where points separate groups: "1,234" is kept.
-            if reader.number(from: number.text) == number { return TableCell(number.text, kind: .number) }
+        if field.kind == .number, let number = ExactNumber(stored: value), number.digitCount <= 15, !hasLeadingZeros(value) {
+            return TableCell(value.trimmed, kind: .number)
         }
         return TableCell(value)
     }

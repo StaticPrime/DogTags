@@ -44,7 +44,7 @@ import Testing
         #expect(show("007", "0000") == "0007")
         #expect(show("00042", "000") == "00042")
         #expect(show("-7", "000") == "-007")
-        #expect(show("1,024", "00000") == "01024")
+        #expect(show("1024", "00000", kind: .number) == "01024" && show("007.0", "0000", kind: .number) == "0007")
         #expect(show("12345678901234567890123", "0000000000000000000000000") == "0012345678901234567890123")
         #expect(show("12.5", "0000") == "12.5")
         #expect(show("E-12", "0000") == "E-12")
@@ -62,7 +62,10 @@ import Testing
         #expect(show("0.5", "0%") == "50%")
         #expect(show("1234567.891", "#,##0.##") == "1,234,567.89")
         #expect(show("1250.5", "#,##0.00", locale: "de_DE") == "1.250,50")
-        #expect(show("1.250,5", "#,##0.00", locale: "de_DE") == "1.250,50")
+        #expect(show("1.250,5", "#,##0.00", locale: "de_DE") == "1.250,50" && show("1.250,5", "#,##0.00") == "1,250.50")
+        // Over a thousand on one Mac and a little over one on another: it stays as it was typed.
+        #expect(show("1,250", "0.00") == "1,250" && show("1,250", "0.00", locale: "de_DE") == "1,250")
+        #expect(show("1.234", "0.00", kind: .number) == "1.23" && show("1.234", "0.00", kind: .number, locale: "de_DE") == "1,23")
         #expect(show("1250.5", "#,##0.00", locale: "en_GB") == "1,250.50")
         #expect(show("1250.5", "#,##0.00", locale: "ja_JP") == "1,250.50")
         #expect(show("123456789012345678.25", "#,##0.00") == "123,456,789,012,345,678.25")
@@ -104,8 +107,12 @@ import Testing
         #expect(show("Ana", "short") == "Ana" && show("Ana", "yyyy") == "Ana" && show("2026-12-24", "0000", kind: .date) == "Dec 24, 2026")
     }
 
-    @Test func digitsFollowTheLocaleOnlyInItsOwnPatterns() {
-        #expect(show("1250.5", "#,##0.00", locale: "ar_EG") == "١٬٢٥٠٫٥٠")
-        #expect(show("1250.5", nil, kind: .number, locale: "ar_EG") == "1250.5")
+    /// With no format, a number has the locale's digits and decimal sign, and every digit that's kept.
+    @Test func numbersFollowTheLocale() {
+        #expect(show("1250.5", "#,##0.00", locale: "ar_EG") == "١٬٢٥٠٫٥٠" && show("1250.50", nil, kind: .number, locale: "ar_EG") == "١٢٥٠٫٥٠")
+        #expect(show("1250.50", nil, kind: .number) == "1250.50" && show("1250.50", nil, kind: .number, locale: "de_DE") == "1250,50")
+        #expect(show("-0012.3", nil, kind: .number, locale: "fr_FR") == "-0012,3" && show("1250.5", "upper", kind: .number, locale: "de_DE") == "1250,5")
+        // Text stays as it was typed, and so does what isn't a number.
+        #expect(show("1250.5", nil, locale: "de_DE") == "1250.5" && show("n/a", nil, kind: .number, locale: "de_DE") == "n/a")
     }
 }

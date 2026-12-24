@@ -133,11 +133,11 @@ struct TableTextTests {
             [TableCell("The \"Boss\""), .number("1250.5")],
             [TableCell(" x"), TableCell("a\nb"), TableCell("=1+1")],
         ])
-        let csv = try TableFile.write(table, format: .csv)
+        let english = Locale(identifier: "en_US"), csv = try TableFile.write(table, format: .csv, locale: english)
         #expect(csv.starts(with: [0xEF, 0xBB, 0xBF]))
         #expect(String(decoding: csv.dropFirst(3), as: UTF8.self)
             == "Name,ID,Since\r\n\"Silva, Ana\",007,2026-12-24\r\n\"The \"\"Boss\"\"\",1250.5,\r\n\" x\",\"a\nb\",=1+1\r\n")
-        let tsv = try TableFile.write(table, format: .tsv)
+        let tsv = try TableFile.write(table, format: .tsv, locale: english)
         #expect(String(decoding: tsv, as: UTF8.self)
             == "Name\tID\tSince\r\n\"Silva, Ana\"\t007\t2026-12-24\r\n\"The \"\"Boss\"\"\"\t1250.5\t\r\n\" x\"\t\"a\nb\"\t=1+1\r\n")
     }

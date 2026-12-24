@@ -13,17 +13,18 @@ import Testing
     ]
     private static let locales = ["en_US", "en_GB", "de_DE", "de_CH", "fr_FR", "pt_BR", "ja_JP", "ar_EG", "fa_IR", "th_TH", "he_IL", "hi_IN", "tr_TR"]
 
-    /// Numbers the way a locale's people type them.
+    /// Numbers the way a locale's people type them, as they're kept.
     private func number(_ context: ValueContext, _ random: inout SeededRandom) -> String {
         let formats = LocaleFormats.formats(for: context.locale)
-        let plain = ["0", "7", "-3", "1234", "1.234", "12.345", "1250.5", "0.125", "123456789012345", "1234567.891"].randomElement(using: &random)!
-        let exact = ExactNumber(plain, decimalSeparator: ".", groupingSeparator: ",")!
-        return [formats.text(for: exact, pattern: "#,##0.######")!, formats.text(for: exact, pattern: "0.######")!, formats.text(for: exact, pattern: "0.000000")!,
+        let typed = ["0", "7", "-3", "1234", "1.234", "12.345", "1250.5", "0.125", "123456789012345", "1234567.891"].randomElement(using: &random)!
+        let exact = ExactNumber(stored: typed)!
+        let number = [formats.text(for: exact, pattern: "#,##0.######")!, formats.text(for: exact, pattern: "0.######")!, formats.text(for: exact, pattern: "0.000000")!,
                 "00\(random.next() % 1_000)", "n/a", ""].randomElement(using: &random)!
+        return BadgeData.storedValue(from: number, kind: .number, context: context)
     }
 
     @Test(arguments: locales) func everyValueComesBack(_ locale: String) throws {
-        let context = RecordSamples.context(locale), formats = LocaleFormats.formats(for: context.locale)
+        let context = RecordSamples.context(locale)
         var random = SeededRandom(UInt64(locale.utf8.reduce(7) { $0 * 31 + Int($1) }))
         let id = DataField(name: "ID", kind: .serial, serial: SerialFormat(prefix: "E-", digits: 5)), name = DataField(name: "Name"), notes = DataField(name: "Notes")
         let day = DataField(name: "Issued", kind: .date), rate = DataField(name: "Rate", kind: .number)
@@ -44,7 +45,8 @@ import Testing
         #expect(opened == data && bytes(opened) == bytes(data))
 
         for format in TableFormat.allCases {
-            let table = try TableFile.read(TableFile.write(RecordImport.table(of: opened.records, in: opened, context: context), format: format), format: format)[0]
+            let table = try TableFile.read(TableFile.write(RecordImport.table(of: opened.records, in: opened, context: context), format: format, locale: context.locale),
+                                           format: format)[0]
             #expect(RecordImport.looksLikeHeader(table, context: context))
             let suggested = RecordImport.suggestion(for: table, hasHeader: true, data: opened, context: context)
             #expect(suggested.columns.map(\.field) == [id, name, notes, day, rate].map(\.id) + suggested.newFields.map(\.id))
@@ -59,7 +61,9 @@ import Testing
                     #expect(Array(back[field.id].utf8) == Array(record[field.id].trimmed.utf8), "\(format), \(locale), \(record[field.id])")
                 }
                 let typed = record[rate.id], returned = back[rate.id]
-                #expect(returned == typed || (formats.number(from: typed) != nil && formats.number(from: returned) == formats.number(from: typed)),
+                // Spreadsheets have no zeros at the end of a number.
+                let isSpreadsheet = format == .xlsx || format == .ods
+                #expect(returned == typed || isSpreadsheet && ExactNumber(stored: typed) != nil && ExactNumber(stored: returned) == ExactNumber(stored: typed),
                         "\(format), \(locale), \(typed) as \(returned)")
             }
 

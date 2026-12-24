@@ -10,6 +10,21 @@ enum TableNumber {
         return value(trimmed).map(text)
     }
 
+    /// A number cell's text in full, as records keep numbers: "0.0000000001" for "1E-10". Nil when it isn't a number, or takes
+    /// more digits than one can have.
+    static func plain(_ text: String) -> String? {
+        let text = text.trimmed
+        if ExactNumber(stored: text) != nil { return text }
+        guard let value = value(text) else { return nil }
+        guard value != 0 else { return "0" }
+        let (digits, point) = parts(of: text)
+        guard !digits.isEmpty, abs(point) <= ExactNumber.longest else { return nil }
+        let zeros = String(repeating: "0", count: point <= 0 ? -point : max(point - digits.count, 0))
+        let plain = (value < 0 ? "-" : "") + (point <= 0 ? "0." + zeros + digits
+            : point >= digits.count ? digits + zeros : digits.prefix(point) + "." + digits.dropFirst(point))
+        return ExactNumber(stored: plain) == nil ? nil : plain
+    }
+
     /// The number text says, in the plain way files write numbers ("-1250.5", "1.5E+22").
     static func value(_ text: String) -> Double? {
         let isPlain = text.utf8.allSatisfy { byte in

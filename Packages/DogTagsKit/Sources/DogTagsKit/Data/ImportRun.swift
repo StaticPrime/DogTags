@@ -109,7 +109,10 @@ struct ImportRun {
     /// What a value is matched by. Numbers and serial numbers are the same however they're written: "1,250" and "1250", or
     /// "000124" and the "124" a spreadsheet app makes of it. Zeros in front of any other number are part of an ID.
     private func key(for value: String, of field: DataField) -> String {
-        if field.kind == .number, !RecordImport.hasLeadingZeros(value), let number = formats.number(from: value) { return number.text }
+        // A record can have a number that was never put in the form they're kept in. It's still the same person's.
+        if field.kind == .number, !RecordImport.hasLeadingZeros(value), let number = ExactNumber(stored: value) ?? formats.number(from: value) {
+            return number.text
+        }
         if let serial = field.serial, let number = serial.number(in: value) { return BadgeData.key(for: serial.text(for: number)) }
         // However many spaces there are between words, and of whichever kind.
         return BadgeData.key(for: value.split(whereSeparator: \.isWhitespace).joined(separator: " "))
@@ -212,10 +215,8 @@ struct ImportRun {
         case .serial:
             guard let number = field.serial?.number(in: new) else { return new.isEmpty }
             return number == field.serial?.number(in: old)
-        // "1,250.50" is 1250.5 in a spreadsheet, and in the table DogTags writes: that's no reason to write it another way.
-        case .number:
-            guard let number = formats.number(from: new), number == formats.number(from: old), !RecordImport.hasLeadingZeros(old) else { return false }
-            return new == number.text || new == number.text.replacingOccurrences(of: ".", with: formats.decimalSeparator)
+        // "1250.50" is 1250.5 in a spreadsheet: that's no reason to take its zero away.
+        case .number: return !RecordImport.hasLeadingZeros(old) && new == ExactNumber(stored: old)?.text
         case .text, .date, .picture, .computed: return false
         }
     }
@@ -282,12 +283,9 @@ private struct ValueConverter {
             known[text] = .some(value)
             return (value ?? text, value != nil)
         case .number:
-            guard cell == .number else { return (text, formats.number(from: text) != nil) }
-            // A spreadsheet's "1.234" is a little over one, which reads as a thousand where points separate groups: it's
-            // kept the way the locale writes it.
-            let exact = ExactNumber(text, decimalSeparator: ".", groupingSeparator: ",")
-            guard let exact, formats.number(from: text) != exact else { return (text, true) }
-            return (exact.text.replacingOccurrences(of: ".", with: formats.decimalSeparator), true)
+            // A spreadsheet's own numbers are the same whatever the locale: its "1.234" is a little over one.
+            let value = cell == .number ? TableNumber.plain(text) : formats.storedNumber(from: text)
+            return (value ?? text, value != nil)
         case .text, .serial, .picture, .computed:
             return (text, true)
         }

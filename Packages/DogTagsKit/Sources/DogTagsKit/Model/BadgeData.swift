@@ -68,7 +68,9 @@ public struct BadgeData: Hashable, Sendable {
 /// One person's values.
 public struct BadgeRecord: Identifiable, Hashable, Sendable {
     public var id: RecordID
-    /// What was typed or imported, by field: dates as "2026-12-24", everything else as it was typed. Empty values aren't kept.
+    /// What was typed or imported, by field: dates as "2026-12-24", numbers as "1250.5" whatever the locale (see
+    /// `BadgeData.storedValue(from:kind:)`), everything else as it was typed. A date or number that couldn't be read is as it
+    /// was typed too. Empty values aren't kept.
     public var values: [FieldID: String]
     /// Photos and signatures, by field.
     public var pictures: [FieldID: RecordPicture]

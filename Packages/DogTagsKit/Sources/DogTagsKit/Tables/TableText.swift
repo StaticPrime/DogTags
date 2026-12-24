@@ -146,15 +146,17 @@ enum TableText {
 
     /// Comma-separated text as UTF-8 with a byte order mark, without which spreadsheet apps take accents for something
     /// else; tab-separated text without one, since the tools that read it take the mark for part of the first column's name.
-    static func write(_ table: DataTable, format: TableFormat) throws -> Data {
-        let separator = format == .tsv ? tab : comma
+    static func write(_ table: DataTable, format: TableFormat, locale: Locale) throws -> Data {
+        let separator = format == .tsv ? tab : comma, hasDecimalComma = locale.decimalSeparator == ","
         let columns = table.columnCount
         var bytes: [UInt8] = format == .tsv ? [] : [0xEF, 0xBB, 0xBF]
         for (index, row) in table.rows.enumerated() {
             for column in 0..<columns {
                 if column > 0 { bytes.append(separator) }
                 guard column < row.count else { continue }
-                append(row[column].text, isFirst: index == 0 && column == 0, to: &bytes)
+                var text = row[column].text
+                if hasDecimalComma, row[column].kind == .number, ExactNumber(stored: text) != nil { text = text.replacingOccurrences(of: ".", with: ",") }
+                append(text, isFirst: index == 0 && column == 0, to: &bytes)
             }
             bytes.append(contentsOf: [carriageReturn, lineFeed])
         }

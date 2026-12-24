@@ -43,6 +43,8 @@ final class RecordReader {
     /// How what's typed is read, and how values are written.
     private lazy var reading = LocaleFormats.formats(for: context.locale)
     private lazy var writing = purpose == .people ? reading : .fixed
+    /// The values the same on every Mac, for rules.
+    private lazy var fixed = RecordReader(index, record: record, context: context, purpose: .machines)
     private lazy var today = CivilDate(context.date, in: context.timeZone)
 
     // MARK: Values as they're kept
@@ -60,6 +62,15 @@ final class RecordReader {
             return computed[field] ?? ""
         case .text, .number, .date, .serial: return record[index.fields[field].id]
         }
+    }
+
+    /// The value for rules to go by. It's as it's kept, and computed text has the same dates and numbers in it on every Mac.
+    func valueForRules(_ field: Int) -> String {
+        purpose == .people && isComputedText(field) ? fixed.value(field) : value(field)
+    }
+
+    func isComputedText(_ field: Int) -> Bool {
+        if case .combined? = index.fields[field].formula { index.fields[field].kind == .computed } else { false }
     }
 
     /// A computed field's value, once the ones it uses are known.
@@ -97,7 +108,16 @@ final class RecordReader {
         text.isEmpty ? nil : CivilDate(stored: text) ?? reading.day(from: text, today: today)
     }
 
-    func number(from text: String) -> ExactNumber? { reading.number(from: text) }
+    /// The number a value of a field is, the same one on every Mac. Number fields keep theirs in one form; what's typed in a text
+    /// field counts when it can only be one number.
+    func number(from value: String, of field: Int) -> ExactNumber? {
+        index.fields[field].kind == .number ? ExactNumber(stored: value) : ExactNumber(anywhere: value)
+    }
+
+    /// The number a rule compares a field with. For a number field, one put in as it was typed is read the locale's way.
+    func number(wanted text: String, of field: Int) -> ExactNumber? {
+        number(from: text, of: field) ?? (index.fields[field].kind == .number ? reading.number(from: text) : nil)
+    }
 
     // MARK: Values as they're shown
 
@@ -120,6 +140,7 @@ final class RecordReader {
         guard !value.isEmpty else { return "" }
         /// The value as it's shown with no format.
         func plain() -> String {
+            if index.fields[field].kind == .number { return purpose == .machines ? value : writing.text(forStored: value) }
             guard isDate(field), let day = day(from: value) else { return value }
             return purpose == .machines ? day.stored : writing.text(for: day, as: .style(.medium))
         }
@@ -127,12 +148,12 @@ final class RecordReader {
         case nil: return plain()
         case let .text(format)?: return format.apply(to: Self.shortened(plain()), locale: writing.locale)
         case let .padded(digits)?:
-            guard let number = number(from: value), number.fraction.isEmpty else { return plain() }
+            guard let number = number(from: value, of: field), number.fraction.isEmpty else { return plain() }
             // The zeros go in front of the digits typed: a value's own zeros aren't taken away.
             let whole = value.trimmed.utf8.allSatisfy({ (UInt8(ascii: "0")...UInt8(ascii: "9")).contains($0) }) ? value.trimmed : number.whole
             return (number.isNegative ? "-" : "") + String(repeating: "0", count: max(digits - whole.utf8.count, 0)) + whole
         case let .number(pattern)?:
-            return number(from: value).flatMap { writing.text(for: $0, pattern: pattern) } ?? plain()
+            return number(from: value, of: field).flatMap { writing.text(for: $0, pattern: pattern) } ?? plain()
         case let .date(format)?:
             return day(from: value).map { writing.text(for: $0, as: format) } ?? plain()
         }

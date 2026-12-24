@@ -136,7 +136,8 @@ public struct RuleCondition: Identifiable, Hashable, Sendable {
     public var id: UUID
     public var field: FieldID
     public var test: RuleTest
-    /// What the field is compared with; not used by the tests that need none (see `RuleTest.needsValue`).
+    /// What the field is compared with; not used by the tests that need none (see `RuleTest.needsValue`). For a date or number
+    /// field it's kept as the field's values are, so it means the same on every Mac (see `BadgeData.storedValue(from:kind:)`).
     public var value: String
 
     public init(id: UUID = UUID(), field: FieldID, test: RuleTest = .isNotEmpty, value: String = "") {
