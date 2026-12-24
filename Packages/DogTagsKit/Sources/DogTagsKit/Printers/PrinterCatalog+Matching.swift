@@ -36,7 +36,8 @@ public struct CatalogMatch: Hashable, Sendable {
 
 extension PrinterCatalog {
     /// The printer an identity is, or nil when its maker isn't here. The longest matching name wins ("SMART-21S" over "SMART-21"),
-    /// and only whole words count: "SMART-21" isn't in "SMART-215". A maker of other printers too is found only with a model.
+    /// and only whole words count: "SMART-21" isn't in "SMART-215". A maker of other printers too is found only with a model,
+    /// and a printer sold under another name is found by that one.
     public func match(_ identity: PrinterIdentity) -> CatalogMatch? {
         let address = Self.names(in: identity.address)
         let printer = NameWords([identity.manufacturer, identity.model]), plugged = NameWords([address.maker, address.model])
@@ -45,13 +46,14 @@ extension PrinterCatalog {
         }
 
         var best: CatalogMatch?, bestLength = 0, maker: PrinterMaker?
-        for candidate in makers where isNamed(candidate.matches) > 0 || identity.usbVendor.map(candidate.usbVendors.contains) == true {
-            for model in candidate.models {
+        for candidate in makers {
+            let isPluggedIn = identity.usbVendor.map(candidate.usbVendors.contains) == true, isMaker = isPluggedIn || isNamed(candidate.matches) > 0
+            for model in candidate.models where model.brand.map({ isPluggedIn || isNamed([$0]) > 0 }) ?? isMaker {
                 let length = isNamed(model.matches)
                 guard length > bestLength else { continue }
                 (best, bestLength) = (CatalogMatch(maker: candidate, model: model, driver: candidate.drivers.first { $0.id == model.driver }), length)
             }
-            if maker == nil, !candidate.alsoMakesOtherPrinters { maker = candidate }
+            if maker == nil, isMaker, !candidate.alsoMakesOtherPrinters { maker = candidate }
         }
         return best ?? maker.map { CatalogMatch(maker: $0) }
     }

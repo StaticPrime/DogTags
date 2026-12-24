@@ -46,6 +46,10 @@ public struct PrinterProfile: Hashable, Sendable {
     /// Whether it prints both sides of a card in one pass, going by what's been said of it where the catalog can't tell.
     public func printsBothSides(with choices: PrinterChoices) -> Bool { printsBothSides || mayPrintBothSides && choices.turnsCards == true }
 
+    /// Whether it's known how the printer's driver prints both sides, or that it can't. When it isn't, the driver's own settings
+    /// decide, and none of the answers here should be taken for the printer's.
+    public var knowsHowSidesPrint: Bool { usesMakersDriver && match?.driver?.twoSided.isEmpty == false }
+
     /// Whether the driver has everything the catalog says printing both sides takes. Without a description to go by, it's taken to.
     private var driverTurnsCards: Bool {
         guard let description else { return true }

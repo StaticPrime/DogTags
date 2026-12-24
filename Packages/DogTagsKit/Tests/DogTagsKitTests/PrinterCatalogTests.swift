@@ -18,7 +18,7 @@ struct PrinterCatalogReadingTests {
                                       models: [PrinterModel(id: "a1", name: "A1", matches: ["A1"])]))
         #expect(!maker.alsoMakesOtherPrinters)
         #expect(maker.models[0].cards == ["cr80"] && maker.models[0].dotsPerInch == 300 && maker.models[0].sides == 1)
-        #expect(maker.drivers[0].evidence == .guide)
+        #expect(maker.drivers[0].evidence == .guide && maker.drivers[0].reportsSupplies == nil)
     }
 
     @Test func readsEverything() throws {
@@ -31,15 +31,19 @@ struct PrinterCatalogReadingTests {
               { "role": "black", "keyword": "Black", "choices": [{ "id": "K", "title": "Resin", "black": "resinOnly" }] },
               { "role": "backCoat", "keyword": "Coat", "choices": [{ "id": "MS", "title": "Not the stripe", "bare": ["magneticStripe"] }] },
               { "role": "track1", "keyword": "Track1" }],
-            "oneSided": { "Side": "Front" }, "twoSided": { "Side": "Both" }, "notes": ["One.", "Two."] }],
+            "oneSided": { "Side": "Front" }, "twoSided": { "Side": "Both" }, "notes": ["One.", "Two."], "reportsSupplies": false }],
           "models": [{ "id": "a1", "name": "A1", "matches": ["A1", "A-1"], "kind": "inkjetTray", "method": "inkjet", "dotsPerInch": 600, "sides": 2,
-            "cards": ["cr80", "cr79"], "margin": 1.5, "driver": "d", "evidence": "printed", "notes": ["Three."] }] }
+            "cards": ["cr80", "cr79"], "margin": 1.5, "driver": "d", "evidence": "printed", "notes": ["Three."] },
+            { "id": "z2", "name": "Zenith Z2", "brand": "Zenith", "matches": ["Z2"], "sidesVary": true }] }
         """#)
         #expect(maker.usbVendors == [0x0C1F, 0x0A27])
         #expect(maker.alsoMakesOtherPrinters)
         let driver = maker.drivers[0], model = maker.models[0]
         #expect(driver.page?.absoluteString == "https://example.com/drivers")
         #expect(driver.architectures == [.arm64, .x86_64])
+        #expect(driver.reportsSupplies == false && driver.notes == ["One.", "Two."])
+        #expect(maker.models[1].brand == "Zenith" && maker.models[1].sidesVary && maker.models[1].sides == 1)
+        #expect(model.brand == nil && !model.sidesVary)
         #expect(driver.resin?.threshold == 55 && driver.resin?.lift == 64)
         #expect(driver.settings.map(\.role) == [.ribbon, .black, .backCoat, .track1])
         #expect(driver.settings[0].choices[0].also == ["Grade": "Best"] && driver.settings[0].choices[0].back == [])
@@ -134,10 +138,11 @@ struct PrinterMatchingTests {
             PrinterModel(id: "smart-21", name: "SMART-21", matches: ["SMART-21"], driver: "smart51"),
             PrinterModel(id: "smart-21s", name: "SMART-21S", matches: ["SMART-21S"], driver: "gone"),
         ]),
-        PrinterMaker(id: "magicard", name: "Magicard", matches: ["Magicard", "Northwind Badges"], usbVendors: [0x0C1F], models: [
+        PrinterMaker(id: "magicard", name: "Magicard", matches: ["Magicard"], usbVendors: [0x0C1F], models: [
             PrinterModel(id: "300", name: "Magicard 300", matches: ["Magicard 300"]),
             PrinterModel(id: "enduro", name: "Enduro", matches: ["Enduro"]),
-            PrinterModel(id: "enduro-plus", name: "Enduro+", matches: ["Enduro+", "Enduro Plus", "Northwind Badges Pro"]),
+            PrinterModel(id: "enduro-plus", name: "Enduro+", matches: ["Enduro+", "Enduro Plus"]),
+            PrinterModel(id: "northwind-pro", name: "Northwind Badges Pro", matches: ["Pro"], brand: "Northwind Badges"),
         ]),
         PrinterMaker(id: "epson", name: "Epson", matches: ["EPSON"], usbVendors: [0x04B8], models: [
             PrinterModel(id: "l8050", name: "L8050", matches: ["L8050"], kind: .inkjetTray),
@@ -183,7 +188,12 @@ struct PrinterMatchingTests {
     }
 
     @Test func rebadgedPrintersAreFoundUnderTheirOwnName() {
-        #expect(model("Northwind Badges", "Pro") == "magicard/enduro-plus")
+        #expect(model("Northwind Badges", "Pro") == "magicard/northwind-pro")
+        #expect(model(nil, nil, address: "usb://Northwind%20Badges/Pro?serial=1") == "magicard/northwind-pro")
+        #expect(model("Magicard", "Northwind Badges Pro") == "magicard/northwind-pro")
+        #expect(model(nil, "Pro", usb: 0x0C1F) == "magicard/northwind-pro")
+        // The name on it says nothing of its other printers, nor the maker's of a printer called the same.
+        #expect(model("Northwind Badges", "Enduro") == nil && model("Magicard", "Pro") == "magicard/-")
     }
 
     @Test func othersOfAGeneralMakerAreLeftAlone() {

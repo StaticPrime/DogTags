@@ -252,6 +252,8 @@ public struct PrinterModel: Hashable, Identifiable, Codable, Sendable {
 
     public var id: String
     public var name: String
+    /// The name on it when it isn't its maker's, for a printer that's sold under another: "AlphaCard".
+    public var brand: String?
     /// What a driver or the printer itself calls it, any case: ["SMART-21"].
     public var matches: [String]
     public var kind: Kind
@@ -273,7 +275,7 @@ public struct PrinterModel: Hashable, Identifiable, Codable, Sendable {
 
     public init(id: String, name: String, matches: [String], kind: Kind = .card, method: Method = .dyeSublimation, dotsPerInch: Double = 300,
                 sides: Int = 1, cards: [String] = ["cr80"], margin: Double = 0, driver: String? = nil, evidence: PrinterEvidence = .guide,
-                notes: [String] = [], sidesVary: Bool = false) {
+                notes: [String] = [], sidesVary: Bool = false, brand: String? = nil) {
         self.id = id
         self.name = name
         self.matches = matches
@@ -282,6 +284,7 @@ public struct PrinterModel: Hashable, Identifiable, Codable, Sendable {
         self.dotsPerInch = dotsPerInch
         self.sides = sides
         self.sidesVary = sidesVary
+        self.brand = brand
         self.cards = cards
         self.margin = margin
         self.driver = driver

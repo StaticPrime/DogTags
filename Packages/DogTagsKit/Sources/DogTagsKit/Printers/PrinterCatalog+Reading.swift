@@ -242,7 +242,7 @@ extension PrinterMaker {
 
 extension PrinterDriver {
     enum CodingKeys: String, CodingKey, CaseIterable {
-        case id, name, page, version, architectures, minimumSystem, maximumSystem, evidence, settings, resin, oneSided, twoSided, notes
+        case id, name, page, version, architectures, minimumSystem, maximumSystem, evidence, settings, resin, oneSided, twoSided, reportsSupplies, notes
     }
 
     public init(from decoder: Decoder) throws {
@@ -258,7 +258,8 @@ extension PrinterDriver {
                       maximumSystem: file.system(.maximumSystem), evidence: file.word(.evidence, of: PrinterEvidence.self) ?? .guide,
                       settings: file.list(.settings, of: DriverSetting.self), resin: file.decodeIfPresent(ResinRule.self, forKey: .resin),
                       oneSided: file.decodeIfPresent([String: String].self, forKey: .oneSided) ?? [:],
-                      twoSided: file.decodeIfPresent([String: String].self, forKey: .twoSided) ?? [:], notes: file.texts(.notes))
+                      twoSided: file.decodeIfPresent([String: String].self, forKey: .twoSided) ?? [:], notes: file.texts(.notes),
+                      reportsSupplies: file.decodeIfPresent(Bool.self, forKey: .reportsSupplies))
     }
 }
 
@@ -307,7 +308,7 @@ extension DriverChoice {
 
 extension PrinterModel {
     enum CodingKeys: String, CodingKey, CaseIterable {
-        case id, name, matches, kind, method, dotsPerInch, sides, sidesVary, cards, margin, driver, evidence, notes
+        case id, name, brand, matches, kind, method, dotsPerInch, sides, sidesVary, cards, margin, driver, evidence, notes
     }
 
     public init(from decoder: Decoder) throws {
@@ -318,7 +319,8 @@ extension PrinterModel {
                       dotsPerInch: file.number(.dotsPerInch, in: CatalogLimits.dotsPerInch, or: 300), sides: file.whole(.sides, in: 1...2) ?? 1,
                       cards: cards.isEmpty ? ["cr80"] : cards, margin: file.number(.margin, in: CatalogLimits.margin, or: 0),
                       driver: file.decodeIfPresent(String.self, forKey: .driver), evidence: file.word(.evidence, of: PrinterEvidence.self) ?? .guide,
-                      notes: file.texts(.notes), sidesVary: file.decodeIfPresent(Bool.self, forKey: .sidesVary) ?? false)
+                      notes: file.texts(.notes), sidesVary: file.decodeIfPresent(Bool.self, forKey: .sidesVary) ?? false,
+                      brand: file.contains(.brand) ? file.text(.brand) : nil)
         guard !matches.isEmpty else { throw file.mistake(.matches, "is missing or empty") }
         guard !sidesVary || sides == 1 else { throw file.mistake(.sidesVary, "is for a printer whose “sides” is 1, or left out") }
     }

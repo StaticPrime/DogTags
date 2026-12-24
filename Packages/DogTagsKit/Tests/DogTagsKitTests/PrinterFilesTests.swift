@@ -13,11 +13,13 @@ struct PrinterFilesTests {
     }
 
     @Test func everyFileMakesSense() {
-        #expect(PrinterFileCheck.mistakes(in: PrinterCatalog.standard) == [])
+        let mistakes = PrinterFileCheck.mistakes(in: PrinterCatalog.standard)
+        #expect(mistakes == [])
     }
 
     @Test func everyMatchFindsItsOwnModel() {
-        #expect(PrinterFileCheck.mistakenMatches(in: PrinterCatalog.standard) == [])
+        let mistakes = PrinterFileCheck.mistakenMatches(in: PrinterCatalog.standard)
+        #expect(mistakes == [])
     }
 
     /// The checks themselves catch what they're for.
@@ -27,7 +29,8 @@ struct PrinterFilesTests {
         ])
         let back = DriverSetting(role: .backColors, keyword: "Back", choices: [DriverChoice(id: "K", title: "Black")])
         let quality = DriverSetting(role: .quality, keyword: "Speed", choices: [])
-        let driver = PrinterDriver(id: "d", name: "Driver", minimumSystem: "15", maximumSystem: "13.1", settings: [ribbon, ribbon, back, quality], oneSided: ["Speed": "Slow"])
+        let driver = PrinterDriver(id: "d", name: "Driver", minimumSystem: "15", maximumSystem: "13.1", settings: [ribbon, ribbon, back, quality], oneSided: ["Speed": "Slow"],
+                                   notes: ["Good.", "Slow. Very slow."])
         let maker = PrinterMaker(id: "acme", name: "Acme", matches: ["Acme"], drivers: [driver, driver], models: [
             PrinterModel(id: "a1", name: "A1", matches: ["A1"], cards: ["cr80", "cr99"], driver: "e"),
             PrinterModel(id: "a2", name: "A2", matches: ["A1", "300"], kind: .inkjetTray),
@@ -43,6 +46,7 @@ struct PrinterFilesTests {
             "acme.json, d, backColors, K: has to say what panels it prints on the back",
             "acme.json, d, quality: has no choices",
             "acme.json, d: “oneSided” sets “Speed”, which the setting “quality” is for",
+            "acme.json, d: the note “Slow. Very slow.” should be one short sentence",
             "acme.json, d: the oldest macOS is newer than the newest",
             "acme.json, a1: “e” isn’t one of the file’s drivers",
             "acme.json, a1: “cr99” isn’t a card size DogTags knows",
@@ -64,7 +68,7 @@ enum PrinterFileCheck {
         catalog.makers.flatMap { maker in
             maker.models.flatMap { model in
                 model.matches.compactMap { name in
-                    let found = catalog.match(PrinterIdentity(manufacturer: maker.matches[0], model: name))
+                    let found = catalog.match(PrinterIdentity(manufacturer: model.brand ?? maker.matches[0], model: name))
                     if found?.maker.id == maker.id, found?.model?.id == model.id { return nil }
                     return "\(maker.id).json, \(model.id): “\(name)” finds \(found.map { "\($0.maker.id)/\($0.model?.id ?? "no model")" } ?? "nothing")"
                 }
@@ -88,6 +92,7 @@ enum PrinterFileCheck {
             found += model.matches.filter { name in !NameWords(name).words.contains { $0.contains(where: \.isLetter) } }.map {
                 "\(place): the match “\($0)” is only a number, which could be anything: write the maker’s name with it"
             }
+            found += model.notes.filter { !isHeading($0) }.map { "\(place): the note “\($0)” should be one short sentence" }
         }
         return found
     }
@@ -120,11 +125,15 @@ enum PrinterFileCheck {
             }
         }
         found += taken(driver.oneSided, by: "\(place): “oneSided”") + taken(driver.twoSided, by: "\(place): “twoSided”")
+        found += driver.notes.filter { !isHeading($0) }.map { "\(place): the note “\($0)” should be one short sentence" }
         if let oldest = driver.minimumSystem, let newest = driver.maximumSystem, oldest.compare(newest, options: .numeric) == .orderedDescending {
             found.append("\(place): the oldest macOS is newer than the newest")
         }
         return found
     }
+
+    /// Notes are shown one by one, as headings.
+    private static func isHeading(_ note: String) -> Bool { note.count <= 110 && note.hasSuffix(".") && !note.contains(". ") }
 
     private static func repeated(_ names: [String]) -> [String] {
         var seen: Set<String> = [], twice: [String] = []

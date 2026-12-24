@@ -130,7 +130,7 @@ struct PrinterProfileTests {
         let profile = eitherWay(), says = PrinterChoices(turnsCards: true)
         #expect(profile.mayPrintBothSides && !profile.printsBothSides)
         #expect(!profile.printsBothSides(with: PrinterChoices()) && !profile.printsBothSides(with: PrinterChoices(turnsCards: false)))
-        #expect(profile.printsBothSides(with: says))
+        #expect(profile.printsBothSides(with: says) && profile.knowsHowSidesPrint)
         #expect(profile.options(for: PrinterChoices(), sides: [.front, .back]) == ["Side": "Front"])
         #expect(profile.options(for: says, sides: [.front, .back]) == ["Side": "Both"])
         #expect(profile.options(for: says, sides: [.back]) == ["Side": "Front"])
@@ -146,7 +146,15 @@ struct PrinterProfileTests {
         #expect(!profile(sides: 1).mayPrintBothSides && !profile(sides: 1).printsBothSides(with: says))
         // Nor when the driver has no way to print both sides.
         let without = eitherWay { $0.options.removeAll { $0.keyword == "Side" } }
-        #expect(!without.mayPrintBothSides && !without.printsBothSides(with: says))
+        #expect(!without.mayPrintBothSides && !without.printsBothSides(with: says) && without.knowsHowSidesPrint)
+    }
+
+    /// With nothing in the catalog about it, how a driver prints both sides is left to its own settings.
+    @Test func howSidesPrintCanBeUnknown() {
+        var maker = Self.maker()
+        maker.drivers[0].twoSided = [:]
+        let profile = PrinterProfile.make(name: "Desk", description: Self.description(), catalog: PrinterCatalog(makers: [maker]))
+        #expect(!profile.knowsHowSidesPrint && !profile.printsBothSides && !profile.mayPrintBothSides)
     }
 
     // MARK: Drivers that ask about the back's colors
