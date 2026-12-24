@@ -42,8 +42,10 @@ struct SheetPreview: View {
         .onContinuousHover { phase in
             if case let .active(point) = phase { hovered = place(at: point, scale: scale) } else { hovered = nil }
         }
-        .gesture(SpatialTapGesture().onEnded { tap in
-            if let place = place(at: tap.location, scale: scale) { model.startCell = place }
+        // Like a button: it's the place pressed as long as it's let go of there, however long that takes. A tap gesture gives up
+        // when the pointer moves a few points or the button is held for a second.
+        .gesture(DragGesture(minimumDistance: 0).onEnded { press in
+            if let place = place(at: press.startLocation, scale: scale), place == self.place(at: press.location, scale: scale) { model.startCell = place }
         })
         .help(model.showsFirstSheet ? "Click a place to start there" : "")
         .accessibilityElement()
