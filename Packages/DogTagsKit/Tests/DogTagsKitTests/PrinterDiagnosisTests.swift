@@ -108,6 +108,20 @@ import Testing
         #expect(try ids(Samples.match(driver: Samples.driver { $0.settings = [DriverSetting(role: .track1, keyword: "Track")] })) { _ in } == ["ready"])
     }
 
+    /// Of most drivers the catalog has no settings to know them by. Another maker's driver isn't one of those for that.
+    @Test func anotherMakersDriverWhereNoSettingsAreKnown() throws {
+        let match = Samples.match(driver: Samples.driver { $0.settings = [] })
+        #expect(try !ids(match) { _ in }.contains("driver.other"))
+        let other: (inout PrinterReport) -> Void = {
+            $0.description?.manufacturer = "Office"
+            $0.description?.modelName = "Office Jet 40"
+            $0.description?.nickName = "Office Jet 40"
+        }
+        let found = findings(try Samples.report(other), match)
+        #expect(ids(found) == ["driver.other"] && found[0].severity == .warning && found[0].title.contains("doesn’t know"))
+        #expect(!PrinterProfile(name: "Front Desk", match: match, description: try Samples.report(other).description).usesMakersDriver)
+    }
+
     @Test func unreadDriverAndUnknownModel() throws {
         #expect(try ids { $0.description = nil } == ["driver.unread"])
         #expect(try ids(nil) { _ in } == ["model.unknown", "ready"])

@@ -111,11 +111,12 @@ struct PrinterExamination {
         }
     }
 
-    /// Whether the printer's driver is the one the catalog has settings for: it has at least one of them.
+    /// Whether the printer's driver is the one the catalog knows: it has at least one of the settings, or the maker's name where none
+    /// are known.
     private func isKnown(_ driver: PrinterDriver) -> Bool {
-        guard let description, !description.isAirPrint else { return false }
-        let settings = driver.settings.filter { ![.track1, .track2, .track3].contains($0.role) }
-        return settings.isEmpty || settings.contains { description.option($0.keyword) != nil }
+        guard let description, !description.isAirPrint, var match else { return false }
+        match.driver = driver
+        return PrinterProfile(name: "", match: match, description: description).usesMakersDriver
     }
 
     private mutating func checkDriver() {
