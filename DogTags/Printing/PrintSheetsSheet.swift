@@ -139,6 +139,9 @@ struct PrintSheetsSheet: View {
             if model.printer != nil, !model.printerHasPaper {
                 Label("This printer doesn’t list \(SheetPaper.name(of: model.sheet.paperSize)) paper.", systemImage: "exclamationmark.triangle").font(.callout)
             }
+            if let margins = model.marginNote {
+                Label(margins, systemImage: "exclamationmark.triangle").font(.callout).fixedSize(horizontal: false, vertical: true)
+            }
             LabeledContent {
                 Button("Align…", action: flow.align).disabled(model.printer == nil)
                     .help("Correct a printer that prints a little to one side")

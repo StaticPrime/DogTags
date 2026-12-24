@@ -195,6 +195,25 @@ final class PrintSheetsModel {
         return "Badges are larger than this sheet’s places, so they’ll print at \(Int(percent))% of their size."
     }
 
+    /// What the printer can't reach, when badges are there. A quarter of a millimeter is less than sheets shift as they feed.
+    var marginNote: String? {
+        let margins = margins, cut = layout.cutOff(by: margins, on: sides.sides(of: run.design))
+        guard cut > 0.25 else { return nil }
+        return "This printer leaves up to \(unit.format(margins.largest)) blank at the paper’s edges, so badges there will lose up to \(unit.format(cut))."
+    }
+
+    /// The printer's margins on the sheet's paper, asked for once for each.
+    private var margins: PageMargins {
+        guard let printer else { return PageMargins() }
+        let paper = sheet.paperSize
+        if let known, known.printer == printer, known.paper == paper { return known.margins }
+        let margins = PrinterFacts.margins(paper: paper, printer: printer)
+        known = (printer, paper, margins)
+        return margins
+    }
+
+    @ObservationIgnored private var known: (printer: String, paper: CGSize, margins: PageMargins)?
+
     /// The printer's correction in words.
     var alignmentNote: String { AlignmentWords.describe(alignment) ?? "Not corrected" }
 }

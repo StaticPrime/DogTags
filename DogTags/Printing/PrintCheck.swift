@@ -111,6 +111,19 @@ enum PrintCheck {
         check("corrections are said in words", words == ["1 mm right and 0.5 mm up, 0.2% wider", "1 mm right on the front, not moved on the back",
                                                          "not moved on the front, 0.25 mm down on the back"], "\(words)")
         check("no correction has none", AlignmentWords.describe(.none) == nil)
+        let edges = SheetTemplate(id: "x", name: "Edges", paperWidth: 210, paperHeight: 297, columns: 2, rows: 5, cellWidth: 105, cellHeight: 59.4, left: 0, top: 0, pitchX: 105, pitchY: 59.4)
+        let label = CGSize(width: 105, height: 59.4), margins = PageMargins(left: 3, right: 5, top: 2, bottom: 6)
+        check("badges at the paper's edges lose what the printer can't reach", abs(SheetLayout(template: edges, cardSize: label).cutOff(by: margins, on: [.front, .back]) - 6) < 1e-9
+              && abs(SheetLayout(template: edges, cardSize: CGSize(width: 100, height: 50)).cutOff(by: margins, on: [.front]) - 2.5) < 1e-9)
+        check("a back's edges are the other way round", {
+            var sheet = edges
+            sheet.columns = 1
+            sheet.rows = 1
+            sheet.top = 20
+            let layout = SheetLayout(template: sheet, cardSize: label)
+            return abs(layout.cutOff(by: margins, on: [.front]) - 3) < 1e-9 && abs(layout.cutOff(by: margins, on: [.back]) - 5) < 1e-9
+        }())
+        check("sheets with room around them lose nothing", SheetTemplate.standard.allSatisfy { SheetLayout(template: $0, cardSize: CGSize(width: 85.6, height: 53.98)).cutOff(by: margins, on: [.front, .back]) <= 0.25 })
         check("a page range counts only its own pages", {
             var drawn = DrawnPages()
             for page in 1...6 { drawn.insert(page) }
