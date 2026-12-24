@@ -71,7 +71,7 @@ extension BadgeDocument {
                                                 sides: OutputSides(covering: sides), includesBleed: includesBleed)
         // Belt and braces: a job that isn't going to the file doesn't run.
         let info = operation.printInfo
-        guard info.jobDisposition == .save, info.dictionary()[NSPrintInfo.AttributeKey.jobSavingURL.rawValue] as? URL == url else {
+        guard info.jobDisposition == .save, info.dictionary()[NSPrintInfo.AttributeKey.jobSavingURL.rawValue] as? URL == url, PrintRehearsal.canSave(to: url) else {
             Swift.print("debugPrint: the job wasn't set to save to \(url.path); nothing printed")
             return false
         }

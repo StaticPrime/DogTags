@@ -48,11 +48,18 @@ enum PrintRecorder {
 final class PrintRelay: NSObject {
     private var finished: ((Bool) -> Void)?
     private var keeper: PrintRelay?
+    #if DEBUG
+    /// How many prints aren't over, for checks to wait for.
+    private(set) static var underWay = 0
+    #endif
 
     init(finished: @escaping (Bool) -> Void) {
         self.finished = finished
         super.init()
         keeper = self
+        #if DEBUG
+        Self.underWay += 1
+        #endif
     }
 
     /// For `NSPrintOperation.runModal`, and with the document in place of the operation, for `NSDocument.runModalPrintOperation`.
@@ -61,7 +68,12 @@ final class PrintRelay: NSObject {
         self.finished = nil
         keeper = nil
         // Once the panel's sheet has gone.
-        DispatchQueue.main.async { finished?(success) }
+        DispatchQueue.main.async {
+            finished?(success)
+            #if DEBUG
+            if finished != nil { Self.underWay -= 1 }
+            #endif
+        }
     }
 }
 
@@ -77,6 +89,8 @@ enum PrintRehearsal {
     static var panel: ((NSPrintOperation) -> Bool)?
     /// Where each job is saved, of a print that's sent in several: nil fails it.
     static var jobFile: ((NSPrintOperation) -> URL?)?
+    /// Called as each page is drawn.
+    static var drawing: ((NSPrintOperation) -> Void)?
     /// The last print rehearsed.
     private(set) static var last: NSPrintOperation?
     private(set) static var count = 0
@@ -118,8 +132,21 @@ enum PrintRehearsal {
         return save(info, to: file, of: operation)
     }
 
+    /// Whether a print can be saved at a place. macOS sends one that can't be to the printer instead, and says it went well.
+    static func canSave(to file: URL) -> Bool {
+        let files = FileManager.default, trial = file.deletingLastPathComponent().appendingPathComponent(UUID().uuidString)
+        guard file.isFileURL, (try? Data([0]).write(to: trial)) != nil else { return false }
+        try? files.removeItem(at: trial)
+        var isFolder: ObjCBool = false
+        return !files.fileExists(atPath: file.path, isDirectory: &isFolder) || !isFolder.boolValue && files.isWritableFile(atPath: file.path)
+    }
+
     /// Makes sure a print can only go to a file.
     private static func save(_ info: NSPrintInfo, to file: URL, of operation: NSPrintOperation) -> Bool {
+        guard canSave(to: file) else {
+            print("PrintRehearsal: the print can't be saved to its file; it didn't run")
+            return false
+        }
         info.jobDisposition = .save
         info.dictionary()[NSPrintInfo.AttributeKey.jobSavingURL.rawValue] = file
         guard info.jobDisposition == .save, info.dictionary()[NSPrintInfo.AttributeKey.jobSavingURL.rawValue] as? URL == file,

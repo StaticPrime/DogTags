@@ -67,7 +67,7 @@ enum PrintCheck {
 
     /// Lets a print that's been allowed finish and be noted.
     static func settle() async {
-        _ = await wait(20) { NSPrintOperation.current == nil }
+        _ = await wait(20) { NSPrintOperation.current == nil && PrintRelay.underWay == 0 }
         try? await Task.sleep(for: .milliseconds(120))
     }
 
@@ -98,6 +98,15 @@ enum PrintCheck {
 
     /// What's worked out from numbers alone.
     private static func checkFacts() {
+        // macOS prints on paper what it can't save, so a check's print isn't even started then.
+        let missing = PrintBench.folder.appendingPathComponent("Missing/Printed.pdf")
+        PrintRehearsal.file = missing
+        let stray = BadgeDocument(design: PrintBench.design(people: 1)).makeBadgePrintOperation()
+        stray.showsPrintPanel = false
+        check("a print that can't be saved isn't run", !PrintRehearsal.allows(stray))
+        PrintRehearsal.file = PrintBench.file
+        check("a file can be saved in a folder that's there", [PrintBench.file, missing, PrintBench.folder].map(PrintRehearsal.canSave) == [true, false, false])
+
         typealias Paper = PrintPaper.Candidate
         let letter = CGSize(width: 215.9, height: 279.4)
         let twins = [Paper(width: 612, height: 792, margins: 0), Paper(width: 612, height: 792, margins: 34), Paper(width: 595, height: 842, margins: 34)]
