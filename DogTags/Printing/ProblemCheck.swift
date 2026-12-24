@@ -60,7 +60,7 @@ final class ProblemCheck {
         found.reserveCapacity(records.count)
         for record in records {
             try Task.checkCancellation()
-            found[record.id] = autoreleasepool { run.design.problems(for: record, context: run.context) }
+            found[record.id] = autoreleasepool { run.design.problems(for: record, context: run.context, assets: run.assets) }
             progress.add()
         }
         return found

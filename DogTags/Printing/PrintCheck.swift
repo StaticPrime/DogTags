@@ -348,6 +348,8 @@ enum PrintCheck {
         let sheet = model.sheet
         try? await Task.sleep(for: .milliseconds(300))
         let clicked = clickPlace(3, model: model, in: flow.sheet?.window)
+        // SwiftUI answers a click in its own time.
+        _ = await wait(3) { model.start == 3 }
         check("clicking a place in the preview starts there", clicked && model.start == 3, "place \(model.start + 1)")
         model.startCell = 3
         check("the summary counts them", model.summary == "5 badges on 2 sheets, printed on both sides" && model.pageTitle == "Sheet 1 of 2, front", model.summary)
