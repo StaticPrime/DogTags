@@ -39,7 +39,7 @@ final class SignaturePad: NSView, NSMenuItemValidation {
         setAccessibilityElement(true)
         setAccessibilityRole(.image)
         setAccessibilityLabel("Signature pad")
-        setAccessibilityHelp("Sign here with a mouse, trackpad or tablet, or use Sign on iPhone or iPad.")
+        setAccessibilityHelp("Sign here with a mouse, trackpad or tablet. With an iPhone or iPad nearby, the pad’s shortcut menu can use it instead.")
         focusRingType = NSApp.isFullKeyboardAccessEnabled ? .default : .none
     }
 
@@ -101,10 +101,18 @@ final class SignaturePad: NSView, NSMenuItemValidation {
     /// Edit ▸ Undo takes back the last stroke while the pad is up.
     @objc func undo(_ sender: Any?) { undoStroke() }
 
+    @objc private func clearPad(_ sender: Any?) { clear() }
+
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
-        guard item.action == #selector(undo(_:)) else { return true }
-        item.title = "Undo Stroke"
-        return !ink.isEmpty && picture == nil
+        switch item.action {
+        case #selector(undo(_:)):
+            item.title = "Undo Stroke"
+            return !ink.isEmpty && picture == nil
+        case #selector(clearPad(_:)):
+            return !isEmpty
+        default:
+            return true
+        }
     }
 
     // MARK: Mouse, trackpad and tablet
@@ -248,20 +256,16 @@ final class SignaturePad: NSView, NSMenuItemValidation {
         return self
     }
 
-    /// The menu AppKit adds the nearby devices to.
-    static func importMenu() -> NSMenu {
+    /// The pad's own commands. AppKit adds the nearby devices' to a view's context menu by itself, as long as the menu has none
+    /// with `NSMenuItem.importFromDeviceIdentifier`: it takes a menu that has for one that's been seen to, and only ever fills
+    /// that item in the menu bar.
+    override func menu(for event: NSEvent) -> NSMenu? {
         let menu = NSMenu()
-        let devices = NSMenuItem(title: "Import from iPhone or iPad", action: nil, keyEquivalent: "")
-        devices.identifier = NSMenuItem.importFromDeviceIdentifier
-        menu.addItem(devices)
-        menu.addItem(.separator())
-        let help = NSMenuItem(title: "Choose Add Sketch, then sign on the device.", action: nil, keyEquivalent: "")
-        help.isEnabled = false
-        menu.addItem(help)
+        for (title, action) in [("Undo Stroke", #selector(undo(_:))), ("Clear", #selector(clearPad(_:)))] {
+            menu.addItem(withTitle: title, action: action, keyEquivalent: "").target = self
+        }
         return menu
     }
-
-    override func menu(for event: NSEvent) -> NSMenu? { Self.importMenu() }
 }
 
 extension SignaturePad: @preconcurrency NSServicesMenuRequestor {

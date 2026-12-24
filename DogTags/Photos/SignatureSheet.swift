@@ -63,16 +63,6 @@ final class SignatureModel {
         hasEnded = true
         pad.endTrackpadSigning()
     }
-
-    /// Shows the nearby devices at the pad's bottom corner, over the button.
-    func showImportMenu() {
-        guard let window = pad.window else { return }
-        let corner = pad.convert(CGPoint(x: pad.bounds.maxX - 180, y: pad.bounds.maxY + 8), to: nil)
-        guard let event = NSEvent.mouseEvent(with: .rightMouseDown, location: corner, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
-                                             windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1) else { return }
-        window.makeFirstResponder(pad)
-        NSMenu.popUpContextMenu(SignaturePad.importMenu(), with: event, for: pad)
-    }
 }
 
 struct SignatureSheet: View {
@@ -101,14 +91,14 @@ struct SignatureSheet: View {
                 Button("Sign on Trackpad", action: model.pad.beginTrackpadSigning)
                     .disabled(model.isTrackpadSigning || (!model.isEmpty && !model.canUndo))
                     .help("Sign with a finger on the trackpad")
-                Button("Sign on iPhone or iPad…", action: model.showImportMenu).help("Sign on an iPhone or iPad that’s near this Mac")
             }
             .disabled(model.isReading)
             if let problem = model.problem {
                 PhotoProblemText(message: problem)
             } else {
                 Text(model.isTrackpadSigning ? "Sign with a finger on the trackpad. Press any key when you’re done."
-                     : "Sign with a mouse, a tablet, or by pressing down on the trackpad.")
+                     : "Sign with a mouse, a tablet, or by pressing down on the trackpad. With an iPhone or iPad nearby, "
+                        + "you can also Control-click the pad and choose Add Sketch.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
             }

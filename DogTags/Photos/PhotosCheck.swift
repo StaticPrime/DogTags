@@ -9,8 +9,8 @@ import UniformTypeIdentifiers
 /// exits 1 if any failed. `-DTPhotosSnapshots YES` pictures each sheet, light and dark, instead, printing each as base64 after
 /// `DTPhotosSnapshot name: `.
 ///
-/// `-DTPhotosDeviceMenu YES` opens the signature sheet's iPhone and iPad menu for a moment and says what AppKit put in it (not the
-/// devices' names).
+/// `-DTPhotosDeviceMenu YES` Control-clicks the signature pad, and says how many items AppKit added to its menu for an iPhone or
+/// iPad nearby (not the devices' names).
 ///
 /// None of them ever turns a camera on or opens the Photos library: the camera is `StillCamera`, and the person is a drawing.
 enum PhotosCheck {
@@ -349,6 +349,14 @@ enum PhotosCheck {
         check("with the camera unplugged, the sheet says there's none", model.phase == .noCamera)
         model.end()
         retaking.end()
+
+        // The sheet may close before the camera gets its turn to start.
+        let early = Bench(), unused = StillCamera()
+        let closed = TakePhotoModel(target: early.target(.photo), camera: unused, keep: { _, _ in })
+        closed.end()
+        await closed.begin()
+        check("a sheet that closed before the camera's turn never starts it", unused.starts == 0 && !unused.isRunning)
+        early.end()
     }
 
     private static func checkEditing() async {
@@ -429,6 +437,18 @@ enum PhotosCheck {
         sign(on: model.pad, offset: 12)
         check("Undo Stroke takes back the last", { model.undoStroke(); return model.pad.ink.strokeCount == 1 && model.canUndo }())
         check("Edit ▸ Undo comes to the pad, not the badge", sheet.window.firstResponder?.responds(to: #selector(UndoCommands.undo(_:))) == true)
+        if let event = padEvent(.rightMouseDown, on: model.pad), let menu = model.pad.menu(for: event) {
+            menu.update()
+            check("the pad's menu has its own commands", menu.items.map(\.title) == ["Undo Stroke", "Clear"] && menu.items.allSatisfy(\.isEnabled))
+            check("and no item for devices, which would keep AppKit from adding any",
+                  !menu.items.contains { $0.identifier == NSMenuItem.importFromDeviceIdentifier })
+            menu.performActionForItem(at: 1)
+            menu.update()
+            check("its Clear empties the pad, and then there's nothing to undo or clear", model.isEmpty && !menu.items.contains(where: \.isEnabled))
+            sign(on: model.pad)
+        } else {
+            check("the pad has a menu", false)
+        }
         // What a sketch sent from an iPad looks like: black on white.
         let pasteboard = NSPasteboard(name: NSPasteboard.Name("DTPhotosCheck-\(UUID().uuidString)"))
         defer { pasteboard.releaseGlobally() }
@@ -442,6 +462,8 @@ enum PhotosCheck {
         model.clear()
         check("Clear empties the pad", model.isEmpty && model.pad.picture == nil)
         sign(on: model.pad)
+        // Use Signature waits for the pad to have something on it, and only then takes Return.
+        try? await Task.sleep(for: .milliseconds(200))
         press("\r", 36, in: sheet.window)
         await wait { kept != nil && window.attachedSheet == nil }
         check("Return uses it", kept?.1 == .field(bench.signature.id) && window.attachedSheet == nil)
@@ -483,20 +505,18 @@ enum PhotosCheck {
             let timer = Timer(timeInterval: 1, repeats: false) { _ in
                 MainActor.assumeIsolated {
                     guard let menu else { return }
-                    let item = menu.items.first { $0.identifier == NSMenuItem.importFromDeviceIdentifier }
-                    print("DTPhotosDeviceMenu: \(menu.items.count) items; the devices' item is \(item == nil ? "gone" : "there"), "
-                          + "enabled \(item?.isEnabled ?? false), with \(item?.submenu?.items.count ?? 0) items under it, "
-                          + "Add Sketch \(item?.submenu?.items.contains { $0.title.contains("Sketch") } ?? false)")
+                    let own = menu.items.filter { ["Undo Stroke", "Clear"].contains($0.title) }.count
+                    print("DTPhotosDeviceMenu: \(own) of the pad's items and \(menu.items.count - own) of AppKit's")
                     menu.cancelTrackingWithoutAnimation()
                 }
             }
             RunLoop.main.add(timer, forMode: .eventTracking)
         }
-        model.showImportMenu()
+        if let event = padEvent(.leftMouseDown, on: model.pad, modifiers: .control) { model.pad.window?.sendEvent(event) }
         NotificationCenter.default.removeObserver(token)
+        print("DTPhotosDeviceMenu: \(model.isEmpty ? "nothing drawn by the click" : "the click drew on the pad"), done")
         sheet.close()
         bench.end()
-        print("DTPhotosDeviceMenu: done")
     }
 
     // MARK: Acting as a person would
@@ -508,6 +528,13 @@ enum PhotosCheck {
                                                isARepeat: false, keyCode: code) else { continue }
             window.sendEvent(event)
         }
+    }
+
+    /// A click in the middle of the pad.
+    private static func padEvent(_ type: NSEvent.EventType, on pad: SignaturePad, modifiers: NSEvent.ModifierFlags = []) -> NSEvent? {
+        NSEvent.mouseEvent(with: type, location: pad.convert(CGPoint(x: pad.bounds.midX, y: pad.bounds.midY), to: nil), modifierFlags: modifiers,
+                           timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: pad.window?.windowNumber ?? 0, context: nil, eventNumber: 0,
+                           clickCount: 1, pressure: 1)
     }
 
     /// Drags a loop across the pad.

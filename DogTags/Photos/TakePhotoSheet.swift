@@ -55,6 +55,8 @@ final class TakePhotoModel {
 
     /// Turns the camera on, asking first if need be. Called as the sheet opens, and not before.
     func begin() async {
+        // The sheet may have closed before this got its turn.
+        guard !hasEnded else { return }
         camera.onChange = { [weak self] in self?.cameraChanged() }
         // Back from System Settings, the camera may be allowed now.
         activation = NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
