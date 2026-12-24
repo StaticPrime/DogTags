@@ -181,11 +181,10 @@ import Testing
     @Test func hugeCountsEndQuickly() {
         let template = SheetProbe.lopsided(paper: Self.portrait, columns: 10, rows: 10, cell: CGSize(width: 10, height: 10))
         let layout = SheetLayout(template: template, cardSize: CGSize(width: 10, height: 10))
-        let clock = ContinuousClock()
         var pages: [SheetLayout.Page] = []
-        let time = clock.measure { pages = layout.pages(count: .max, sides: [.front]) }
+        let seconds = WorkTimer.seconds { pages = layout.pages(count: .max, sides: [.front]) }
         #expect(pages.count == SheetLayout.mostBadges / 100)
-        #expect(time < .seconds(20))
+        #expect(seconds < 20, "it took \(seconds) seconds")
     }
 
     // MARK: Calibration
