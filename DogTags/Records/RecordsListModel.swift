@@ -44,8 +44,19 @@ final class RecordsListModel {
     /// How many changed records are named one by one; past that it's quicker to name them all at once.
     private static let fewRecords = 64
 
+    /// The lists on screen, by the badge they're of.
+    private static let lists = NSMapTable<DesignController, RecordsListModel>.weakToWeakObjects()
+
+    /// The list a badge's records are showing in; nil while the sidebar shows something else.
+    static func onScreen(for controller: DesignController) -> RecordsListModel? { lists.object(forKey: controller) }
+
     init(controller: DesignController) {
         self.controller = controller
+    }
+
+    /// Called once the list is in its window.
+    func isShown() {
+        if let controller { Self.lists.setObject(self, forKey: controller) }
     }
 
     var isSearching: Bool { matches != nil }
@@ -151,6 +162,7 @@ final class RecordsListModel {
             // What can't be seen isn't left selected, or a command would change it unnoticed.
             if isNew, let matches, !controller.state.selectedRecordIDs.isSubset(of: matches) {
                 controller.selectRecords(controller.state.selectedRecordIDs.intersection(matches))
+                self.showOneSelected()
             }
         }
     }
@@ -167,11 +179,14 @@ final class RecordsListModel {
         // The inspector shows the layers selected on the card before the record.
         controller.select([])
         controller.selectRecords(ids)
-        if ids.count == 1 {
-            controller.showRecord(ids.first)
-        } else if let shown = controller.state.shownRecordID, !ids.isEmpty, !ids.contains(shown) {
-            controller.showRecord(controller.selectedRecords.first?.id)
-        }
+        if ids.count == 1 { controller.showRecord(ids.first) } else { showOneSelected() }
+    }
+
+    /// Goes on to somebody who's selected when the card shows a record that isn't: commands work on the one on the card then.
+    private func showOneSelected() {
+        guard let controller, let shown = controller.state.shownRecordID, let first = controller.selectedRecords.first,
+              !controller.state.selectedRecordIDs.contains(shown) else { return }
+        controller.showRecord(first.id)
     }
 
     /// Selects the record the card has gone on to, when it isn't one of those selected.

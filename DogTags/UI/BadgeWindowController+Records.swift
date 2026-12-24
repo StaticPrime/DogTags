@@ -87,14 +87,18 @@ extension BadgeWindowController {
         if let first = copies.first, copies.count == 1 || state.shownRecordID != nil { controller.showRecord(first) }
     }
 
-    /// Deletes records. The one after them is selected, as if it had moved up, and shown if one of them was on the card.
+    /// Deletes records. If they were the ones selected, the one after them is selected, as if it had moved up, and shown if one of
+    /// them was on the card. Rows deleted from their menu without being selected leave the selection and the card as they are.
     func recordsDelete(_ ids: Set<RecordID>) {
         let records = controller.data.records
         guard let first = records.firstIndex(where: { ids.contains($0.id) }) else { return NSSound.beep() }
-        let next = (records[first...].first { !ids.contains($0.id) } ?? records[..<first].last)?.id
-        let wasShown = state.shownRecordID.map(ids.contains) ?? false
+        // In a search it's the next one found: selecting somebody who can't be seen would let the next Delete take them.
+        let found = RecordsListModel.onScreen(for: controller)?.matches
+        func canBeNext(_ record: BadgeRecord) -> Bool { !ids.contains(record.id) && found?.contains(record.id) ?? true }
+        let next = (records[first...].first(where: canBeNext) ?? records[..<first].last(where: canBeNext))?.id
+        let wasShown = state.shownRecordID.map(ids.contains) ?? false, current = controller.commandRecordIDs
         controller.deleteRecords(ids)
-        guard let next else { return }
+        guard let next, !current.isEmpty, current.isSubset(of: ids) else { return }
         controller.selectRecords([next])
         if wasShown { controller.showRecord(next) }
     }

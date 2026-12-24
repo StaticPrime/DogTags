@@ -36,7 +36,10 @@ struct RecordsPanel: View {
             Divider()
             bottomBar(shown: rows.count, total: total, canDelete: !selected.isEmpty)
         }
-        .onAppear { model.followShownRecord() }
+        .onAppear {
+            model.isShown()
+            model.followShownRecord()
+        }
         .onChange(of: controller.state.shownRecordID) { model.followShownRecord() }
     }
 

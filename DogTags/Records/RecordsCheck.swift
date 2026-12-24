@@ -332,6 +332,14 @@ enum RecordsCheck {
         await endEvent()
         bench.undo()
         check("Undo brings it back", bench.records.map(\.id) == ids)
+
+        // Deleting a row that isn't selected, from its menu.
+        await wait(3) { list.rows.map(\.id) == ids }
+        list.table.selectRowIndexes([0], byExtendingSelection: false)
+        await endEvent()
+        check("a row that isn't selected is deleted", choose("Delete", row: 1, in: bench) && bench.records.map(\.id) == [ids[0], ids[2]])
+        check("the one selected stays selected, and on the card", bench.state.selectedRecordIDs == [ids[0]] && bench.controller.commandRecordIDs == [ids[0]] && bench.card.contains("Ana Silva"),
+              bench.card)
         bench.end()
     }
 
@@ -560,6 +568,24 @@ enum RecordsCheck {
         check("a record added in a search shows", await wait(3) { bench.list.rows.count == 1 && bench.list.rows[0].id == bench.records.last?.id }, "\(bench.list.rows)")
         search("")
         check("everyone's back", await wait(3) { bench.list.rows.count == 4 })
+
+        // A search that leaves out the one on the card, and deleting everyone it finds.
+        bench.list.table.selectRowIndexes([0], byExtendingSelection: false)
+        bench.list.table.selectRowIndexes([0, 1, 2], byExtendingSelection: false)
+        await endEvent()
+        search("e-00")
+        await wait(3) { bench.list.rows.count == 4 }
+        search("ch")
+        check("two are found", await wait(3) { bench.list.rows.map(\.id) == [ids[1], ids[2]] }, "\(bench.list.rows.map(\.title))")
+        check("the card goes on to one of them", await wait(3) { bench.state.selectedRecordIDs == [ids[1], ids[2]] && bench.state.shownRecordID == ids[1] }, bench.card)
+        check("commands work on the ones selected", bench.controller.commandRecordIDs == [ids[1], ids[2]])
+        bench.list.table.selectRowIndexes([1], byExtendingSelection: false)
+        await endEvent()
+        bench.window.recordsDelete(bench.state.selectedRecordIDs)
+        check("the other one found is next", bench.state.selectedRecordIDs == [ids[1]] && bench.state.shownRecordID == ids[1])
+        await endEvent()
+        bench.window.recordsDelete(bench.state.selectedRecordIDs)
+        check("nobody who can't be seen is next", bench.state.selectedRecordIDs.isEmpty && bench.records.count == 2 && bench.records[0].id == ids[0], "\(bench.names)")
         bench.end()
     }
 
