@@ -162,7 +162,7 @@ enum DoctorSamples {
             Case(name: "not added", findings: ["queue.none"], status: "Not added", printer: plugged(hasDriver: true)),
             Case(name: "generic", findings: ["driver.generic"], status: "Wrong driver", printer: printer { $0.description = generic }),
             Case(name: "other driver", findings: ["driver.other"], status: "Needs attention", printer: printer { $0.description?.options = [] }),
-            Case(name: "a card maker's unknown model", findings: ["model.unknown", "ready"], status: "Ready", printer: printer("Badge Printer") {
+            Case(name: "a card maker's unknown model", findings: ["driver.generic"], status: "Wrong driver", printer: printer("Badge Printer") {
                 $0.description = generic
                 $0.address = "usb://Acme/Weasel%202"
                 $0.identity = PrinterIdentity(generic, address: $0.address)

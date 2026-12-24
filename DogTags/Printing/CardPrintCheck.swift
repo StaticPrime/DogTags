@@ -392,7 +392,9 @@ extension PrintCheck {
         let badger = model(CardPrintSamples.printer())
         check("advice is for this printer, each thing once", badger.advice.count == 6 && Set(badger.advice).count == 6 && badger.advice[0].contains("Seal 0") && badger.way == .atOnce, "\(badger.advice)")
         let turning = model(CardPrintSamples.printer { $0.sides = 1 })
-        check("a printer that doesn't turn cards over prints fronts, then backs", turning.way == .backsAfter && turning.advice.count == 5, "\(turning.advice)")
+        check("a printer that doesn't turn cards over prints fronts, then backs", turning.way == .backsAfter, "\(turning.way)")
+        // Turned over by hand, a back gets the whole ribbon, so its black barcode could be printed with resin.
+        check("and a back that gets the whole ribbon is advised on by it", turning.advice.count == 6 && turning.advice.last?.contains("Resin Black") == true, "\(turning.advice)")
         turning.setPrintsBacksAfter(false)
         check("unless it's not wanted", turning.way == .apart)
         let varies = model(CardPrintSamples.printer { ($0.sides, $0.sidesVary) = (1, true) })
