@@ -17,6 +17,8 @@ enum CardPrintSamples {
         var evidence = PrinterEvidence.driver
         /// Whether anything's known of how its driver prints two sides.
         var knowsSides = true
+        /// Whether its clear coat can leave a wide stripe bare too, as well as the usual one.
+        var hasWideStripe = false
     }
 
     static let modes = ["Partial", "Standard"]
@@ -24,6 +26,10 @@ enum CardPrintSamples {
     static func printer(_ queue: String = "Badger", _ change: (inout Traits) -> Void = { _ in }) -> CardPrinters.Printer {
         var traits = Traits()
         change(&traits)
+        func coats(_ side: String) -> [DriverChoice] {
+            [DriverChoice(id: "\(side)All", title: "Whole card", bare: []), DriverChoice(id: "\(side)NoStripe", title: "All but the magnetic stripe", bare: [.magneticStripe])]
+                + (traits.hasWideStripe ? [DriverChoice(id: "\(side)NoWideStripe", title: "All but a wide magnetic stripe", bare: [.magneticStripe])] : [])
+        }
         let settings = [
             // The dye black ribbon needs another option with it, and the others need it left alone.
             DriverSetting(role: .ribbon, keyword: "BadgeRibbon", choices: DoctorSamples.ribbons + [
@@ -32,10 +38,8 @@ enum CardPrintSamples {
             DriverSetting(role: .black, keyword: "BadgeBlack", choices: [DriverChoice(id: "Over", title: "Resin over color", black: .resinOverColor),
                                                                          DriverChoice(id: "Only", title: "Resin only", black: .resinOnly),
                                                                          DriverChoice(id: "Color", title: "Color only", black: .color)]),
-            DriverSetting(role: .frontCoat, keyword: "BadgeCoat", choices: [DriverChoice(id: "All", title: "Whole card", bare: []),
-                                                                           DriverChoice(id: "NoStripe", title: "All but the magnetic stripe", bare: [.magneticStripe])]),
-            DriverSetting(role: .backCoat, keyword: "BadgeBackCoat", choices: [DriverChoice(id: "BackAll", title: "Whole card", bare: []),
-                                                                              DriverChoice(id: "BackNoStripe", title: "All but the magnetic stripe", bare: [.magneticStripe])]),
+            DriverSetting(role: .frontCoat, keyword: "BadgeCoat", choices: coats("")),
+            DriverSetting(role: .backCoat, keyword: "BadgeBackCoat", choices: coats("Back")),
             // One choice is nothing to choose.
             DriverSetting(role: .quality, keyword: "BadgeSpeed", choices: [DriverChoice(id: "Best", title: "Best")]),
         ] + traits.tracks.map { DriverSetting(role: $0, keyword: "Badge\($0.title.replacingOccurrences(of: " ", with: ""))") }

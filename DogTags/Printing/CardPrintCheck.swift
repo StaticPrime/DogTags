@@ -43,13 +43,13 @@ extension PrintCheck {
         var pages: [String] { sent.flatMap { job in job.pdf.map { pdf in (1...max(pdf.count, 1)).map { PrintCheck.who(pdf.text($0)) } } ?? [] } }
     }
 
-    fileprivate static func who(_ text: String) -> String {
+    static func who(_ text: String) -> String {
         let name = (0..<12).map(PrintBench.name).first { text.contains($0) } ?? "?"
         return "\(name) \(text.contains("Back of") ? "back" : "front")"
     }
 
     /// What the printing system would hand the driver with a print's settings. Nothing is sent.
-    fileprivate static func jobOptions(_ info: NSPrintInfo) -> [String: String] {
+    static func jobOptions(_ info: NSPrintInfo) -> [String: String] {
         var printer: PMPrinter?, text: UnsafeMutablePointer<CChar>?
         guard PMSessionGetCurrentPrinter(OpaquePointer(info.pmPrintSession()), &printer) == noErr, let printer,
               PMPrintSettingsToOptionsWithPrinterAndPageFormat(OpaquePointer(info.pmPrintSettings()), printer, OpaquePointer(info.pmPageFormat()), &text) == noErr, let text else {
@@ -84,7 +84,7 @@ extension PrintCheck {
         }
         let only = UserDefaults.standard.string(forKey: "DTPrintCheckCards")?.components(separatedBy: ",")
         let parts: [(String, () async -> Void)] = [("jobs", checkJobs), ("pages", checkCardPages), ("options", checkCardOptions), ("settings", checkCardSettings),
-                                                   ("backs", checkBacksAfter), ("stripes", checkStripes), ("test card", checkTestCard), ("papers", checkCardPapers),
+                                                   ("backs", checkBacksAfter), ("stripes", checkStripes), ("mishaps", checkCardMishaps), ("test card", checkTestCard), ("papers", checkCardPapers),
                                                    ("sheets", checkSheetPrinters), ("known", checkKnownPrinters), ("many", checkMemory)]
         for (name, part) in parts where only?.contains(name) ?? true {
             // Each starts as a new badge does, with whatever sides it has.
@@ -95,7 +95,7 @@ extension PrintCheck {
         }
     }
 
-    private static func use(_ printer: CardPrinters.Printer?) { CardPrinters.standIn = { _ in printer } }
+    static func use(_ printer: CardPrinters.Printer?) { CardPrinters.standIn = { _ in printer } }
 
     // MARK: Cutting a print into jobs
 
@@ -417,12 +417,12 @@ extension PrintCheck {
     // MARK: Fronts, then backs
 
     /// The sheet that's up on a window, once it's this one.
-    private static func sheet(on window: NSWindow, saying words: String) async -> NSWindow? {
+    static func sheet(on window: NSWindow, saying words: String) async -> NSWindow? {
         _ = await wait(10) { window.attachedSheet != nil && PrintBench.words(in: window.attachedSheet).contains(words) }
         return window.attachedSheet
     }
 
-    private static func gone(from window: NSWindow) async {
+    static func gone(from window: NSWindow) async {
         _ = await wait(10) { window.attachedSheet == nil }
         await settle()
     }
