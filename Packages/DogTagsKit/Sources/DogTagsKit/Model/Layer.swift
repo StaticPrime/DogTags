@@ -389,8 +389,10 @@ extension Layer: Codable {
         blendMode = container.decode(.blendMode, or: .normal)
         isLocked = container.decode(.isLocked, or: false)
         isHidden = container.decode(.isHidden, or: false)
-        channel = container.decode(.channel, or: .color)
         fallback = container.decode(.fallback, or: .leaveOut)
+        // Artwork for a panel that only a newer version knows is no more to be printed in color, unasked, than any other special layer.
+        let isForAnother = (try? container.decode(String.self, forKey: .channel)).map { PrintChannel(rawValue: $0) == nil && !$0.isEmpty } ?? false
+        channel = container.decode(.channel, or: isForAnother && fallback == .leaveOut ? .previewOnly : .color)
         shadow = container.decode(.shadow, or: nil)
         rule = container.decode(.rule, or: nil)
         if case .group = content { refreshGroupBounds() }

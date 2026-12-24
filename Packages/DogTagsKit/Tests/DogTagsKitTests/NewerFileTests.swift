@@ -169,6 +169,19 @@ struct NewerFileTests {
         #expect(design.problems(for: Self.ana).isEmpty)
     }
 
+    // MARK: Panels
+
+    /// Artwork for a panel this version doesn't know is left out, as it would be there without one, unless it's to print in color then.
+    @Test(arguments: [(ChannelFallback.leaveOut, PrintChannel.previewOnly), (.printInColor, .color)])
+    func layersForAnUnknownPanel(_ fallback: ChannelFallback, _ channel: PrintChannel) throws {
+        var design = BadgeDesign.blank()
+        design.front.layers = [Layer(name: "Seal", content: .shape(ShapeContent(kind: .ellipse)), placement: Placement(x: 5, y: 5, width: 10, height: 10),
+                                     channel: .uv, fallback: fallback)]
+        #expect(try reading(design, changing: [(#""channel":"uv""#, #""channel":"infrared""#)]).front.layers.map(\.channel) == [channel])
+        // Damage says nothing about a panel.
+        #expect(try reading(design, changing: [(#""channel":"uv""#, #""channel":7"#)]).front.layers.map(\.channel) == [.color])
+    }
+
     // MARK: The file
 
     @Test func newerFilesSaySo() throws {
