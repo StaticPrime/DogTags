@@ -57,7 +57,7 @@ final class DesignController {
 
     private var interactiveStart: Snapshot?
     /// A continuous edit in progress (see `editContinuously`): its control, and where its undo step's redo leads.
-    private var continuous: (key: String, after: SnapshotRef)?
+    private var continuous: (key: String, after: SnapshotRef, saves: Int)?
     private var continuousTimer: Timer?
     /// Whether a control is being dragged (see `beginContinuousGesture`), so its changes go on as one step.
     private var isInContinuousGesture = false
@@ -289,10 +289,11 @@ final class DesignController {
     /// the drag ends: see `beginContinuousGesture`) or anything else is edited, move that step on instead of adding
     /// steps of their own. So undo takes the whole change back, whenever it's chosen.
     ///
-    /// When macOS saves the badge in the middle, what's changed from there is a step of its own. A step is what tells the
+    /// When the badge is saved in the middle, what's changed from the moment the save begins is a step of its own. A step is what tells the
     /// badge there's more to save, both as it's made and as it's undone.
     func editContinuously(_ actionName: String, key: String, update: DesignUpdate = .content, _ edit: (inout BadgeDesign) -> Void) {
-        if let pending = continuous, pending.key == key, document?.hasUnautosavedChanges != false {
+        let saves = document?.savesBegun ?? 0
+        if let pending = continuous, pending.key == key, pending.saves == saves, document?.hasUnautosavedChanges != false {
             var design = self.design
             edit(&design)
             store(design)
@@ -309,7 +310,7 @@ final class DesignController {
             repairSelection()
             let after = SnapshotRef(snapshot)
             record(before: before, after: after, actionName: actionName, update: update)
-            continuous = (key, after)
+            continuous = (key, after, saves)
             notify(update.union(.selection))
         }
         continuousTimer?.invalidate()

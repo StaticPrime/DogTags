@@ -1,5 +1,6 @@
 import AppKit
 import DogTagsKit
+import os
 
 /// A badge window's model: the design, the pictures it keeps, and file handling.
 @objc(BadgeDocument)
@@ -78,6 +79,7 @@ final class BadgeDocument: NSDocument {
         assets = file.assets
         missingAssets = file.missingAssets
         history = file.history
+        savedHistory = file.history
         isMissingRecords = file.isMissingRecords
         isFromNewerVersion = file.isFromNewerVersion
         undoManager?.removeAllActions()
@@ -136,22 +138,82 @@ final class BadgeDocument: NSDocument {
         alert.beginSheetModal(for: window)
     }
 
-    /// True while macOS autosaves: text being typed stays in its editor until the person finishes.
-    private var isAutosaving = false
+    /// The badge as it was when a save began. With hundreds of photos a badge takes seconds to write, so that's done off the main
+    /// thread, from this, while the person goes on looking around. (AppKit has an edit made meanwhile wait for the file.)
+    private nonisolated struct Snapshot: Sendable {
+        var design: BadgeDesign
+        var assets: AssetStore
+        var history: PrintHistory
+
+        func data() throws -> Data { try BadgeFile.write(design, assets: assets.keeping(design.assetIDs), history: history) }
+    }
+    private var snapshot: Snapshot { Snapshot(design: design, assets: assets, history: history) }
+    /// What the saves going on are to write.
+    private let saving = OSAllocatedUnfairLock<Snapshot?>(initialState: nil)
+    private var savesGoingOn = 0
+    /// How many saves have begun. What's changed after one isn't in its file.
+    private(set) var savesBegun = 0
 
     override func save(to url: URL, ofType typeName: String, for saveOperation: NSDocument.SaveOperationType,
                        completionHandler: @escaping (Error?) -> Void) {
-        isAutosaving = saveOperation == .autosaveInPlaceOperation || saveOperation == .autosaveElsewhereOperation
+        // While macOS autosaves, text being typed stays in its editor until the person finishes.
+        let isAutosaving = saveOperation == .autosaveInPlaceOperation || saveOperation == .autosaveElsewhereOperation
             || saveOperation == .autosaveAsOperation
+        if !isAutosaving { onWillSave?() }
+        savesGoingOn += 1
         super.save(to: url, ofType: typeName, for: saveOperation) { [weak self] error in
-            self?.isAutosaving = false
+            if let self {
+                savesGoingOn -= 1
+                if savesGoingOn == 0 { saving.withLock { $0 = nil } }
+            }
             completionHandler(error)
         }
     }
 
-    override func data(ofType typeName: String) throws -> Data {
-        if !isAutosaving { onWillSave?() }
-        return try BadgeFile.write(design, assets: assets.keeping(design.assetIDs), history: history)
+    /// Asked as a save begins, which can be a moment after `save`: what's changed later counts as not saved. So what's written is the
+    /// badge as it is now.
+    override func changeCountToken(for saveOperation: NSDocument.SaveOperationType) -> Any {
+        let snapshot = snapshot
+        if savesGoingOn > 0 { saving.withLock { $0 = snapshot } }
+        savesBegun += 1
+        return super.changeCountToken(for: saveOperation)
+    }
+
+    override func canAsynchronouslyWrite(to url: URL, ofType typeName: String, for saveOperation: NSDocument.SaveOperationType) -> Bool {
+        saving.withLock { $0 != nil }
+    }
+
+    nonisolated override func data(ofType typeName: String) throws -> Data {
+        if let snapshot = saving.withLock({ $0 }) {
+            // What's being written is safe from what's done next.
+            unblockUserInteraction()
+            return try snapshot.data()
+        }
+        // Not a save: a badge being duplicated, say.
+        let snapshot = MainActor.assumeIsolated {
+            onWillSave?()
+            return self.snapshot
+        }
+        return try snapshot.data()
+    }
+
+    // MARK: Unsaved changes
+
+    /// The history as it is in the file.
+    private var savedHistory = PrintHistory()
+
+    /// Undoing an edit from before the last save counts as one change less, and with a print's one more that comes to none: the badge
+    /// would close without saving. So while the history isn't what's in the file there's always a change left.
+    override func updateChangeCount(_ change: NSDocument.ChangeType) {
+        super.updateChangeCount(change)
+        if change == .changeCleared { savedHistory = history }
+        if [.changeDone, .changeUndone, .changeRedone].contains(change), !hasUnautosavedChanges, history != savedHistory { super.updateChangeCount(.changeDone) }
+    }
+
+    /// After a save. The history can have changed while the file was written.
+    override func updateChangeCount(withToken changeCountToken: Any, for saveOperation: NSDocument.SaveOperationType) {
+        if let written = saving.withLock({ $0?.history }) { savedHistory = written }
+        super.updateChangeCount(withToken: changeCountToken, for: saveOperation)
     }
 
     // MARK: Print history
@@ -162,26 +224,8 @@ final class BadgeDocument: NSDocument {
         edit(&changed)
         guard changed != history else { return }
         history = changed
-        isHistoryUnsaved = true
         updateChangeCount(.changeDone)
         for case let window as BadgeWindowController in windowControllers { window.controller.notify(.data) }
-    }
-
-    /// Whether the history has changed since the last save.
-    private var isHistoryUnsaved = false
-
-    /// Undoing an edit from before the last save counts as one change less, and with a print's one more that comes to none: the badge
-    /// would close without saving. So while the history is unsaved there's always a change left.
-    override func updateChangeCount(_ change: NSDocument.ChangeType) {
-        super.updateChangeCount(change)
-        if change == .changeCleared { isHistoryUnsaved = false }
-        if isHistoryUnsaved, [.changeDone, .changeUndone, .changeRedone].contains(change), !hasUnautosavedChanges { super.updateChangeCount(.changeDone) }
-    }
-
-    /// After a save.
-    override func updateChangeCount(withToken changeCountToken: Any, for saveOperation: NSDocument.SaveOperationType) {
-        isHistoryUnsaved = false
-        super.updateChangeCount(withToken: changeCountToken, for: saveOperation)
     }
 
     // MARK: Names

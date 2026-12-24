@@ -45,6 +45,7 @@ enum DocumentCheck {
         await checkNewerFile(in: folder)
         await checkDamagedFiles(from: url, in: folder)
         await checkSaving(url)
+        await checkLargeBadge(in: folder)
 
         for document in documents.documents { document.close() }
         await pause(0.3)
@@ -301,6 +302,100 @@ enum DocumentCheck {
         document.close()
     }
 
+    /// A badge with hundreds of photos is written while the person goes on working, and what they change meanwhile isn't lost.
+    private static func checkLargeBadge(in folder: URL) async {
+        var assets = AssetStore(), data = BadgeData(fields: [DataField(name: "Photo", kind: .picture)])
+        for index in 0..<40 {
+            // Like a photo's bytes, these can't be made smaller.
+            var bytes = Data(count: 4_000_000)
+            bytes.withUnsafeMutableBytes { arc4random_buf($0.baseAddress, $0.count) }
+            var record = BadgeRecord()
+            record.pictures[data.fields[0].id] = RecordPicture(asset: assets.add(bytes, fileExtension: "jpg"), pixelWidth: 3000, pixelHeight: 4000)
+            data.records.append(record)
+            if index == 0 { await pause(0.01) }
+        }
+        var design = BadgeDesign.blank()
+        design.data = data
+        let document = BadgeDocument(design: design, assets: assets), url = folder.appendingPathComponent("Large.dogtags")
+        NSDocumentController.shared.addDocument(document)
+        document.makeWindowControllers()
+        document.showWindows()
+        defer { document.close() }
+        guard let window = document.windowControllers.first as? BadgeWindowController else { return check(false, "the large badge has a window") }
+        await pause(0.5)
+        document.updateChangeCount(.changeDone)
+        endEvent()
+        await pause(0.3)
+
+        /// What happens on the main thread while the badge is saved.
+        final class Pace {
+            var last = ProcessInfo.processInfo.systemUptime, longest = 0.0
+            var whileWriting: (() -> Void)?
+
+            func tick() {
+                let now = ProcessInfo.processInfo.systemUptime
+                longest = max(longest, now - last)
+                last = now
+            }
+        }
+        func watched(_ begun: Int, _ pace: Pace, _ work: () async -> (any Error)?) async -> (error: (any Error)?, took: Double) {
+            let started = pace.last
+            let timer = Timer.scheduledTimer(withTimeInterval: 0.005, repeats: true) { _ in
+                MainActor.assumeIsolated {
+                    pace.tick()
+                    guard document.savesBegun > begun else { return }
+                    pace.whileWriting?()
+                    pace.whileWriting = nil
+                }
+            }
+            let error = await work()
+            timer.invalidate()
+            pace.tick()
+            return (error, pace.last - started)
+        }
+        let calm = Pace()
+        let kept = await watched(document.savesBegun, calm) {
+            await withCheckedContinuation { continuation in document.autosave(withImplicitCancellability: false) { continuation.resume(returning: $0) } }
+        }
+        let draft = document.autosavedContentsFileURL.flatMap { try? Data(contentsOf: $0) }.flatMap { try? BadgeFile.read($0) }
+        check(kept.error == nil && draft?.assets.files.count == 40, "an untitled badge with many photos is autosaved")
+        check(calm.longest < max(0.1, kept.took / 3), String(format: "…without stopping the app (%.2f s, the longest pause %.3f s)", kept.took, calm.longest))
+
+        let controller = window.controller!
+        func drag(to position: Double) {
+            controller.editContinuously("Move Guide", key: "check.guide") { $0.guides = [Guide(axis: .horizontal, position: position)] }
+            endEvent()
+        }
+        controller.beginContinuousGesture()
+        drag(to: 10)
+        await pause(0.1)
+        // AppKit looks at the file for a change as the next event comes, which it can't while the file is being written.
+        endEvent()
+        await pause(0.1)
+        let busy = Pace()
+        var hasDragged = false
+        busy.whileWriting = {
+            hasDragged = true
+            drag(to: 20)
+        }
+        let error = await watched(document.savesBegun, busy) { await save(document, to: url, .saveAsOperation) }.error
+        check(error == nil && hasDragged, "a drag can go on while the badge is saved")
+        let written = (try? Data(contentsOf: url)).flatMap { try? BadgeFile.read($0) }
+        check(written?.design.guides.map(\.position) == [10] && written?.assets.files.count == 40, "the file has the badge as it was when the save began")
+        await pause(0.1)
+        check(document.hasUnautosavedChanges && document.design.guides.map(\.position) == [20], "what was changed meanwhile still needs saving")
+        controller.stopContinuousEdit()
+        document.undoManager?.undo()
+        await pause(0.1)
+        check(document.design.guides.map(\.position) == [10] && !document.hasUnautosavedChanges, "and undoing it leads back to what was saved")
+        document.undoManager?.redo()
+        await pause(0.1)
+        let again = await save(document, to: url, .autosaveInPlaceOperation)
+        let last = (try? Data(contentsOf: url)).flatMap { try? BadgeFile.read($0) }
+        check(again == nil && last?.design.guides.map(\.position) == [20] && !document.hasUnautosavedChanges, "the next autosave has it")
+        try? FileManager.default.removeItem(at: url)
+    }
+
     // MARK: Helpers
 
     /// Opens a file as File ▸ Open does.
@@ -321,6 +416,12 @@ enum DocumentCheck {
         await withCheckedContinuation { continuation in
             document.save(to: url, ofType: BadgeFile.typeIdentifier, for: operation) { continuation.resume(returning: $0) }
         }
+    }
+
+    /// Undo steps, which count as changes, end with the event they were made in. Timers aren't events.
+    private static func endEvent() {
+        if let event = NSEvent.otherEvent(with: .applicationDefined, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil,
+                                          subtype: 0, data1: 0, data2: 0) { NSApp.postEvent(event, atStart: false) }
     }
 
     private static func pause(_ seconds: Double) async {
