@@ -17,20 +17,51 @@ public struct CardRaster: Hashable, Sendable {
         self.origin = origin
     }
 
-    // PLACEHOLDER (panels worker)
     /// A card (in millimeters) centered on a paper (in points, turned the way the card is), in whole dots.
+    ///
+    /// The card's corner is on the dot nearest to where centering puts it, so everything is on the same dots as when the card is
+    /// drawn alone. A card can be larger than the paper: a CR80 is 637.6 dots wide at 300 to the inch, on paper of 636. A size no
+    /// picture can have gives a page of no dots, which nothing can be drawn on.
     public init(card: CGSize, paper: CGSize, dotsPerInch: Double) {
-        self.init(width: 0, height: 0, dotsPerInch: dotsPerInch, origin: .zero)
+        let width = Self.dots(paper.width * dotsPerInch / 72), height = Self.dots(paper.height * dotsPerInch / 72)
+        guard width > 0, height > 0 else {
+            self.init(width: 0, height: 0, dotsPerInch: dotsPerInch, origin: .zero)
+            return
+        }
+        func corner(_ page: Int, _ length: CGFloat) -> Double {
+            let dots = ((Double(page) - Units.pixels(fromMillimeters: length, dpi: dotsPerInch)) / 2).rounded()
+            return dots.isFinite ? dots * Units.millimetersPerInch / dotsPerInch : 0
+        }
+        self.init(width: width, height: height, dotsPerInch: dotsPerInch, origin: CGPoint(x: corner(width, card.width), y: corner(height, card.height)))
     }
 
-    // PLACEHOLDER (panels worker)
-    /// The card alone, with `bleed` millimeters all round.
+    /// The card alone, with `bleed` millimeters all round, each in whole dots.
     public init(card: CGSize, bleed: Double = 0, dotsPerInch: Double) {
-        self.init(width: 0, height: 0, dotsPerInch: dotsPerInch, origin: .zero)
+        let edge = bleed.isFinite && bleed > 0 ? Units.pixels(fromMillimeters: bleed, dpi: dotsPerInch).rounded() : 0
+        let width = Self.dots(Units.pixels(fromMillimeters: card.width, dpi: dotsPerInch).rounded() + edge * 2)
+        let height = Self.dots(Units.pixels(fromMillimeters: card.height, dpi: dotsPerInch).rounded() + edge * 2)
+        guard width > 0, height > 0 else {
+            self.init(width: 0, height: 0, dotsPerInch: dotsPerInch, origin: .zero)
+            return
+        }
+        let corner = edge * Units.millimetersPerInch / dotsPerInch
+        self.init(width: width, height: height, dotsPerInch: dotsPerInch, origin: CGPoint(x: corner, y: corner))
     }
 
     /// The page's size in points, as it's drawn in a print.
     public var pointSize: CGSize { CGSize(width: Double(width) * 72 / dotsPerInch, height: Double(height) * 72 / dotsPerInch) }
+
+    /// A whole number of dots a picture can have along an edge, 0 when it can't.
+    private static func dots(_ length: Double) -> Int {
+        let dots = length.rounded()
+        return dots >= 1 && dots <= Double(CardRenderer.largestImage) ? Int(dots) : 0
+    }
+
+    /// Whether a picture can be made of it.
+    var isDrawable: Bool {
+        let edges = 1...CardRenderer.largestImage
+        return edges.contains(width) && edges.contains(height) && dotsPerInch.isFinite && dotsPerInch > 0 && origin.x.isFinite && origin.y.isFinite
+    }
 }
 
 /// A side taken apart into what each panel prints, a picture for each, all the same size.
@@ -49,21 +80,181 @@ public struct CardPanels: Sendable {
 
 /// Makes the pages card printers are sent, deciding every dot: resin black layers and barcodes come out in resin with hard edges,
 /// and photos' shadows stay off the resin panel.
+///
+/// What the ribbon has decides where layers go:
+///
+/// - **Color and resin:** resin layers go to the resin panel and all others to the color ones. Resin prints last, on top, so it's
+///   left out wherever an opaque color layer covers it, and the card looks as designed. See `RenderInk` for what one shade of ink
+///   makes of a resin layer's own colors, pictures and fading.
+/// - **Color without resin**, or with the driver's black set to color: resin layers print with the color panels in pure black, their
+///   edges just as hard.
+/// - **Resin alone:** everything prints in it, pictures and light colors as patterns of dots.
+/// - **Dye black:** everything prints in shades of gray, resin layers in pure black.
+/// - **Nothing** (a side the ribbon has no panels for): it's drawn as for color and resin. What a printer does with it is its
+///   driver's business, and a blank page would only waste the card.
+///
+/// Work that isn't on the main thread is fine: everything here can be called from any.
 public enum CardComposer {
-    // PLACEHOLDER (panels worker)
-    /// A side taken apart by panel.
-    public static func panels(_ side: SideKind, of design: BadgeDesign, assets: AssetStore, plan: CardPlan, raster: CardRaster, bleed: Double = 0) -> CardPanels? { nil }
+    /// A side taken apart by panel. Layers for special panels (UV, the clear coat, metallic) each get their own here, whatever the
+    /// ribbon and their fallback. There's a picture for every panel that a layer is for, and always one for color.
+    public static func panels(_ side: SideKind, of design: BadgeDesign, assets: AssetStore, plan: CardPlan, raster: CardRaster, bleed: Double = 0) -> CardPanels? {
+        let card = PanelDrawing(side, of: design, assets: assets, raster: raster, bleed: bleed)
+        let ribbon = RibbonUse(plan, side: side)
+        guard let color = card.draw(ribbon.color, hasSpecial: true) else { return nil }
+        var others: [Panel: CGImage] = [:]
+        if let resin = ribbon.resin, let ink = card.ink(resin, hasSpecial: true) {
+            others[.resinBlack] = PanelPixels.image(grays: ink, width: raster.width)
+        }
+        if ribbon.isGray, let dots = DotBuffer(color) {
+            others[.dyeBlack] = PanelPixels.image(grays: PanelPixels.grays(of: dots), width: raster.width)
+            PanelPixels.clear(dots)
+        }
+        for channel in card.specialChannels {
+            guard let panel = Panel(channel), let drawing = card.draw(.special(channel), hasSpecial: true), let dots = DotBuffer(drawing) else { continue }
+            others[panel] = PanelPixels.image(grays: PanelPixels.grays(of: dots), width: raster.width)
+        }
+        return color.makeImage().map { CardPanels(color: $0, others: others) }
+    }
 
-    // PLACEHOLDER (panels worker)
     /// The one picture of a side a maker's driver is sent: pure black where resin prints, and nothing else dark enough to be taken for it.
-    public static func page(_ side: SideKind, of design: BadgeDesign, assets: AssetStore, plan: CardPlan, raster: CardRaster, bleed: Double = 0) -> CGImage? { nil }
+    ///
+    /// Whether color goes under the resin is up to the driver's own setting, since both are the same picture. Special layers print in
+    /// color or not at all, as their fallback says. Off the card and its bleed it's white. When the driver's rule for resin isn't
+    /// known, or it's set to print black with the color panels, nothing is lifted.
+    public static func page(_ side: SideKind, of design: BadgeDesign, assets: AssetStore, plan: CardPlan, raster: CardRaster, bleed: Double = 0) -> CGImage? {
+        drawPage(side, of: design, assets: assets, plan: plan, raster: raster, bleed: bleed)?.makeImage()
+    }
+
+    /// The page, still open to change.
+    static func drawPage(_ side: SideKind, of design: BadgeDesign, assets: AssetStore, plan: CardPlan, raster: CardRaster, bleed: Double = 0) -> CGContext? {
+        let card = PanelDrawing(side, of: design, assets: assets, raster: raster, bleed: bleed)
+        let ribbon = RibbonUse(plan, side: side)
+        // A ribbon with only resin leaves the color panels empty, and so the page white.
+        guard let page = card.draw(ribbon.color, hasSpecial: false), let dots = DotBuffer(page) else { return nil }
+        if ribbon.isGray { PanelPixels.turnGray(dots) }
+        if ribbon.lifts, let rule = plan.resin {
+            let kept = card.exactFrames.map { ($0, PanelPixels.copy($0, of: dots)) }
+            PanelPixels.lift(dots, by: rule)
+            for (frame, copy) in kept { PanelPixels.paste(copy, in: frame, of: dots) }
+        }
+        if let resin = ribbon.resin {
+            guard let ink = card.ink(resin, hasSpecial: false) else { return nil }
+            PanelPixels.paint(ink, 0xFF00_0000, on: dots)
+        }
+        return page
+    }
 }
 
-/// Pictures a card as a printer will make it.
-public enum PrintSimulator {
-    // PLACEHOLDER (panels worker)
-    /// A side as it will come out: the page the printer is sent, split into panels the way its driver does it, with dyes' softer colors,
-    /// solid resin, the bare edge and whatever the ribbon can't print left out. With `panel`, what that panel alone puts on the card.
-    public static func image(of side: SideKind, in design: BadgeDesign, assets: AssetStore, plan: CardPlan, dotsPerInch: Double? = nil,
-                             panel: Panel? = nil) -> CGImage? { nil }
+/// What a ribbon's panels are used for on a side.
+struct RibbonUse {
+    /// What's drawn for the color panels, or the dye black one.
+    var color = RenderPanel.Use.nothing
+    /// What's drawn for the resin panel; nil when the ribbon has none, or it isn't used.
+    var resin: RenderPanel.Use?
+    /// Whether what's drawn as color prints in shades of gray.
+    var isGray = false
+    /// Whether the driver would take dark colors for resin.
+    var lifts = false
+
+    init(_ plan: CardPlan, side: SideKind) {
+        let named = plan.panels(on: side)
+        let ribbon = named.isDisjoint(with: [.color, .resinBlack, .dyeBlack]) ? [.color, .resinBlack] : named
+        let hasDye = ribbon.contains(.color) || ribbon.contains(.dyeBlack)
+        if hasDye {
+            let usesResin = ribbon.contains(.resinBlack) && plan.black != .color
+            color = .color(resin: usesResin)
+            resin = usesResin ? .resin(everything: false) : nil
+            isGray = !ribbon.contains(.color)
+            lifts = usesResin
+        } else {
+            resin = .resin(everything: true)
+        }
+    }
+}
+
+/// A side being drawn a panel at a time on the dots of a page.
+struct PanelDrawing {
+    private let side: SideKind
+    private let design: BadgeDesign
+    private let assets: AssetStore
+    private let raster: CardRaster
+    private let bleed: Double
+
+    init(_ side: SideKind, of design: BadgeDesign, assets: AssetStore, raster: CardRaster, bleed: Double) {
+        self.side = side
+        self.design = design
+        self.assets = assets
+        self.raster = raster
+        self.bleed = bleed.isFinite ? max(bleed, 0) : 0
+    }
+
+    private var dotsPerMillimeter: Double { raster.dotsPerInch / Units.millimetersPerInch }
+
+    /// Draws what a panel prints on white. `hasSpecial` says special layers are on panels of their own.
+    func draw(_ use: RenderPanel.Use, hasSpecial: Bool) -> CGContext? {
+        let panel = RenderPanel(use: use, hasSpecial: hasSpecial)
+        guard raster.isDrawable,
+              let context = CGContext(data: nil, width: raster.width, height: raster.height, bitsPerComponent: 8, bytesPerRow: 0, space: RenderPaint.sRGB,
+                                      bitmapInfo: CGImageAlphaInfo.noneSkipFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue) else { return nil }
+        context.setFillColor(RenderPaint.color(.white))
+        context.fill(CGRect(x: 0, y: 0, width: raster.width, height: raster.height))
+        context.interpolationQuality = .high
+        context.setShouldAntialias(panel.isSoft)
+        context.translateBy(x: 0, y: CGFloat(raster.height))
+        context.scaleBy(x: dotsPerMillimeter, y: -dotsPerMillimeter)
+        context.translateBy(x: raster.origin.x, y: raster.origin.y)
+        var options = RenderOptions.print
+        options.dotsPerInch = raster.dotsPerInch
+        // The card's edges are seldom between two dots. It's drawn to the end of the ones they're on, so they aren't left pale.
+        let edges = onDots(design.bounds.insetBy(dx: -bleed, dy: -bleed)) { $0.rounded(.down) } _: { $0.rounded(.up) }
+        let radius = design.stock.cornerRadius.isFinite && design.stock.cornerRadius > 0 ? design.stock.cornerRadius + bleed : 0
+        CardRenderer.draw(side, of: design, assets: assets, in: context, options: options, panel: panel,
+                          outline: RenderShapes.roundedRect(edges, radius: radius), reach: edges)
+        return context
+    }
+
+    /// The dots a panel of resin prints: 0 for ink and 255 for none.
+    func ink(_ use: RenderPanel.Use, hasSpecial: Bool) -> [UInt8]? {
+        guard let drawing = draw(use, hasSpecial: hasSpecial), let dots = DotBuffer(drawing) else { return nil }
+        var grays = PanelPixels.grays(of: dots)
+        PanelPixels.dither(&grays, width: raster.width)
+        return grays
+    }
+
+    /// A rectangle on the card with its edges moved to dots.
+    private func onDots(_ rect: CGRect, _ near: (Double) -> Double, _ far: (Double) -> Double) -> CGRect {
+        let slack = 0.001, scale = dotsPerMillimeter
+        // Dots are counted from the page's corner.
+        func edge(_ value: Double, _ origin: Double, _ round: (Double) -> Double, _ slack: Double) -> Double {
+            round((value + origin) * scale + slack) / scale - origin
+        }
+        let left = edge(rect.minX, raster.origin.x, near, slack), right = edge(rect.maxX, raster.origin.x, far, -slack)
+        let top = edge(rect.minY, raster.origin.y, near, slack), bottom = edge(rect.maxY, raster.origin.y, far, -slack)
+        return CGRect(x: left, y: top, width: right - left, height: bottom - top)
+    }
+
+    /// The special panels that some layer of the side is for.
+    var specialChannels: [PrintChannel] {
+        var found = Set<PrintChannel>()
+        func look(_ layers: [Layer], in group: RenderChannel) {
+            for layer in layers where !layer.isHidden && layer.channel != .previewOnly {
+                let own = group.inside(layer)
+                if layer.group != nil { look(layer.children, in: own) } else { found.insert(own.channel) }
+            }
+        }
+        look(design[side].layers, in: RenderChannel())
+        return PrintChannel.allCases.filter { $0.isSpecial && found.contains($0) }
+    }
+
+    /// Where dark shades are to reach the driver as they are, in dots from the page's top-left corner: a test card's steps, which
+    /// show what the driver takes for resin.
+    var exactFrames: [CGRect] {
+        let page = CGRect(x: 0, y: 0, width: raster.width, height: raster.height)
+        return design[side].allLayers.filter { TestCard.isExact($0) }.map { layer in
+            let box = layer.placement.boundingBox.offsetBy(dx: raster.origin.x, dy: raster.origin.y)
+            let frame = CGRect(x: (box.minX * dotsPerMillimeter).rounded(), y: (box.minY * dotsPerMillimeter).rounded(),
+                               width: (box.width * dotsPerMillimeter).rounded(), height: (box.height * dotsPerMillimeter).rounded())
+            return frame.intersection(page)
+        }.filter { !$0.isNull && !$0.isEmpty }
+    }
 }

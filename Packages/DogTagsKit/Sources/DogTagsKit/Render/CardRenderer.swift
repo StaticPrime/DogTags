@@ -14,6 +14,12 @@ public struct RenderOptions: Sendable {
     public var omittedLayers: Set<LayerID>
     /// Draw layers marked preview only (on screen, yes; when printing, no).
     public var includesPreviewOnly: Bool
+    /// Draw layers for a panel only some card printers have (UV, clear coat, metallic) even when they're to be left out
+    /// without one (on screen, yes; when printing, no). The ones that print in color instead are always drawn.
+    public var includesLeftOut: Bool
+    /// Draw resin black layers in pure black, whatever color they have, for a printer whose driver finds its blacks by itself
+    /// in a way that isn't known. White in them stays white, and pictures and light shades are drawn as they are.
+    public var drawsResinAsBlack: Bool
     /// Draw pictures from copies sized to the destination's pixels, and PDF artwork as bitmaps of that size, so big
     /// photos and detailed artwork don't slow the canvas down. Off for printing and PDFs, which get pictures at a
     /// print resolution and artwork as vectors.
@@ -25,13 +31,15 @@ public struct RenderOptions: Sendable {
     public var dotsPerInch: Double?
 
     public init(drawsBackground: Bool = true, clipsToCard: Bool = true, bleed: Double = 0, omittedLayers: Set<LayerID> = [],
-                includesPreviewOnly: Bool = true, screenSizedPictures: Bool = false,
-                showsPlaceholders: Bool = true, dotsPerInch: Double? = nil) {
+                includesPreviewOnly: Bool = true, includesLeftOut: Bool = true, drawsResinAsBlack: Bool = false,
+                screenSizedPictures: Bool = false, showsPlaceholders: Bool = true, dotsPerInch: Double? = nil) {
         self.drawsBackground = drawsBackground
         self.clipsToCard = clipsToCard
         self.bleed = bleed
         self.omittedLayers = omittedLayers
         self.includesPreviewOnly = includesPreviewOnly
+        self.includesLeftOut = includesLeftOut
+        self.drawsResinAsBlack = drawsResinAsBlack
         self.screenSizedPictures = screenSizedPictures
         self.showsPlaceholders = showsPlaceholders
         self.dotsPerInch = dotsPerInch
@@ -40,7 +48,7 @@ public struct RenderOptions: Sendable {
     /// For the screen.
     public static let screen = RenderOptions(screenSizedPictures: true)
     /// For printing and exporting.
-    public static let print = RenderOptions(includesPreviewOnly: false, showsPlaceholders: false)
+    public static let print = RenderOptions(includesPreviewOnly: false, includesLeftOut: false, showsPlaceholders: false)
 }
 
 /// Draws badges: one renderer for the canvas, thumbnails, exported pictures and PDFs, and printing.
@@ -54,21 +62,29 @@ public enum CardRenderer {
     /// top-left corner and y running down (the caller sets that up).
     public static func draw(_ side: SideKind, of design: BadgeDesign, assets: AssetStore, in context: CGContext,
                             options: RenderOptions = .screen) {
-        let card = design[side]
-        let trim = design.bounds
         let bleed = options.bleed.isFinite ? max(options.bleed, 0) : 0
+        let trim = design.bounds
+        let outline = RenderShapes.cardOutline(trim, cornerRadius: design.stock.cornerRadius, bleed: bleed)
+        draw(side, of: design, assets: assets, in: context, options: options, panel: nil, outline: outline,
+             reach: trim.insetBy(dx: -bleed, dy: -bleed))
+    }
+
+    /// Draws a side, or with `panel`, only what that panel of a card printer's ribbon is for. `outline` is the card with its
+    /// bleed, which the drawing is clipped to when the options say so, and `reach` how far its background goes.
+    static func draw(_ side: SideKind, of design: BadgeDesign, assets: AssetStore, in context: CGContext, options: RenderOptions,
+                     panel: RenderPanel?, outline: CGPath, reach: CGRect) {
+        let card = design[side]
         context.saveGState()
         defer { context.restoreGState() }
         if options.clipsToCard {
-            context.addPath(RenderShapes.cardOutline(trim, cornerRadius: design.stock.cornerRadius, bleed: bleed))
+            context.addPath(outline)
             context.clip()
         }
-        if options.drawsBackground {
+        if options.drawsBackground, let background = panel.map({ $0.background(card.background) }) ?? card.background {
             // A gradient runs across the card itself and carries on into the bleed.
-            let outer = trim.insetBy(dx: -bleed, dy: -bleed)
-            RenderPaint.fill(card.background, path: CGPath(rect: outer, transform: nil), frame: trim, in: context)
+            RenderPaint.fill(background, path: CGPath(rect: reach, transform: nil), frame: design.bounds, in: context)
         }
-        let pass = RenderPass(context: context, assets: assets, options: options, fields: FieldIndex.index(for: design.data.fields))
+        let pass = RenderPass(context: context, assets: assets, options: options, fields: FieldIndex.index(for: design.data.fields), panel: panel)
         for layer in card.layers { RenderLayers.draw(layer, pass: pass) }
     }
 

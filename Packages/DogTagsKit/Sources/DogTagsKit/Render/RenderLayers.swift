@@ -8,37 +8,92 @@ struct RenderPass {
     let options: RenderOptions
     /// The badge's fields: only a name in braces that's one of theirs stands for a value.
     var fields: FieldIndex?
+    /// The one panel of a card printer's ribbon being drawn; nil draws everything as it looks.
+    var panel: RenderPanel?
+    /// The panel that the group being drawn is for, which its layers follow when they name none of their own.
+    var channel = RenderChannel()
+    /// Whether an opaque layer here hides what's under it: false in a group that's faded or blended.
+    var covers = true
+}
+
+/// Which panel prints a layer, and what becomes of it without one.
+struct RenderChannel: Equatable {
+    var channel = PrintChannel.color
+    var fallback = ChannelFallback.leaveOut
+
+    /// A layer's own, or in a group, the group's when its own is color.
+    func inside(_ layer: Layer) -> RenderChannel {
+        layer.channel == .color ? self : RenderChannel(channel: layer.channel, fallback: layer.fallback)
+    }
 }
 
 /// Drawing layers: each placed, faded, blended and shadowed as a whole, groups included.
 enum RenderLayers {
-    /// Whether a layer is drawn at all: not hidden, not left out, and not preview only when those are left out.
-    static func isDrawn(_ layer: Layer, options: RenderOptions) -> Bool {
-        !layer.isHidden && !options.omittedLayers.contains(layer.id) && (options.includesPreviewOnly || layer.channel != .previewOnly)
+    /// Whether a layer is drawn at all: not hidden, not left out, and not preview only when those are left out. A group is, even
+    /// one for a panel that isn't drawn: layers in it can be for others.
+    static func isDrawn(_ layer: Layer, pass: RenderPass) -> Bool {
+        let options = pass.options
+        guard !layer.isHidden, !options.omittedLayers.contains(layer.id), options.includesPreviewOnly || layer.channel != .previewOnly else {
+            return false
+        }
+        let own = pass.channel.inside(layer)
+        return layer.group != nil || options.includesLeftOut || !own.channel.isSpecial || own.fallback == .printInColor || pass.panel != nil
     }
 
-    /// Draws a layer in a context set up in card millimeters (y down).
+    /// Draws a layer in a context set up in card millimeters (y down): as it looks, or what of it the pass's panel prints.
+    static func draw(_ layer: Layer, pass: RenderPass) {
+        guard isDrawn(layer, pass: pass) else { return }
+        var layer = layer, pass = pass
+        let own = pass.channel.inside(layer)
+        if layer.group != nil {
+            pass.covers = pass.covers && RenderInk.isOpaque(layer.opacity) && layer.blendMode == .normal
+            pass.channel = own
+            if let panel = pass.panel, !panel.isColor { layer.simplifyForInk() }
+            draw(layer, as: .asItLooks, pass: pass)
+            return
+        }
+        let part: RenderPart
+        if let panel = pass.panel {
+            guard let named = panel.part(of: own) else { return }
+            part = named
+        } else {
+            part = pass.options.drawsResinAsBlack && own.channel == .resinBlack ? .ink(isHard: false) : .asItLooks
+        }
+        switch part {
+        case .asItLooks:
+            break
+        case .cover:
+            guard pass.covers, layer.blendMode == .normal, RenderInk.isOpaque(layer.opacity) else { return }
+            layer.shadow = nil
+        case .ink, .under:
+            layer.simplifyForInk()
+            // Fading makes a pattern of dots, which letters and bars are too fine for.
+            if layer.text != nil || layer.barcode != nil, layer.opacity >= RenderInk.half { layer.opacity = 1 }
+        }
+        draw(layer, as: part, pass: pass)
+    }
+
+    /// Draws part of a layer with its opacity, blending and shadow.
     ///
     /// A layer that's faded, blended or shadowed is drawn whole into a transparency layer first, so a shape's fill and
     /// stroke, a text's letters or a group's layers combine before they fade or blend with what's under them, and cast
     /// one shadow. A layer that paints just once (a filled shape, a picture) fades and blends its single paint instead,
     /// which looks the same and costs far less.
-    static func draw(_ layer: Layer, pass: RenderPass) {
-        guard isDrawn(layer, options: pass.options) else { return }
+    private static func draw(_ layer: Layer, as part: RenderPart, pass: RenderPass) {
         let opacity = RenderPaint.unitValue(layer.opacity, or: 1)
         guard opacity > 0 else { return }
         let shadow = layer.shadow.flatMap { $0.color.alpha > 0 ? $0 : nil }
         let context = pass.context
         guard opacity < 1 || layer.blendMode != .normal || shadow != nil else {
-            drawContent(layer, pass: pass)
+            drawContent(layer, as: part, pass: pass)
             return
         }
         context.saveGState()
         defer { context.restoreGState() }
         context.setAlpha(opacity)
         context.setBlendMode(layer.blendMode.cgBlendMode)
-        if shadow == nil, paintsOnce(layer, pass: pass) {
-            drawContent(layer, pass: pass)
+        if shadow == nil, part == .asItLooks, paintsOnce(layer, pass: pass) {
+            drawContent(layer, as: part, pass: pass)
             return
         }
         guard let bounds = paintBounds(of: layer, pass: pass), !bounds.isEmpty else { return }
@@ -46,14 +101,14 @@ enum RenderLayers {
         context.beginTransparencyLayer(in: bounds, auxiliaryInfo: nil)
         context.saveGState()
         context.setBlendMode(.normal)
-        drawContent(layer, pass: pass)
+        drawContent(layer, as: part, pass: pass)
         context.restoreGState()
         context.endTransparencyLayer()
     }
 
     /// Draws what a layer holds, without its opacity, blending or shadow: a group's layers each drawn as above, or
     /// another layer's content placed by its transform.
-    private static func drawContent(_ layer: Layer, pass: RenderPass) {
+    private static func drawContent(_ layer: Layer, as part: RenderPart, pass: RenderPass) {
         if case let .group(group) = layer.content {
             for child in group.layers { draw(child, pass: pass) }
             return
@@ -63,6 +118,10 @@ enum RenderLayers {
         context.saveGState()
         defer { context.restoreGState() }
         context.concatenate(layer.placement.transform)
+        guard part == .asItLooks else {
+            RenderInk.draw(layer.content, as: part, size: size, pass: pass)
+            return
+        }
         switch layer.content {
         case let .shape(shape):
             RenderShapes.draw(shape, size: size, in: context)
@@ -71,8 +130,7 @@ enum RenderLayers {
         case let .image(image):
             RenderImages.draw(image, size: size, assets: pass.assets, screenSized: pass.options.screenSizedPictures, in: context)
         case let .barcode(barcode):
-            RenderBarcodes.draw(barcode, size: size, dotsPerMillimeter: pass.options.dotsPerInch.map { $0 / Units.millimetersPerInch },
-                                showsProblems: pass.options.showsPlaceholders, fields: pass.fields, in: context)
+            RenderBarcodes.draw(barcode, size: size, pass: pass, in: context)
         case let .placeholder(placeholder):
             if pass.options.showsPlaceholders { RenderPlaceholders.draw(placeholder, size: size, in: context) }
         case .group:
@@ -99,11 +157,22 @@ enum RenderLayers {
     /// Where a layer's paint can reach on the card, as an upright rectangle; nil when it paints nothing.
     static func paintBounds(of layer: Layer, pass: RenderPass) -> CGRect? {
         if case let .group(group) = layer.content {
-            let bounds = group.layers.filter { isDrawn($0, options: pass.options) }.compactMap { paintBounds(of: $0, pass: pass) }
+            let bounds = group.layers.filter { isDrawn($0, pass: pass) }.compactMap { paintBounds(of: $0, pass: pass) }
             return bounds.isEmpty ? nil : bounds.reduce(CGRect.null) { $0.union($1) }
         }
+        return paintBounds(of: layer)
+    }
+
+    /// The same for a layer that isn't a group, whatever is being drawn.
+    static func paintBounds(of layer: Layer) -> CGRect? {
         guard let size = drawnSize(of: layer.placement) else { return nil }
-        let local: CGRect = switch layer.content {
+        // A little room for antialiased edges.
+        return localBounds(of: layer.content, size: size).applying(layer.placement.transform).insetBy(dx: -0.25, dy: -0.25)
+    }
+
+    /// Where a layer's content can paint, in its own space.
+    static func localBounds(of content: LayerContent, size: CGSize) -> CGRect {
+        switch content {
         case let .shape(shape):
             CGRect(origin: .zero, size: size).insetBy(dx: -RenderShapes.reach(of: shape), dy: -RenderShapes.reach(of: shape))
         case let .text(text):
@@ -111,8 +180,6 @@ enum RenderLayers {
         case .image, .barcode, .placeholder, .group:
             CGRect(origin: .zero, size: size)
         }
-        // A little room for antialiased edges.
-        return local.applying(layer.placement.transform).insetBy(dx: -0.25, dy: -0.25)
     }
 
     /// Sets a layer's shadow, its offsets and blur given in points with y running down. Core Graphics measures shadows
@@ -126,5 +193,13 @@ enum RenderLayers {
         let scale = sqrt(abs(ctm.a * ctm.d - ctm.b * ctm.c))
         let blur = max(millimeters(shadow.blur), 0) * scale
         context.setShadow(offset: offset, blur: blur, color: RenderPaint.color(shadow.color))
+    }
+}
+
+private extension Layer {
+    /// Without what one shade of ink can't do: a shadow, or a blend other than darkening what's under it.
+    mutating func simplifyForInk() {
+        shadow = nil
+        blendMode = [.multiply, .darken, .colorBurn].contains(blendMode) ? .multiply : .normal
     }
 }

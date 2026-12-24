@@ -1,0 +1,68 @@
+import CoreGraphics
+import Foundation
+
+/// One of the pictures a side is taken apart into for a card printer, each drawn by itself.
+struct RenderPanel: Equatable {
+    enum Use: Equatable {
+        /// What the color panels print, or one of dye black. Resin layers have a panel of their own (`resin`), or print here in
+        /// pure black, their edges just as hard.
+        case color(resin: Bool)
+        /// What resin black prints: its own layers, cut away where a color one covers them; or for a ribbon with nothing else,
+        /// `everything` on the side.
+        case resin(everything: Bool)
+        /// A panel for special layers alone: how much of it goes where, as shades of gray.
+        case special(PrintChannel)
+        /// A panel the ribbon doesn't have.
+        case nothing
+    }
+
+    var use: Use
+    /// Whether special layers have panels of their own. Without them (a maker's driver takes one picture a side) they're
+    /// printed in color or not at all.
+    var hasSpecial: Bool
+
+    var isColor: Bool {
+        if case .color = use { true } else { false }
+    }
+
+    /// Whether what's drawn has soft edges.
+    var isSoft: Bool {
+        if case .resin = use { false } else { true }
+    }
+
+    var isResinAlone: Bool { use == .resin(everything: true) }
+
+    /// What of a layer goes on this panel; nil for nothing.
+    func part(of layer: RenderChannel) -> RenderPart? {
+        let channel = layer.channel.isSpecial && layer.fallback == .printInColor && !hasSpecial ? .color : layer.channel
+        return switch (use, channel) {
+        case (.color, .color): .asItLooks
+        case let (.color(resin), .resinBlack): resin ? .under : .ink(isHard: true)
+        case let (.resin(everything), .color): everything ? .ink(isHard: true) : .cover
+        case (.resin, .resinBlack): .ink(isHard: true)
+        case let (.special(own), _) where own == channel: .ink(isHard: false)
+        default: nil
+        }
+    }
+
+    /// What of the side's background goes on this panel; nil for nothing.
+    func background(_ fill: Fill) -> Fill? {
+        switch use {
+        case .color: fill
+        case .resin(everything: true): RenderInk.fill(fill, as: .ink(isHard: true))
+        case .resin, .special, .nothing: nil
+        }
+    }
+}
+
+/// What's drawn of a layer.
+enum RenderPart: Equatable {
+    /// All of it, in its own colors.
+    case asItLooks
+    /// Its ink, black where there's most of it. `isHard` leaves no soft edges: each dot is on the inside or not.
+    case ink(isHard: Bool)
+    /// The white that resin can't print, for the color panels to leave bare: white letters, and what's behind a pattern of dots.
+    case under
+    /// White wherever it hides what's under it, with hard edges.
+    case cover
+}

@@ -4,6 +4,19 @@ import Foundation
 
 /// Drawing barcode layers.
 enum RenderBarcodes {
+    /// Draws a barcode as a pass has it.
+    static func draw(_ barcode: BarcodeContent, size: CGSize, pass: RenderPass, in context: CGContext) {
+        draw(barcode, size: size, dotsPerMillimeter: pass.options.dotsPerInch.map { $0 / Units.millimetersPerInch },
+             showsProblems: pass.options.showsPlaceholders, fields: pass.fields, in: context)
+    }
+
+    /// Whether there's a code to draw: with a value that can't be encoded, not even its background is printed.
+    static func canDraw(_ barcode: BarcodeContent, pass: RenderPass) -> Bool {
+        if pass.options.showsPlaceholders { return true }
+        if case .success = RenderBarcodeCache.shared.code(barcode.value, symbology: barcode.symbology, correction: barcode.correction) { return true }
+        return false
+    }
+
     /// Draws a barcode in its own space, `size` in millimeters. With `dotsPerMillimeter` (the printer's), every module is a
     /// whole number of dots wide. A value that can't be encoded shows as a marked box when `showsProblems` is set, and as
     /// nothing otherwise.

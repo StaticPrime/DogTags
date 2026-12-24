@@ -25,6 +25,8 @@ final class RenderTextLayout: @unchecked Sendable {
     let lineStep: Double
     /// Whether a word was too wide for the box and had to be broken inside, or a single letter is wider than the box.
     let overflowsWidth: Bool
+    /// Whether some of it is emoji, which come in their own colors.
+    let hasColorGlyphs: Bool
     /// The glyphs' outlines in the drawing space (points, y up, the box's top edge at y = 0), for text with an outline.
     let glyphOutlines: CGPath?
 
@@ -77,6 +79,18 @@ final class RenderTextLayout: @unchecked Sendable {
         let breaks = Self.breakOpportunities(in: string)
         overflowsWidth = widest > width + 0.01 || ranges.dropFirst().contains { !breaks.contains($0.location) }
         glyphOutlines = text.outline == nil ? nil : Self.outlines(of: lines, origins: origins)
+        hasColorGlyphs = lines.contains { line in
+            Self.fonts(in: line).contains { CTFontGetSymbolicTraits($0).contains(.traitColorGlyphs) }
+        }
+    }
+
+    /// The fonts a line is drawn in: the text's own, and any that stand in for letters it doesn't have.
+    private static func fonts(in line: CTLine) -> [CTFont] {
+        (CTLineGetGlyphRuns(line) as? [CTRun] ?? []).compactMap { run in
+            guard let value = (CTRunGetAttributes(run) as NSDictionary)[kCTFontAttributeName as String],
+                  CFGetTypeID(value as CFTypeRef) == CTFontGetTypeID() else { return nil }
+            return (value as! CTFont)
+        }
     }
 
     /// Whether the text fits its box's width, and a box `height` points tall, without breaking a word.

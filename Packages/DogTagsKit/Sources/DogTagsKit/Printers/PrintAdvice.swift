@@ -42,12 +42,3 @@ extension BadgeDesign {
     /// What to know before printing the design on a printer, each thing once.
     public func advice(for profile: PrinterProfile, choices: PrinterChoices, sides: [SideKind]? = nil) -> [PrintAdvice] { [] }
 }
-
-/// A card that shows what a printer does: its edges, colors, blacks, finest lines and smallest text, with nothing on it that
-/// needs a record.
-public enum TestCard {
-    // PLACEHOLDER (panels worker)
-    /// The card to print for a printer: its name and settings, rulers from each edge, color steps, dark steps around the resin
-    /// threshold, black text and bars in resin and in color, and lines and type of falling size. Two sides when the printer does both.
-    public static func design(for profile: PrinterProfile, choices: PrinterChoices, stock: CardStock = .cr80) -> BadgeDesign { .blank(stock: stock) }
-}
