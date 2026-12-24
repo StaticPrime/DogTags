@@ -701,6 +701,16 @@ enum RecordsCheck {
         check("Escape closes it", await wait(5) { bench.sheet == nil })
         check("and changes nothing", bench.controller.data == data)
 
+        // Something slow, stopped.
+        let slow = Task { () -> Bool in
+            do { return try await bench.window.recordsWork("Reading…") { Thread.sleep(forTimeInterval: 3) } != () } catch { return error is CancellationError }
+        }
+        check("slow work says so", await wait(3) { bench.sheet != nil })
+        try? await Task.sleep(for: .milliseconds(150))
+        press("\u{1B}", 53, in: bench.sheet)
+        let start = Date()
+        check("Cancel stops the wait at once", await slow.value && Date().timeIntervalSince(start) < 1 && bench.sheet == nil)
+
         // Files that can't be read.
         for (file, says) in [(write("PK\u{3}\u{4}nonsense", to: "Broken.xlsx"), "couldn’t be read"), (write("%PDF-1.4", to: "List.pdf"), "isn’t a kind"),
                              (folder.appendingPathComponent("Missing.csv"), "couldn’t be read")] {

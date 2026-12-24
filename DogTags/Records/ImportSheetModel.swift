@@ -36,6 +36,8 @@ final class ImportSheetModel {
 
     @ObservationIgnored private var planning: Task<Void, Never>?
     @ObservationIgnored private var forecasting: Task<Void, Never>?
+    /// The last one begun, which may have been given up since.
+    @ObservationIgnored private var applying: Task<Outcome?, Never>?
 
     init(_ file: ReadTable, data: BadgeData, purpose: Purpose) {
         self.file = file
@@ -101,6 +103,7 @@ final class ImportSheetModel {
     private func look(hasHeader: Bool?) {
         planning?.cancel()
         forecasting?.cancel()
+        applying?.cancel()
         plan = nil
         outcome = nil
         let table = file.tables.indices.contains(tableIndex) ? file.tables[tableIndex] : DataTable(), data = data, purpose = purpose
@@ -129,16 +132,23 @@ final class ImportSheetModel {
 
     private func forecast() {
         forecasting?.cancel()
+        applying?.cancel()
         outcome = nil
         guard let plan, plan.problem == nil else { return }
         forecasting = Task { [weak self] in
             // A name being typed changes the plan with every key.
             try? await Task.sleep(for: .milliseconds(120))
             guard !Task.isCancelled else { return }
-            let outcome = await Task.detached(priority: .userInitiated) {
+            let last = self?.applying
+            let applying = Task.detached(priority: .userInitiated) { () -> Outcome? in
+                // One at a time: each makes a copy of everyone, and one that has begun goes on to its end.
+                _ = await last?.value
+                guard !Task.isCancelled else { return nil }
                 let (data, result) = plan.apply()
                 return Outcome(data: data, result: result)
-            }.value
+            }
+            self?.applying = applying
+            let outcome = await applying.value
             guard !Task.isCancelled, let self else { return }
             self.outcome = outcome
         }
@@ -158,6 +168,7 @@ final class ImportSheetModel {
     func stop() {
         planning?.cancel()
         forecasting?.cancel()
+        applying?.cancel()
     }
 
     // MARK: Done
