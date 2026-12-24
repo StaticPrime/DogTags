@@ -8,7 +8,8 @@ import UniformTypeIdentifiers
 /// temporary folder (under `DocumentCheck/`): the names untitled badges and their duplicates get; Save As and reading
 /// the file back; a file read off the main thread; the warning about pictures that couldn't be read (once as the file
 /// opens, not again when it's opened again, and once more after Revert); a badge whose records are damaged, which opens as
-/// a new badge and leaves the file alone; damaged files, which mustn't open; and that saving finishes the text being typed while autosaving leaves it alone. It prints a `DTDocumentCheck:` line for each
+/// a new badge and leaves the file alone; one from a newer version, which does too; damaged files, which mustn't open; and
+/// that saving finishes the text being typed while autosaving leaves it alone. It prints a `DTDocumentCheck:` line for each
 /// check, closes what it opened, and the app exits 1 if any check failed. (Run it from `OutputDebug`, with
 /// `-ShowsSplash NO` to start sooner.)
 enum DocumentCheck {
@@ -41,6 +42,7 @@ enum DocumentCheck {
         await checkMissingPictures(design: design, assets: AssetStore(files: [firstPicture: assets[firstPicture] ?? Data()]),
                                    at: folder.appendingPathComponent("Missing Pictures.dogtags"))
         await checkDamagedRecords(in: folder)
+        await checkNewerFile(in: folder)
         await checkDamagedFiles(from: url, in: folder)
         await checkSaving(url)
 
@@ -188,6 +190,50 @@ enum DocumentCheck {
         check((try? Data(contentsOf: url)) == file, "…and the file is as it was")
         document.updateChangeCount(.changeCleared)
         document.close()
+    }
+
+    // MARK: A newer version's file
+
+    /// A badge from a newer version opens as a new badge, so autosaving can't write over what this version doesn't know of it.
+    private static func checkNewerFile(in folder: URL) async {
+        let url = folder.appendingPathComponent("Newer.dogtags"), design = BadgeDesign.blank()
+        guard let plain = try? JSONEncoder().encode(design), var object = try? JSONSerialization.jsonObject(with: plain) as? [String: Any] else {
+            return check(false, "the newer badge couldn't be made")
+        }
+        object["formatVersion"] = BadgeDesign.formatVersion + 1
+        object["hologram"] = ["pattern": "waves"]
+        guard let json = try? JSONSerialization.data(withJSONObject: object) else { return check(false, "the newer badge couldn't be made") }
+        let file = archive(name: "badge.json", holding: json)
+        guard (try? file.write(to: url)) != nil else { return check(false, "the newer badge couldn't be written") }
+        let opened = await open(url)
+        guard let document = opened.document, let window = document.windowControllers.first?.window else {
+            return check(false, "the newer badge didn't open: \(opened.error ?? "")")
+        }
+        await pause(0.8)
+        let said = window.sheets.flatMap { texts(in: $0.contentView) }
+        check(said.contains("This badge was made with a newer version of DogTags."), "a newer version's badge is told about: \(said)")
+        check(document.fileURL == nil && document.isDocumentEdited && document.design == design, "…and opens as a new badge with what's known of it")
+        dismissSheets(on: window)
+        await pause(0.6)
+        check((try? Data(contentsOf: url)) == file, "…and the file is as it was")
+        document.updateChangeCount(.changeCleared)
+        document.close()
+    }
+
+    /// A ZIP archive with one file in it, not compressed.
+    private static func archive(name: String, holding contents: Data) -> Data {
+        var crc = UInt32.max
+        for byte in contents {
+            crc ^= UInt32(byte)
+            for _ in 0..<8 { crc = crc & 1 == 1 ? (crc >> 1) ^ 0xEDB8_8320 : crc >> 1 }
+        }
+        func bytes(_ value: Int, _ count: Int) -> Data { Data((0..<count).map { UInt8(truncatingIfNeeded: value >> ($0 * 8)) }) }
+        // Version, flags, method, time, date, CRC, the two sizes, the name's length and the extra field's: the same in both headers.
+        let common = bytes(20, 2) + bytes(0, 2) + bytes(0, 2) + bytes(0, 2) + bytes(0x21, 2) + bytes(Int(~crc), 4) + bytes(contents.count, 4)
+            + bytes(contents.count, 4) + bytes(name.utf8.count, 2) + bytes(0, 2)
+        let entry = bytes(0x0403_4B50, 4) + common + Data(name.utf8) + contents
+        let directory = bytes(0x0201_4B50, 4) + bytes(20, 2) + common + bytes(0, 14) + Data(name.utf8)
+        return entry + directory + bytes(0x0605_4B50, 4) + bytes(0, 4) + bytes(1, 2) + bytes(1, 2) + bytes(directory.count, 4) + bytes(entry.count, 4) + bytes(0, 2)
     }
 
     // MARK: Damaged files

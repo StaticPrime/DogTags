@@ -197,20 +197,24 @@ private struct FormulaRows: View {
     let model: FieldsSheetModel
     let field: DataField
 
-    private enum Kind: CaseIterable {
+    private enum Kind {
         case today, dateAfter, combined
+        /// A newer version's, kept until another is chosen.
+        case unknown
 
         var title: String {
             switch self {
             case .today: "The day it’s printed"
             case .dateAfter: "A time after a date"
             case .combined: "Combined text"
+            case .unknown: "Something newer"
             }
         }
 
         init(_ formula: FieldFormula?) {
             self = switch formula {
-            case .today?, nil: .today
+            case .today?: .today
+            case nil: .unknown
             case .dateAfter?: .dateAfter
             case .combined?: .combined
             }
@@ -221,7 +225,7 @@ private struct FormulaRows: View {
         let id = field.id
         Section {
             Picker("Works out", selection: Binding(get: { Kind(field.formula) }, set: { choose($0) })) {
-                ForEach(Kind.allCases, id: \.self) { Text($0.title).tag($0) }
+                ForEach([Kind.today, .dateAfter, .combined] + (field.hasUnknownFormula ? [.unknown] : []), id: \.self) { Text($0.title).tag($0) }
             }
             switch field.formula {
             case let .dateAfter(base, years, months, days)?:
@@ -251,6 +255,7 @@ private struct FormulaRows: View {
         case .today: formula = .today
         case .dateAfter: formula = .dateAfter(field: model.draft.fields.first { $0.kind == .date }?.id, years: 1, months: 0, days: 0)
         case .combined: formula = .combined("")
+        case .unknown: return
         }
         model.setFormula(formula, of: field.id)
     }

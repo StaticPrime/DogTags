@@ -14,17 +14,18 @@ nonisolated struct RuleMark: Equatable, Sendable {
     var sentence: String
 
     init?(_ layer: Layer, asShown shown: Layer, fields: [DataField]) {
-        guard let rule = layer.rule, !rule.conditions.isEmpty else { return nil }
+        guard let rule = layer.rule, !rule.conditions.isEmpty || rule.hasUnknownParts else { return nil }
         hidesLayer = shown.isHidden && !layer.isHidden
         sentence = Self.sentence(for: rule, fields: fields)
     }
 
     static func sentence(for rule: VisibilityRule, fields: [DataField]) -> String {
-        let parts = rule.conditions.map { condition in
+        var parts = rule.conditions.map { condition in
             let field = fields.first { $0.id == condition.field }
             let start = "\(field?.name ?? "a missing field") \(InspectorRules.title(of: condition.test, for: field))"
             return condition.test.needsValue ? "\(start) “\(InspectorRules.shownValue(condition.value, for: field))”" : start
         }
+        if rule.hasUnknownParts { parts.append("something only a newer version of DogTags knows is true") }
         return "Shows when " + parts.joined(separator: rule.match == .all ? " and " : " or ")
     }
 }

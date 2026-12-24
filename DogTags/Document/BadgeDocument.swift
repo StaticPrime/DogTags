@@ -79,6 +79,7 @@ final class BadgeDocument: NSDocument {
         missingAssets = file.missingAssets
         history = file.history
         isMissingRecords = file.isMissingRecords
+        isFromNewerVersion = file.isFromNewerVersion
         undoManager?.removeAllActions()
         onReload?()
         // Revert: the window is already up.
@@ -89,6 +90,8 @@ final class BadgeDocument: NSDocument {
     private var missingAssets: Set<AssetID> = []
     /// Whether the file has records, or a history of prints, that couldn’t be read.
     private var isMissingRecords = false
+    /// Whether a newer version of DogTags wrote the file, so there can be more in it than this one knows.
+    private var isFromNewerVersion = false
 
     override func showWindows() {
         super.showWindows()
@@ -97,17 +100,25 @@ final class BadgeDocument: NSDocument {
 
     /// Says once what couldn't be read of the file.
     private func warnAboutDamage() {
-        guard isMissingRecords, let window = windowControllers.first?.window else { return warnAboutMissingPictures() }
+        guard isMissingRecords || isFromNewerVersion, let window = windowControllers.first?.window else { return warnAboutMissingPictures() }
+        let isNewer = !isMissingRecords
         isMissingRecords = false
-        // Let go of the file, so saving can't write over records that might still be recovered from it.
+        isFromNewerVersion = false
+        // Let go of the file, so saving can't write over records that might still be recovered from it, or what's new in it.
         let name = displayName ?? "Badge"
         fileURL = nil
         displayName = name
         updateChangeCount(.changeReadOtherContents)
         let alert = NSAlert()
-        alert.messageText = "Some of this badge’s records or print history couldn’t be read."
-        alert.informativeText = "The file is damaged. DogTags opened what it could as a new badge and left the file as it was, so "
-            + "nothing in it is lost. Save the new badge under another name to keep it."
+        if isNewer {
+            alert.messageText = "This badge was made with a newer version of DogTags."
+            alert.informativeText = "Some of it may be missing or look different here. DogTags opened it as a new badge and left the file as it "
+                + "was, so nothing in it is lost. Update DogTags to go on working on the file itself."
+        } else {
+            alert.messageText = "Some of this badge’s records or print history couldn’t be read."
+            alert.informativeText = "The file is damaged. DogTags opened what it could as a new badge and left the file as it was, so "
+                + "nothing in it is lost. Save the new badge under another name to keep it."
+        }
         alert.beginSheetModal(for: window) { [weak self] _ in self?.warnAboutMissingPictures() }
     }
 

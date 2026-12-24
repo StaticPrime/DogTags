@@ -35,6 +35,10 @@ struct InspectorRuleSection: View {
                     ForEach(Array(rule.conditions.enumerated()), id: \.element.id) { index, condition in
                         InspectorConditionRow(target: target, fields: fields, index: index, condition: condition)
                     }
+                    if rule.hasUnknownParts {
+                        FieldNote("Part of this was made with a newer version of DogTags. This version can’t tell whose badge it’s for, so it’s left off whenever that part would decide. Choosing Always replaces it.",
+                                  isProblem: true)
+                    }
                     Button("Add Condition") { InspectorRules.addCondition(to: target, fields: fields) }
                         .disabled(fields.isEmpty)
                     if target.isSingle || !target.layers.isEmpty { InspectorRuleStatus(controller: target.controller, rule: rule) }
@@ -189,6 +193,7 @@ enum InspectorRules {
     /// Whether two rules say the same, whatever their conditions' ids.
     static func isSame(_ first: VisibilityRule?, _ second: VisibilityRule?) -> Bool {
         guard let first, let second else { return first == nil && second == nil }
+        if first.hasUnknownParts || second.hasUnknownParts { return first == second }
         return first.match == second.match && first.conditions.elementsEqual(second.conditions) { $0.field == $1.field && $0.test == $1.test && $0.value == $1.value }
     }
 
@@ -208,12 +213,12 @@ enum InspectorRules {
         target.edit("Add Condition") { $0.rule?.conditions.append(condition) }
     }
 
-    /// Taking the last condition away shows the layers always.
+    /// Taking the last condition away shows the layers always, unless there's more to the rule than this version knows.
     static func removeCondition(at index: Int, from target: InspectorTarget) {
         target.edit("Remove Condition") { layer in
             guard var rule = layer.rule, rule.conditions.indices.contains(index) else { return }
             rule.conditions.remove(at: index)
-            layer.rule = rule.conditions.isEmpty ? nil : rule
+            layer.rule = rule.conditions.isEmpty && !rule.hasUnknownParts ? nil : rule
         }
     }
 
@@ -294,17 +299,18 @@ enum InspectorRules {
         }
     }
 
-    /// A value as it's typed: dates the way the Mac writes them.
+    /// A value as it's typed: dates and numbers the way the Mac writes them.
     nonisolated static func shownValue(_ value: String, for field: DataField?) -> String {
+        if field?.kind == .number { return BadgeData.shownNumber(from: value) ?? value }
         guard let field, field.isDate, BadgeData.storedDate(from: value) == value else { return value }
         let date = DataField(name: field.name, kind: .date)
         return BadgeData(fields: [date]).displayValue(of: date, in: BadgeRecord(values: [date.id: value]))
     }
 
-    /// A typed value as it's kept: whole dates as records keep them, so they mean the same day on every Mac.
+    /// A typed value as it's kept: whole dates and numbers as records keep them, so they mean the same on every Mac.
     nonisolated static func keptValue(_ typed: String, for field: DataField?, test: RuleTest) -> String {
         let typed = typed.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard field?.isDate == true, [.equals, .doesNotEqual, .isLessThan, .isGreaterThan].contains(test) else { return typed }
-        return BadgeData.storedDate(from: typed) ?? typed
+        guard let field, [.equals, .doesNotEqual, .isLessThan, .isGreaterThan].contains(test) else { return typed }
+        return BadgeData.storedValue(from: typed, kind: field.isDate ? .date : field.kind)
     }
 }
