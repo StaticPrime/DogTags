@@ -87,7 +87,7 @@ final class BadgeDocument: NSDocument {
 
     /// Pictures the file names but couldn't give back, told to the person once the window is up.
     private var missingAssets: Set<AssetID> = []
-    /// Whether the file has records that couldn't be read.
+    /// Whether the file has records, or a history of prints, that couldn’t be read.
     private var isMissingRecords = false
 
     override func showWindows() {
@@ -105,7 +105,7 @@ final class BadgeDocument: NSDocument {
         displayName = name
         updateChangeCount(.changeReadOtherContents)
         let alert = NSAlert()
-        alert.messageText = "Some of this badge’s records couldn’t be read."
+        alert.messageText = "Some of this badge’s records or print history couldn’t be read."
         alert.informativeText = "The file is damaged. DogTags opened what it could as a new badge and left the file as it was, so "
             + "nothing in it is lost. Save the new badge under another name to keep it."
         alert.beginSheetModal(for: window) { [weak self] _ in self?.warnAboutMissingPictures() }

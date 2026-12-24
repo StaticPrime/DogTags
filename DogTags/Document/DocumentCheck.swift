@@ -180,7 +180,7 @@ enum DocumentCheck {
             return check(false, "the badge with damaged records didn't open: \(opened.error ?? "")")
         }
         await pause(0.8)
-        check(warnings(on: window) == ["Some of this badge’s records couldn’t be read."], "damaged records are told about: \(warnings(on: window))")
+        check(warnings(on: window) == ["Some of this badge’s records or print history couldn’t be read."], "damaged records are told about: \(warnings(on: window))")
         check(document.fileURL == nil && document.isDocumentEdited, "…and the badge is a new one, not the file's")
         check(document.design.data.fields == [name] && document.design.data.records.isEmpty, "…with its fields")
         dismissSheets(on: window)
