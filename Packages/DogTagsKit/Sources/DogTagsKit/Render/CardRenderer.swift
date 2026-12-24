@@ -68,7 +68,7 @@ public enum CardRenderer {
             let outer = trim.insetBy(dx: -bleed, dy: -bleed)
             RenderPaint.fill(card.background, path: CGPath(rect: outer, transform: nil), frame: trim, in: context)
         }
-        let pass = RenderPass(context: context, assets: assets, options: options)
+        let pass = RenderPass(context: context, assets: assets, options: options, fields: FieldIndex.index(for: design.data.fields))
         for layer in card.layers { RenderLayers.draw(layer, pass: pass) }
     }
 

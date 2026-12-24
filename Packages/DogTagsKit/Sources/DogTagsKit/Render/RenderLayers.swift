@@ -6,6 +6,8 @@ struct RenderPass {
     let context: CGContext
     let assets: AssetStore
     let options: RenderOptions
+    /// The badge's fields: only a name in braces that's one of theirs stands for a value.
+    var fields: FieldIndex?
 }
 
 /// Drawing layers: each placed, faded, blended and shadowed as a whole, groups included.
@@ -70,7 +72,7 @@ enum RenderLayers {
             RenderImages.draw(image, size: size, assets: pass.assets, screenSized: pass.options.screenSizedPictures, in: context)
         case let .barcode(barcode):
             RenderBarcodes.draw(barcode, size: size, dotsPerMillimeter: pass.options.dotsPerInch.map { $0 / Units.millimetersPerInch },
-                                showsProblems: pass.options.showsPlaceholders, in: context)
+                                showsProblems: pass.options.showsPlaceholders, fields: pass.fields, in: context)
         case let .placeholder(placeholder):
             if pass.options.showsPlaceholders { RenderPlaceholders.draw(placeholder, size: size, in: context) }
         case .group:
