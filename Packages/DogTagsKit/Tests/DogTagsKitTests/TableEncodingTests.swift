@@ -158,12 +158,11 @@ struct TableEncodingTests {
     @Test func largeFilesAreQuick() throws {
         // Nothing but the first bytes of characters, on lines of their own and on one line: the most work there is.
         let lines = Data(repeatElement([0x81, 0x0A], count: 500_000).joined()), line = Data(repeatElement(0x81, count: 1_000_000))
-        let clock = ContinuousClock()
         for encoding in [TableEncoding.japanese, .korean, .simplifiedChinese, .traditionalChinese] {
-            #expect(clock.measure { _ = TableTextEncoding.decode(lines, as: encoding) } < .seconds(5))
-            #expect(clock.measure { _ = TableTextEncoding.decode(line, as: encoding) } < .seconds(5))
+            #expect(WorkTimer.seconds { _ = TableTextEncoding.decode(lines, as: encoding) } < 5)
+            #expect(WorkTimer.seconds { _ = TableTextEncoding.decode(line, as: encoding) } < 5)
         }
-        #expect(clock.measure { _ = TableTextEncoding.detect(lines) } < .seconds(5))
-        #expect(clock.measure { _ = TableTextEncoding.detect(line) } < .seconds(5))
+        #expect(WorkTimer.seconds { _ = TableTextEncoding.detect(lines) } < 5)
+        #expect(WorkTimer.seconds { _ = TableTextEncoding.detect(line) } < 5)
     }
 }
