@@ -60,6 +60,13 @@ nonisolated struct ReadTable: Sendable {
     }
 }
 
+extension DataTable {
+    /// Whether there's anything in the rows, headings aside.
+    nonisolated func hasRows(under hasHeader: Bool) -> Bool {
+        rows.dropFirst(hasHeader ? 1 : 0).contains { $0.contains { $0.text.contains { !$0.isWhitespace } } }
+    }
+}
+
 /// What can go wrong with a file of records, in words for the person.
 nonisolated enum RecordsProblem: LocalizedError, Equatable {
     case notATable

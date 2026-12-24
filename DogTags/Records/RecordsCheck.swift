@@ -927,12 +927,16 @@ enum RecordsCheck {
         check("they can be deleted", await wait(5) { bench.records.count == 2 })
         await endEvent()
 
-        // Emptied by mistake.
+        // Emptied by mistake: down to its headings, to empty rows under them, or altogether.
         let before = bench.controller.data
-        _ = write("Full Name,Level,ID Number\n", to: "Problems.csv")
-        bench.window.dtRefreshLinkedFile(nil)
-        words = await answer("OK", in: bench)
-        check("an emptied file deletes nobody", words?.contains("no records") == true && bench.controller.data == before, words ?? "no alert")
+        for text in ["Full Name,Level,ID Number\n", "Full Name,Level,ID Number\n , ,\n", ",,\n,,\n", ""] {
+            _ = write(text, to: "Problems.csv")
+            bench.window.dtRefreshLinkedFile(nil)
+            words = await answer("OK", in: bench)
+            check("an emptied file deletes nobody", words?.contains("no records") == true && bench.controller.data == before, "\(text.debugDescription) \(words ?? "no alert")")
+            if let sheet = bench.sheet { press("\u{1B}", 53, in: sheet) }
+            await wait(3) { bench.sheet == nil }
+        }
 
         // The columns have changed.
         _ = write("Person,Rank,Number\nAna Silva,4,E-001\nBo Chen,2,E-002\n", to: "Problems.csv")

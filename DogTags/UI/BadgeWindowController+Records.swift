@@ -247,16 +247,17 @@ extension BadgeWindowController {
         guard let read = await recordsRead(file, encoding: source.encoding), controller.data.source?.id == source.id else { return }
         var source = source
         source.fileName = read.fileName
-        guard let table = read.table(named: source.sheetName), var options = RecordImport.realigned(source.options, to: table) else {
+        let sheet = read.table(named: source.sheetName), realigned = sheet.flatMap { RecordImport.realigned(source.options, to: $0) }
+        // A file emptied by mistake doesn't take everyone with it, whether its headings are left or not.
+        guard (sheet.map { [$0] } ?? read.tables).contains(where: { $0.hasRows(under: realigned?.hasHeader ?? false) }) else {
+            return commandsShowProblem("“\(read.fileName)” has no records in it now.", detail: "Nothing was changed in the badge.")
+        }
+        guard let table = sheet, var options = realigned else {
             // Its columns, or its sheet, aren't the ones it was linked with.
             recordsAsk(about: read, purpose: .remapping(source)) { [weak self] outcome in
                 self?.recordsKeepRefresh(outcome, from: isLocated ? file : nil)
             }
             return
-        }
-        // A file emptied by mistake doesn't take everyone with it.
-        guard table.rows.count > (options.hasHeader ? 1 : 0) else {
-            return commandsShowProblem("“\(read.fileName)” has no records in it now.", detail: "Nothing was changed in the badge.")
         }
         let data = controller.data, updated = options
         do {
