@@ -115,6 +115,9 @@ enum StripeCheck {
         check("one that can is named, with what isn't known", note([.two], [desk]) == "“Front Desk” can write this as each card prints, if there’s a stripe encoder in the printer.", note([.two], [desk]))
         check("two are", note([.one], [desk, two]).hasPrefix("“Front Desk” and “Gate” can"), note([.one], [desk, two]))
         check("only those that can write all of it are", note([.one, .three], [desk, two]).hasPrefix("“Front Desk” can"))
+        let ready = DoctorSamples.printer(), plugged = DoctorSamples.plugged(hasDriver: true)
+        check("one that's only plugged in isn't named, whatever its driver can do", StripeWriter(name: plugged.name, profile: plugged.profile) != nil && StripeWriter.all(of: [plugged]) == []
+              && StripeWriter.all(of: [plugged, ready]).map(\.name) == [ready.name], "\(StripeWriter.all(of: [plugged, ready]))")
         check("one that writes some of it says which", note([.three], [two]).hasPrefix("“Gate” can only write tracks 1 and 2."), note([.three], [two]))
     }
 

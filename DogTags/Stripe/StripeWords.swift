@@ -100,6 +100,11 @@ struct StripeWriter: Equatable {
         self.tracks = tracks
     }
 
+    /// The ones among a Mac's printers. One that's only plugged in, and not set up, writes nothing yet.
+    static func all(of printers: [PrinterRegistry.Printer]) -> [StripeWriter] {
+        printers.filter { $0.report.queue != nil }.compactMap { StripeWriter(name: $0.name, profile: $0.profile) }
+    }
+
     /// Whether anything here can write a stripe with something on `used`. `writers` are the printers that can write some track.
     static func note(for used: [StripeTrack], writers: [StripeWriter], isLooking: Bool = false) -> String {
         let able = writers.filter { writer in used.allSatisfy(writer.tracks.contains) }

@@ -97,7 +97,7 @@ struct StripeSheet: View {
 
     private var printerNote: String {
         let used = StripeTrack.allCases.filter { model.result?[$0].isEmpty == false }, registry = PrinterRegistry.shared
-        return StripeWriter.note(for: used, writers: writers ?? registry.printers.compactMap { StripeWriter(name: $0.name, profile: $0.profile) },
+        return StripeWriter.note(for: used, writers: writers ?? StripeWriter.all(of: registry.printers),
                                  isLooking: writers == nil && registry.isLooking && registry.printers.isEmpty)
     }
 
