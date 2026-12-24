@@ -96,11 +96,32 @@ struct SeededNumbers: RandomNumberGenerator {
         #expect(BarcodeProbe.error("123", as: .upcA) == .wrongLength(expected: "11 or 12 digits", .upcA))
         #expect(BarcodeProbe.error("123", as: .upcE) == .wrongLength(expected: "6, 7 or 8 digits", .upcE))
         #expect(BarcodeProbe.error("2123456", as: .upcE)?.localizedDescription == "UPC-E needs a first digit of 0 or 1.")
-        #expect(BarcodeProbe.error("4006 381", as: .ean8)?.localizedDescription == "EAN-8 can’t encode “␣”.")
-        #expect(BarcodeProbe.error("a\nb", as: .code39)?.localizedDescription == "Code 39 can’t encode “a ␊ b”.")
-        #expect(BarcodeProbe.error("lower case text", as: .code39)?.localizedDescription == "Code 39 can’t encode “l o w e r c a s …”.")
         #expect(BarcodeProbe.error(String(repeating: "A", count: 257), as: .code128) == .tooLong(.code128))
         #expect(BarcodeProbe.error("", as: .qr)?.localizedDescription == "There’s no value to encode.")
+    }
+
+    @Test func errorsNameTheCharactersThatCantBeEncoded() {
+        func message(_ value: String, _ symbology: Symbology) -> String? { BarcodeProbe.error(value, as: symbology)?.localizedDescription }
+        #expect(message("n", .code39) == "Code 39 can’t encode “n”.")
+        // Not as a word, or as letters with spaces between.
+        #expect(message("Bin nail v", .code39) == "Code 39 can’t encode “i”, “n”, “a”, “l” or “v”.")
+        #expect(message("lower case text", .code39) == "Code 39 can’t encode “l”, “o”, “w”, “e”, “r” or 5 more.")
+        #expect(message("Åsa", .code39) == "Code 39 can’t encode “Å”, “s” or “a”.")
+    }
+
+    @Test func errorsNameWhatCantBeSeen() {
+        func message(_ value: String, _ symbology: Symbology) -> String? { BarcodeProbe.error(value, as: symbology)?.localizedDescription }
+        #expect(message("4006 381", .ean8) == "EAN-8 can’t encode spaces.")
+        #expect(message("a\nb", .code39) == "Code 39 can’t encode “a”, line breaks or “b”.")
+        #expect(message("A\r\nB\nC\u{2028}D", .code39) == "Code 39 can’t encode line breaks.")
+        #expect(message("A\tB\u{7}", .code39) == "Code 39 can’t encode tabs or control characters.")
+        // Code 128 has the ordinary space, so it isn't what's wrong.
+        #expect(message("A B\u{A0}C", .code128) == "Code 128 can’t encode nonbreaking spaces.")
+        #expect(message("A\u{2009}B\u{3000}C", .code128) == "Code 128 can’t encode special spaces.")
+        #expect(message("A\u{200B}B\u{FEFF}C\u{AD}D\u{202E}", .code128) == "Code 128 can’t encode invisible characters.")
+        // It joins the letter before it, which is fine by itself.
+        #expect(message("A\u{200D}B", .code128) == "Code 128 can’t encode invisible characters.")
+        #expect(message("A" + String(repeating: "\u{301}", count: 40), .code39) == "Code 39 can’t encode “\u{FFFD}”.")
     }
 
     @Test(arguments: Symbology.allCases) func samplesCanBeEncoded(symbology: Symbology) {

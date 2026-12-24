@@ -74,28 +74,48 @@ public enum BarcodeError: Error, LocalizedError, Hashable, Sendable {
     public var errorDescription: String? {
         switch self {
         case .empty: "There’s no value to encode."
-        case let .unsupportedCharacters(characters, symbology): "\(symbology.title) can’t encode “\(Self.visible(characters))”."
+        case let .unsupportedCharacters(characters, symbology): "\(symbology.title) can’t encode \(Self.listed(characters))."
         case let .wrongLength(expected, symbology): "\(symbology.title) needs \(expected)."
         case let .wrongCheckDigit(expected, symbology): "The check digit is wrong: \(symbology.title) expects \(expected)."
         case let .tooLong(symbology): "The value is too long for \(symbology.title)."
         }
     }
 
-    /// The first few of `characters`, set apart so they don't read as a word, with stand-ins for those that can't be seen:
-    /// spaces, tabs, line breaks.
-    private static func visible(_ characters: String) -> String {
-        let shown = characters.prefix(8).map { character -> String in
-            let scalars = character.unicodeScalars
-            // Any number of accents can be piled on one letter.
-            guard let scalar = scalars.first, scalars.count <= 10 else { return "\u{FFFD}" }
-            switch scalar.value {
-            case 0..<32: return Unicode.Scalar(0x2400 + scalar.value).map { String(Character($0)) } ?? "\u{FFFD}"
-            case 32, 0xA0: return "\u{2423}"
-            case 127: return "\u{2421}"
-            default: return String(character)
-            }
+    /// `characters` as a list: “a”, “b” or “c”. The ones that can't be seen are named, and only the first few of many are
+    /// written out.
+    private static func listed(_ characters: String) -> String {
+        var names: [String] = []
+        for character in characters {
+            let name = name(of: character)
+            if !names.contains(name) { names.append(name) }
         }
-        return shown.joined(separator: " ") + (characters.count > 8 ? " …" : "")
+        // Never just "1 more", which could as well be the character.
+        let shown = names.count > 6 ? 5 : names.count - 1
+        guard shown > 0 else { return names.first ?? "it" }
+        let last = names.count > 6 ? "\(names.count - shown) more" : names[shown]
+        return names.prefix(shown).joined(separator: ", ") + " or " + last
+    }
+
+    /// A character in quotes, or what it's called when there's nothing of it to see.
+    private static func name(of character: Character) -> String {
+        let scalars = character.unicodeScalars
+        // Any number of accents can be piled on one letter.
+        guard let first = scalars.first, scalars.count <= 10 else { return "“\u{FFFD}”" }
+        if character.isNewline { return "line breaks" }
+        switch first.value {
+        case 9: return "tabs"
+        case 32: return "spaces"
+        case 0xA0, 0x202F: return "nonbreaking spaces"
+        default: break
+        }
+        switch first.properties.generalCategory {
+        case .control: return "control characters"
+        case .spaceSeparator: return "special spaces"
+        default: break
+        }
+        // By itself, or after a plain letter that isn't what's wrong.
+        let isUnseen = scalars.drop { $0.isASCII }.allSatisfy { $0.properties.isDefaultIgnorableCodePoint }
+        return isUnseen && !character.isASCII ? "invisible characters" : "“\(character)”"
     }
 }
 
