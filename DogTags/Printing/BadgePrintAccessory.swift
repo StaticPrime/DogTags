@@ -147,8 +147,8 @@ final class BadgePrintAccessory: NSViewController, NSPrintPanelAccessorizing {
         let count = problems.problems(of: records, on: sides).count
         return switch count {
         case 0: "Nothing’s missing from these badges."
-        case 1: "1 of these badges has something missing or that won’t print right."
-        default: "\(count.formatted()) of these badges have something missing or that won’t print right."
+        case 1: "1 of these badges has something missing or won’t print right."
+        default: "\(count.formatted()) of these badges have something missing or won’t print right."
         }
     }
 

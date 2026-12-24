@@ -346,7 +346,7 @@ enum PrintCheck {
         // Name badge stock with its first three places used, and the badges on both sides.
         model.sheetID = "letter-badge-4x3"
         let sheet = model.sheet
-        try? await Task.sleep(for: .milliseconds(300))
+        await previewIsStill(in: flow.sheet?.window)
         let clicked = clickPlace(3, model: model, in: flow.sheet?.window)
         // SwiftUI answers a click in its own time.
         _ = await wait(3) { model.start == 3 }
@@ -410,11 +410,27 @@ enum PrintCheck {
         check("sheets are saved as a PDF at their real size", PrintedPDF(file)?.count == 3 && abs((PrintedPDF(file)?.size(1).width ?? 0) - 215.9) < 0.01, "\(PrintedPDF(file)?.count ?? -1) pages")
     }
 
+    /// Where the preview is on the screen.
+    private static func previewFrame(in window: NSWindow?) -> CGRect? {
+        window.flatMap { PrintBench.controls(in: $0).first { $0.label.hasPrefix("Preview. ") }?.frame }
+    }
+
+    /// Waits for the sheet to have slid in and been laid out, however busy the Mac is.
+    private static func previewIsStill(in window: NSWindow?) async {
+        var last: CGRect?, still = 0
+        for _ in 0..<100 where still < 3 {
+            try? await Task.sleep(for: .milliseconds(100))
+            let frame = previewFrame(in: window)
+            still = frame != nil && frame == last ? still + 1 : 0
+            last = frame
+        }
+    }
+
     /// Clicks the middle of a place in the preview.
     private static func clickPlace(_ cell: Int, model: PrintSheetsModel, in window: NSWindow?) -> Bool {
         guard let window, let content = window.contentView,
-              let preview = PrintBench.controls(in: window).first(where: { $0.label.hasPrefix("Preview. ") }) else { return false }
-        let page = window.convertFromScreen(preview.frame), frame = model.sheet.cellFrame(cell)
+              let preview = previewFrame(in: window) else { return false }
+        let page = window.convertFromScreen(preview), frame = model.sheet.cellFrame(cell)
         guard page.width > 50, content.bounds.width > page.width else { return false }
         let scale = page.width / model.sheet.paperWidth
         PrintBench.click(at: CGPoint(x: page.minX + frame.midX * scale, y: page.maxY - frame.midY * scale), in: window)

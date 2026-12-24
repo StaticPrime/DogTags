@@ -23,9 +23,9 @@ struct ProblemsSheet: View {
     }
 
     static func heading(_ count: Int, of total: Int) -> String {
-        if total == 1 { return "This badge has something missing or that won’t print right." }
-        return count == 1 ? "1 of these \(total.formatted()) badges has something missing or that won’t print right."
-            : "\(count.formatted()) of these \(total.formatted()) badges have something missing or that won’t print right."
+        if total == 1 { return "This badge has something missing or won’t print right." }
+        return count == 1 ? "1 of these \(total.formatted()) badges has something missing or won’t print right."
+            : "\(count.formatted()) of these \(total.formatted()) badges have something missing or won’t print right."
     }
 
     var body: some View {
