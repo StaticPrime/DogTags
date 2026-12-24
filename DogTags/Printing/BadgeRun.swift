@@ -117,11 +117,10 @@ nonisolated struct BadgePages: Sendable {
         return (records.isEmpty ? nil : records[index / sides.count], sides[index % sides.count])
     }
 
-    /// The people on these pages, in order.
-    func records(on pages: IndexSet) -> [BadgeRecord] {
+    /// The people on these pages, with the sides of theirs that are on them.
+    func sent(on pages: IndexSet) -> [SentBadges] {
         guard !records.isEmpty, !sides.isEmpty else { return [] }
-        let indexes = IndexSet(pages.compactMap { (1...count).contains($0) ? ($0 - 1) / sides.count : nil })
-        return indexes.map { records[$0] }
+        return SentBadges.grouped(pages.filter((1...count).contains).map { (sides[($0 - 1) % sides.count], [($0 - 1) / sides.count]) }, of: records)
     }
 }
 

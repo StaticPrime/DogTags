@@ -96,8 +96,7 @@ final class SheetPrintView: PaperPrintView, BadgePrinting {
     }
 
     var run: BadgeRun { job.run }
-    var printedRecords: [BadgeRecord] { job.records(on: drawn.sent(with: operation?.printInfo)) }
-    var printedSides: [SideKind] { job.sides }
+    var sent: [SentBadges] { job.sent(on: drawn.sent(with: operation?.printInfo)) }
 }
 
 /// The test page a printer is aligned with, for the front of a sheet and perhaps its back. It's printed with the correction the

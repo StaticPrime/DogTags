@@ -4,9 +4,29 @@ import DogTagsKit
 /// A view whose pages are badges: what a finished print of it is noted as in the badge's history.
 protocol BadgePrinting: NSView {
     var run: BadgeRun { get }
-    /// The people on the pages sent, in order; nobody when it's the design alone.
-    var printedRecords: [BadgeRecord] { get }
-    var printedSides: [SideKind] { get }
+    /// The people on the pages sent, and which sides of theirs were; nobody when it's the design alone.
+    var sent: [SentBadges] { get }
+}
+
+/// People whose badges were sent to a printer with the same sides, in order.
+nonisolated struct SentBadges {
+    let records: [BadgeRecord]
+    let sides: [SideKind]
+
+    /// People put together by the sides that were sent: a range of pages can stop between someone's front and back.
+    ///
+    /// - Parameter pages: On each page sent, its side and the people on it, by their places in `records`.
+    static func grouped(_ pages: [(side: SideKind, people: [Int])], of records: [BadgeRecord]) -> [SentBadges] {
+        var fronts = IndexSet(), backs = IndexSet()
+        for page in pages {
+            for person in page.people where records.indices.contains(person) {
+                if page.side == .front { fronts.insert(person) } else { backs.insert(person) }
+            }
+        }
+        let both = fronts.intersection(backs)
+        return [(both, [.front, .back]), (fronts.subtracting(both), [.front]), (backs.subtracting(both), [.back])]
+            .compactMap { people, sides in people.isEmpty ? nil : SentBadges(records: people.map { records[$0] }, sides: sides) }
+    }
 }
 
 /// The pages drawn in a print. Drawing begins again for each preview in the print panel and once more for the print itself, so
@@ -130,8 +150,7 @@ final class BadgePrintView: NSView, BadgePrinting {
 
     // MARK: History
 
-    var printedRecords: [BadgeRecord] { pages.records(on: drawn.sent(with: printInfo)) }
-    var printedSides: [SideKind] { pages.sides }
+    var sent: [SentBadges] { pages.sent(on: drawn.sent(with: printInfo)) }
     /// The settings the print ran with, for which pages were asked for.
     weak var operation: NSPrintOperation?
     private var printInfo: NSPrintInfo? { operation?.printInfo }

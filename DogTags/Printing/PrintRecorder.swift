@@ -21,13 +21,17 @@ enum PrintRecorder {
         return info.jobDisposition == .spool
     }
 
-    /// Notes a finished print. The design on its own isn't anybody's badge, so it isn't kept.
+    /// Notes a finished print. The design on its own isn't anybody's badge, so it isn't kept. When a range of pages left out some
+    /// people's backs or fronts, they're noted apart from the others, with the side that was sent.
     static func note(_ operation: NSPrintOperation, of view: any BadgePrinting, in document: BadgeDocument) {
-        let info = operation.printInfo, records = view.printedRecords
-        guard wasSentToPrinter(info), !records.isEmpty else { return }
+        let info = operation.printInfo, sent = view.sent
+        guard wasSentToPrinter(info), !sent.isEmpty else { return }
         let copies = info.dictionary()[NSPrintInfo.AttributeKey.copies.rawValue] as? Int ?? 1
-        let job = PrintJob(printer: info.printer.name, sides: view.printedSides, copies: max(copies, 1), records: view.run.people(records))
-        document.editHistory { $0.jobs.append(job) }
+        let date = Date(), jobs = sent.map {
+            PrintJob(date: date, printer: info.printer.name, sides: $0.sides, copies: max(copies, 1), records: view.run.people($0.records))
+        }
+        // The people whose badges are whole are listed first, which is last here.
+        document.editHistory { $0.jobs.append(contentsOf: jobs.reversed()) }
     }
 }
 

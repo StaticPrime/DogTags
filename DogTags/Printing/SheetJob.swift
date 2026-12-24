@@ -39,14 +39,10 @@ nonisolated struct SheetJob: Sendable {
         }
     }
 
-    /// The people on some of the pages, counting pages from 1, in order.
-    func records(on numbers: IndexSet) -> [BadgeRecord] {
+    /// The people on some of the pages, counting pages from 1, with the sides of theirs that are on them.
+    func sent(on numbers: IndexSet) -> [SentBadges] {
         guard !records.isEmpty else { return [] }
-        let badges = numbers.reduce(into: IndexSet()) { badges, number in
-            guard pages.indices.contains(number - 1) else { return }
-            for place in pages[number - 1].places where records.indices.contains(place.badge) { badges.insert(place.badge) }
-        }
-        return badges.map { records[$0] }
+        return SentBadges.grouped(numbers.filter { pages.indices.contains($0 - 1) }.map { (pages[$0 - 1].side, pages[$0 - 1].places.map(\.badge)) }, of: records)
     }
 
     /// Writes the pages to a PDF file at their real size. Throws when it's canceled or can't be written.

@@ -86,7 +86,9 @@ enum PrintCheck {
         let pages = BadgePages(records: design.data.records, sides: [.front, .back])
         check("pages go person by person, front then back", pages.count == 12 && pages.page(3)?.record?.id == ids[1] && pages.page(3)?.side == .front
               && pages.page(4)?.record?.id == ids[1] && pages.page(4)?.side == .back && pages.page(13) == nil && pages.page(0) == nil)
-        check("a page that printed names its person", pages.records(on: IndexSet([4, 5])).map(\.id) == [ids[1], ids[2]])
+        let sent = pages.sent(on: IndexSet([1, 2, 4, 5]))
+        check("pages that printed name their people, by the sides sent", sent.map(\.sides) == [[.front, .back], [.front], [.back]]
+              && sent.map { $0.records.map(\.id) } == [[ids[0]], [ids[2]], [ids[1]]], "\(sent.map { ($0.sides, $0.records.count) })")
         check("the design alone is a page a side", BadgePages(records: [], sides: [.front, .back]).count == 2)
     }
 

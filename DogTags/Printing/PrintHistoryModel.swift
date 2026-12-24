@@ -29,7 +29,7 @@ final class PrintHistoryModel {
     var selection: Set<RecordID> = []
     /// Part of a name, to find one person among thousands.
     var search = "" {
-        didSet { if search != oldValue { list() } }
+        didSet { if search != oldValue { find() } }
     }
     /// The people shown, less those whose names don't match the search.
     private(set) var people: [Person] = []
@@ -43,6 +43,8 @@ final class PrintHistoryModel {
 
     private func read() {
         guard let document else { return }
+        isDoubleSided = document.design.isDoubleSided
+        peopleCount = document.history.printedRecordIDs.count
         jobs = Array(document.history.jobs.enumerated()).sorted { ($0.element.date, $0.offset) > ($1.element.date, $1.offset) }.map(\.element)
         if let shownJob, !jobs.contains(where: { $0.id == shownJob }) { self.shownJob = nil }
         list()
@@ -55,6 +57,10 @@ final class PrintHistoryModel {
         everyone = (shownJob == nil ? jobs : jobs.filter { $0.id == shownJob }).flatMap { job in
             job.records.compactMap { seen.insert($0.id).inserted ? Person(id: $0.id, name: $0.name, date: job.date, isGone: !here.contains($0.id)) : nil }
         }
+        find()
+    }
+
+    private func find() {
         let wanted = search.trimmingCharacters(in: .whitespaces)
         people = wanted.isEmpty ? everyone : everyone.filter { $0.name.localizedStandardContains(wanted) }
         // Someone who can't be seen isn't chosen.
@@ -64,7 +70,10 @@ final class PrintHistoryModel {
 
     var isEmpty: Bool { jobs.isEmpty }
     var job: PrintJob? { jobs.first { $0.id == shownJob } }
-    var peopleCount: Int { Set(jobs.flatMap { $0.records.map(\.id) }).count }
+    /// How many people are in all the prints. A long history is counted once, not each time it's drawn.
+    private(set) var peopleCount = 0
+    /// Whether the badge has a back, so a print of fronts only is worth telling apart.
+    private(set) var isDoubleSided = false
 
     /// Who a button acts on: the people chosen, or when nobody is, everyone listed for a print. With every print shown, someone
     /// has to be chosen.
@@ -110,10 +119,13 @@ final class PrintHistoryModel {
 
     static func title(of job: PrintJob) -> String { job.date.formatted(date: .abbreviated, time: .shortened) }
 
-    static func detail(of job: PrintJob) -> String {
+    func detail(of job: PrintJob) -> String { Self.detail(of: job, isDoubleSided: isDoubleSided) }
+
+    static func detail(of job: PrintJob, isDoubleSided: Bool = false) -> String {
         var parts = [job.records.count == 1 ? "1 badge" : "\(job.records.count.formatted()) badges"]
         if job.copies > 1 { parts.append("\(job.copies.formatted()) copies") }
         if job.sides == [.back] { parts.append("backs only") }
+        if job.sides == [.front], isDoubleSided { parts.append("fronts only") }
         if !job.printer.isEmpty { parts.append(job.printer) }
         return parts.joined(separator: " · ")
     }

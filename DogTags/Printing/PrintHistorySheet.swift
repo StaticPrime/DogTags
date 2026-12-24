@@ -52,7 +52,7 @@ struct PrintHistorySheet: View {
             row("Everyone Printed", model.peopleCount == 1 ? "1 person" : "\(model.peopleCount.formatted()) people").tag(PrintListItem(job: nil))
             Section("Prints") {
                 ForEach(model.jobs) { job in
-                    row(PrintHistoryModel.title(of: job), PrintHistoryModel.detail(of: job)).tag(PrintListItem(job: job.id))
+                    row(PrintHistoryModel.title(of: job), model.detail(of: job)).tag(PrintListItem(job: job.id))
                 }
             }
         }
