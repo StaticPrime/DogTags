@@ -26,8 +26,9 @@ public enum SheetRenderer {
             let asked = options.bleed.isFinite ? max(options.bleed, 0) * layout.scale : 0
             let bleed = room.map { min(asked, layout.showsCropMarks ? $0 / 2 : $0) }
             var options = options
-            // On the page, a dot of the printer's is this much of the card: barcodes' bars are whole numbers of dots there.
-            options.dotsPerInch = options.dotsPerInch.map { $0 * layout.scale * (place.isTurned ? calibration.d : calibration.a) }
+            // The printer's dots to an inch of the card, which is shrunk and stretched on the page: barcodes' bars are whole
+            // numbers of dots there. Stretched more one way than the other, it's what's between the two (see `RenderDots`).
+            options.dotsPerInch = options.dotsPerInch.map { $0 * layout.scale * (calibration.a * calibration.d).squareRoot() }
             draw(page.side, of: design, at: place, scale: layout.scale, bleed: bleed, assets: assets, in: context, options: options)
             if layout.showsCropMarks { drawCropMarks(around: frame, room: room, bleed: bleed, in: context) }
         }

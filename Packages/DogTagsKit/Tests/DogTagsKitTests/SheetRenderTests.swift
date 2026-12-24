@@ -121,6 +121,62 @@ import Testing
         #expect(bitmap.at(page.places[2].frame.midX, page.places[2].frame.midY) == Self.pixel(SheetProbe.cyan))
     }
 
+    // MARK: Barcodes
+
+    /// Every bar and square is a whole number of the printer's dots, and the same number, on sheets that shrink the card, turn
+    /// it, turn it over, and stretch the page to put a printer right, more one way than the other. The page goes to the printer
+    /// in points, as a PDF, so the dots aren't there to be seen: they're 0.24 points.
+    @Test(arguments: [CGSize(width: 85.6, height: 53.98), CGSize(width: 53.98, height: 85.6), CGSize(width: 70, height: 50)])
+    func codesKeepToWholeDotsOnSheets(cell: CGSize) throws {
+        // 1,250 dots each way, so page and dots end together.
+        let side = 1250 * 25.4 / 300
+        let template = SheetTemplate(id: "", name: "", paperWidth: side, paperHeight: side, columns: 1, rows: 1, cellWidth: cell.width, cellHeight: cell.height,
+                                     left: 9.3, top: 11.7, pitchX: 100, pitchY: 100)
+        let codes: [(kind: Symbology, value: String, frame: CGRect)] = [
+            (.qr, "https://example.org/id/000123", CGRect(x: 30.1, y: 14.2, width: 23.4, height: 23.4)), (.code128, "AB-000123", CGRect(x: 20.3, y: 20.4, width: 43.3, height: 12)),
+        ]
+        var options = RenderOptions.print
+        options.dotsPerInch = 300
+        for (scaleX, scaleY) in [(1.0, 1.0), (1.002, 1.002), (1.004, 0.997), (0.996, 1.003)] {
+            for code in codes {
+                let symbol = try BarcodeEncoder.encode(code.value, as: code.kind)
+                for quarters in 0...1 {
+                    let card = BarcodeProbe.design(BarcodeContent(symbology: code.kind, value: code.value, showsText: false), code.frame, rotation: Double(quarters) * 90)
+                    let design = BadgeDesign(stock: card.stock, front: card.front, back: card.front)
+                    let layout = SheetLayout(template: template, cardSize: design.size,
+                                             calibration: SheetCalibration(offsetX: 0.37, offsetY: -0.61, scaleX: scaleX, scaleY: scaleY, backOffsetX: 0.21))
+                    for page in layout.pages(count: 1, sides: [.front, .back]) {
+                        let pdf = SheetProbe.pdf(template, pages: 1) { _, context in
+                            SheetRenderer.draw(page, layout: layout, assets: AssetStore(), in: context, options: options) { _ in design }
+                        }
+                        let image = try #require(SheetProbe.raster(pdf, pixels: 1250))
+                        let turns = quarters + (page.places[0].isTurned ? 1 : 0) + (page.places[0].isUpsideDown ? 2 : 0)
+                        let grays = try #require(BarcodeProbe.Grays(image, CGRect(x: 0, y: 0, width: 1250, height: 1250), quarters: turns))
+                        try expectWholeDots(grays, symbol, "\(code.kind) \(cell) \(scaleX) × \(scaleY), \(page.side), \(quarters)")
+                    }
+                }
+            }
+        }
+    }
+
+    /// Checks a drawing holds nothing dark but a code, dot for dot what its modules say.
+    private func expectWholeDots(_ grays: BarcodeProbe.Grays, _ symbol: BarcodeSymbol, _ comment: String) throws {
+        // Page coordinates are written to a few places, which leaves a trace on a dot's edge.
+        let gray = grays.rows.reduce(0) { $0 + $1.count { $0 > 6 && $0 < 249 } }
+        #expect(gray == 0, "\(gray) gray dots: \(comment)")
+        let dark = grays.rows.map { $0.map { $0 < 128 } }
+        let top = try #require(dark.firstIndex { $0.contains(true) }), bottom = try #require(dark.lastIndex { $0.contains(true) })
+        let left = dark.compactMap { $0.firstIndex(of: true) }.min() ?? 0, right = dark.compactMap { $0.lastIndex(of: true) }.max() ?? 0
+        let perModule = (right - left + 1) / symbol.columns, perRow = (bottom - top + 1) / symbol.rows
+        #expect(perModule >= 2 && perModule * symbol.columns == right - left + 1 && perRow * symbol.rows == bottom - top + 1, "\(comment)")
+        #expect(symbol.rows == 1 || perRow == perModule, "\(comment)")
+        guard perModule * symbol.columns == right - left + 1, perRow * symbol.rows == bottom - top + 1 else { return }
+        for row in 0..<symbol.rows {
+            let expected = (0..<symbol.columns).flatMap { repeatElement(symbol[$0, row], count: perModule) }
+            #expect((0..<perRow).allSatisfy { Array(dark[top + row * perRow + $0][left...right]) == expected }, "\(comment): row \(row)")
+        }
+    }
+
     // MARK: Clipping and bleed
 
     @Test func nothingIsDrawnPastTheCard() throws {

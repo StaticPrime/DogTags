@@ -62,6 +62,19 @@ enum SheetProbe {
         }.flatMap { RenderProbe.Bitmap($0, dpi: dpi) }
     }
 
+    /// A PDF's first page, square, as `pixels` pixels a side.
+    static func raster(_ pdf: Data, pixels: Int) -> CGImage? {
+        guard let page = CGDataProvider(data: pdf as CFData).flatMap(CGPDFDocument.init)?.page(at: 1),
+              let context = CGContext(data: nil, width: pixels, height: pixels, bitsPerComponent: 8, bytesPerRow: 0, space: RenderPaint.sRGB,
+                                      bitmapInfo: CardRenderer.bitmapInfo) else { return nil }
+        context.setFillColor(CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 1))
+        context.fill(CGRect(x: 0, y: 0, width: pixels, height: pixels))
+        let box = page.getBoxRect(.mediaBox)
+        context.scaleBy(x: Double(pixels) / box.width, y: Double(pixels) / box.height)
+        context.drawPDFPage(page)
+        return context.makeImage()
+    }
+
     /// The pages of `layout` as a PDF.
     static func pdf(_ template: SheetTemplate, pages: Int, draw: (Int, CGContext) -> Void) -> Data {
         let data = NSMutableData(), points = Units.pointsPerMillimeter

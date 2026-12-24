@@ -97,9 +97,12 @@ struct RenderDots: Equatable {
     /// Whether the edges are the device's own. They can't be for a layer that's turned, whose dots are only a size.
     var isAligned: Bool
 
-    /// - Parameter transform: From the layer's space to the device's, which for a bitmap has its pixels at whole numbers. When
-    ///   those are the printer's dots, give or take the rounding that makes a card whole pixels, they're used as they are;
-    ///   otherwise (a page in points on its way to a printer) dots are counted off from the device's origin.
+    /// - Parameters:
+    ///   - perMillimeter: The printer's dots to a millimeter of the layer, or between the two directions when it's stretched
+    ///     more one way than the other (their geometric mean).
+    ///   - transform: From the layer's space to the device's, which for a bitmap has its pixels at whole numbers. When those are
+    ///     the printer's dots, give or take the rounding that makes a card whole pixels, they're used as they are; otherwise (a
+    ///     page in points on its way to a printer) dots are counted off from the device's origin.
     init?(perMillimeter: Double, transform: CGAffineTransform, size: CGSize) {
         guard perMillimeter.isFinite, perMillimeter > 0 else { return nil }
         let reach = max(size.width, size.height)
@@ -115,8 +118,13 @@ struct RenderDots: Equatable {
             self.init(x: 0, y: 0, width: 1 / perMillimeter, height: 1 / perMillimeter, isAligned: false)
             return
         }
-        guard let x = Self.edges(across.scale, across.offset, perMillimeter: perMillimeter),
-              let y = Self.edges(down.scale, down.offset, perMillimeter: perMillimeter) else { return nil }
+        // A page stretched more one way than the other, to put a printer right, still lands on dots that are square: there's one
+        // size of dot, by the stretch between the two.
+        let ratio = (abs(across.scale) * abs(down.scale)).squareRoot() / perMillimeter
+        guard ratio.isFinite, ratio > 0 else { return nil }
+        let unitsPerDot = abs(ratio - 1) < 0.05 ? 1 : ratio
+        guard let x = Self.edges(across.scale, across.offset, unitsPerDot: unitsPerDot),
+              let y = Self.edges(down.scale, down.offset, unitsPerDot: unitsPerDot) else { return nil }
         self.init(x: x.edge, y: y.edge, width: x.length, height: y.length, isAligned: true)
     }
 
@@ -128,12 +136,10 @@ struct RenderDots: Equatable {
         self.isAligned = isAligned
     }
 
-    /// One dot's edge and the length of a dot along one direction, given the device's units to a millimeter and where the
-    /// layer's zero is on it.
-    private static func edges(_ scale: Double, _ offset: Double, perMillimeter: Double) -> (edge: Double, length: Double)? {
+    /// One dot's edge and the length of a dot along one direction, given the device's units to a millimeter, where the layer's
+    /// zero is on it, and the device's units to a dot.
+    private static func edges(_ scale: Double, _ offset: Double, unitsPerDot: Double) -> (edge: Double, length: Double)? {
         guard scale.isFinite, offset.isFinite, scale != 0 else { return nil }
-        let ratio = abs(scale) / perMillimeter
-        let unitsPerDot = abs(ratio - 1) < 0.05 ? 1 : ratio
         let nearest = (offset / unitsPerDot).rounded() * unitsPerDot
         return ((nearest - offset) / scale, unitsPerDot / abs(scale))
     }
