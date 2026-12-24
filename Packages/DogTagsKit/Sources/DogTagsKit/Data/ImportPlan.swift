@@ -260,9 +260,10 @@ public struct ImportPlan: Sendable {
         }, mode: mode)
     }
 
-    /// The badge's data with the new fields and the rows in it, and what that did.
-    public func apply(context: ValueContext = ValueContext()) -> (data: BadgeData, result: ImportResult) {
-        var changed = data
+    /// The badge's data with the new fields and the rows in it, and what that did. `current` is the data as it is now, when records
+    /// have changed since the plan was made; its fields have to be the same ones.
+    public func apply(to current: BadgeData? = nil, context: ValueContext = ValueContext()) -> (data: BadgeData, result: ImportResult) {
+        var changed = current ?? data
         changed.fields += newFields().map { field in
             var field = field
             field.name = field.name.trimmed

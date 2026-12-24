@@ -19,8 +19,8 @@ final class ImportSheetModel {
 
     let purpose: Purpose
     let file: ReadTable
-    /// The badge's data as it is.
-    let data: BadgeData
+    /// The badge's data as it was when the plan was made.
+    private(set) var data: BadgeData
     private(set) var tableIndex: Int
     /// Nil until the table has been looked at.
     private(set) var plan: ImportPlan?
@@ -137,9 +137,19 @@ final class ImportSheetModel {
 
     // MARK: Done
 
-    /// The badge's data afterwards, with the link if there's one, and what was done. Nil while it isn't ready.
-    func finished(on date: Date = Date()) -> Outcome? {
+    /// The badge's data afterwards, with the link if there's one, and what was done. Nil while it isn't ready. `current` is the
+    /// badge's data now: a photo dropped just before the sheet opened can come in while it's up, and isn't lost.
+    func finished(in current: BadgeData, on date: Date = Date()) -> Outcome? {
         guard var outcome, let plan else { return nil }
+        if current != data {
+            guard current.fields == data.fields else {
+                data = current
+                look(hasHeader: plan.hasHeader)
+                return nil
+            }
+            let (data, result) = plan.apply(to: current)
+            outcome = Outcome(data: data, result: result)
+        }
         guard purpose.isLink else { return outcome }
         let name = file.tables.count > 1 ? file.tables[tableIndex].name : nil
         if case var .remapping(source) = purpose {

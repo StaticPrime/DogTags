@@ -129,6 +129,10 @@ import Testing
         #expect(plan.columns.map(\.destination) == [.field(badge.id), .field(name.id), .nowhere, .nowhere])
         #expect(plan.updates && plan.removesMissing && plan.key == badge.id && plan.problem == nil)
         let (after, result) = plan.apply(context: context)
+        // Records changed since then keep their changes.
+        var current = data
+        current.records[0][unit.id] = "Security"
+        #expect(plan.apply(to: current, context: context).data.records[0][unit.id] == "Security")
         #expect(after.records[0].id == data.records[0].id && after.records[0][unit.id] == "Research" && (result.unchanged, result.added) == (1, 2))
         // Without the column rows were matched by, it has to be chosen again.
         var without = ImportPlan(RecordSamples.table([["Full Name", "Team"], ["Ana Silva", "Research"]]), data: data, keeping: options, context: context)
