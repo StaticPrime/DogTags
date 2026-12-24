@@ -162,8 +162,26 @@ final class BadgeDocument: NSDocument {
         edit(&changed)
         guard changed != history else { return }
         history = changed
+        isHistoryUnsaved = true
         updateChangeCount(.changeDone)
         for case let window as BadgeWindowController in windowControllers { window.controller.notify(.data) }
+    }
+
+    /// Whether the history has changed since the last save.
+    private var isHistoryUnsaved = false
+
+    /// Undoing an edit from before the last save counts as one change less, and with a print's one more that comes to none: the badge
+    /// would close without saving. So while the history is unsaved there's always a change left.
+    override func updateChangeCount(_ change: NSDocument.ChangeType) {
+        super.updateChangeCount(change)
+        if change == .changeCleared { isHistoryUnsaved = false }
+        if isHistoryUnsaved, [.changeDone, .changeUndone, .changeRedone].contains(change), !hasUnautosavedChanges { super.updateChangeCount(.changeDone) }
+    }
+
+    /// After a save.
+    override func updateChangeCount(withToken changeCountToken: Any, for saveOperation: NSDocument.SaveOperationType) {
+        isHistoryUnsaved = false
+        super.updateChangeCount(withToken: changeCountToken, for: saveOperation)
     }
 
     // MARK: Names
