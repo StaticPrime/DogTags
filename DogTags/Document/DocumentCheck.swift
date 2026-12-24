@@ -25,6 +25,8 @@ enum DocumentCheck {
         let documents = NSDocumentController.shared
         // The untitled badge DogTags opens with would number the ones made here.
         for document in documents.documents { document.close() }
+        // Someone may have left a badge of their own unsaved.
+        let leftBefore = autosavedBadges()
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("DocumentCheck", isDirectory: true)
         try? FileManager.default.removeItem(at: folder)
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -49,11 +51,17 @@ enum DocumentCheck {
 
         for document in documents.documents { document.close() }
         await pause(0.3)
-        let autosaved = FileManager.default.urls(for: .autosavedInformationDirectory, in: .userDomainMask).first
-            .flatMap { try? FileManager.default.contentsOfDirectory(atPath: $0.path) } ?? []
-        check(autosaved.allSatisfy { !$0.hasSuffix(".\(BadgeFile.fileExtension)") }, "nothing is left in Autosave Information (\(autosaved))")
+        let left = autosavedBadges().subtracting(leftBefore)
+        check(left.isEmpty, "nothing is left in Autosave Information (\(left.sorted()))")
         print("DTDocumentCheck: " + (failures == 0 ? "passed" : "FAILED \(failures) check(s)"))
         return failures == 0
+    }
+
+    /// The badges macOS is keeping that were never saved.
+    private static func autosavedBadges() -> Set<String> {
+        let names = FileManager.default.urls(for: .autosavedInformationDirectory, in: .userDomainMask).first
+            .flatMap { try? FileManager.default.contentsOfDirectory(atPath: $0.path) } ?? []
+        return Set(names.filter { $0.hasSuffix(".\(BadgeFile.fileExtension)") })
     }
 
     // MARK: Names
