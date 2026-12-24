@@ -104,6 +104,8 @@ final class SheetPrintFlow {
 
     /// Shows who would print wrong, from the note in the options.
     func showProblems() {
+        // They can be printed from there, or one of them shown.
+        model.remember()
         Task {
             closeSheet()
             await badgeWindow.printWaitForSheets()
