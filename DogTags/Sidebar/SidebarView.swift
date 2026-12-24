@@ -19,7 +19,7 @@ struct SidebarView: View {
     var body: some View {
         let _ = controller.state.revision
         // Only what the list shows goes in, so a change it doesn't show (a layer dragged on the card) stops here.
-        SidebarList(side: controller.currentSide, nodes: SidebarNode.nodes(for: controller.side.layers),
+        SidebarList(side: controller.currentSide, nodes: SidebarNode.nodes(for: controller.side.layers, asShown: controller.sideAsShown.layers, fields: controller.data.fields),
                     selectedIDs: controller.selectedLayerIDs, model: model)
             .equatable()
         #if DEBUG

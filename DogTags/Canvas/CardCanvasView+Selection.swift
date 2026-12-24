@@ -26,11 +26,13 @@ extension CardCanvasView {
 
     /// The layer a click at a point on the card picks: the topmost visible, unlocked layer there (a whole group,
     /// unless the selection is already inside that group, when it's the group's own layer there). Lines and other
-    /// thin layers can be picked a little either side of them.
+    /// thin layers can be picked a little either side of them. Layers the person on the card doesn't see aren't there to
+    /// pick. The layer found is the badge's own, not that person's.
     func clickedLayer(at point: CGPoint) -> Layer? {
-        let reach = Double(interactionPoints(3) / max(scale, 0.01))
-        if let group = pickingContextGroup, let inner = Self.pickableLayer(at: point, in: group.children, reach: reach) { return inner }
-        return controller.side.layer(at: point) ?? Self.pickableLayer(at: point, in: controller.side.layers, reach: reach)
+        let reach = Double(interactionPoints(3) / max(scale, 0.01)), side = controller.sideAsShown
+        var found = pickingContextGroup.flatMap { side.layer(id: $0.id) }.flatMap { Self.pickableLayer(at: point, in: $0.children, reach: reach) }
+        found = found ?? side.layer(at: point) ?? Self.pickableLayer(at: point, in: side.layers, reach: reach)
+        return found.flatMap { controller.side.layer(id: $0.id) }
     }
 
     /// The topmost of `layers` (a group counting as what it holds) that's visible, unlocked and under the point. A
@@ -137,7 +139,7 @@ extension CardCanvasView {
             }
             guard id != boxedGroupID else { continue }
             context.saveGState()
-            if isHiddenOnCard(id, in: side) { context.setLineDash(phase: 0, lengths: [interactionPoints(4), interactionPoints(3)]) }
+            if isHiddenOnCard(id, in: controller.sideAsShown) { context.setLineDash(phase: 0, lengths: [interactionPoints(4), interactionPoints(3)]) }
             context.setStrokeColor(accent.cgColor)
             addOutline(of: layer.group != nil ? SelectionFrame(rect: layer.placement.frame) : SelectionFrame(layer.placement),
                        to: context, transform: transform)

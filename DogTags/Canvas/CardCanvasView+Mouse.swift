@@ -40,7 +40,7 @@ extension CardCanvasView {
 
         if event.clickCount >= 2, !extends {
             // A double-click goes into a group, picking the layer under the pointer, or types into text.
-            if target.kind == .group, let inner = Self.pickableLayer(at: point, in: target.children,
+            if target.kind == .group, let inner = Self.pickableLayer(at: point, in: controller.sideAsShown.layer(id: target.id)?.children ?? [],
                                                                     reach: Double(interactionPoints(3) / max(scale, 0.01))) {
                 controller.select([inner.id])
                 interaction.drag = .pending(CanvasPendingClick(location: location, isOnEmptyCanvas: false, extendsSelection: false))
@@ -401,7 +401,7 @@ extension CardCanvasView {
         interaction.marquee = rect
         setNeedsDisplay(viewRect(fromCard: rect).insetBy(dx: -4, dy: -4))
         var ids = marquee.extendsSelection ? marquee.selectionBefore : []
-        for layer in controller.side.layers where !ids.contains(layer.id) && Self.layer(layer, touches: rect) {
+        for layer in controller.sideAsShown.layers where !ids.contains(layer.id) && Self.layer(layer, touches: rect) {
             ids.append(layer.id)
         }
         controller.select(ids)

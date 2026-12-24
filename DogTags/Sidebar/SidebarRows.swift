@@ -9,13 +9,19 @@ nonisolated struct SidebarRowInfo: Equatable, Sendable {
     var kind: LayerKind
     var isHidden: Bool
     var isLocked: Bool
-    /// What its small picture is made from, for images and shapes.
+    /// For a layer that isn't on everyone's card, when it is.
+    var rule: RuleMark?
+    /// What its small picture is made from; nil for a layer that shows its symbol.
     var thumbnail: SidebarThumbnailKey?
+    var symbolName: String
 
-    init(_ layer: Layer) {
+    /// `shown` is the same layer as the card shows it, for the person on it.
+    init(_ layer: Layer, asShown shown: Layer? = nil, fields: [DataField] = []) {
         id = layer.id
         name = layer.name
         kind = layer.kind
+        symbolName = layer.placeholder?.kind.symbolName ?? layer.kind.symbolName
+        rule = RuleMark(layer, asShown: shown ?? layer, fields: fields)
         isHidden = layer.isHidden
         isLocked = layer.isLocked
         thumbnail = SidebarThumbnailKey(layer)
@@ -30,10 +36,13 @@ nonisolated struct SidebarNode: Identifiable, Equatable, Sendable {
 
     var id: LayerID { row.id }
 
-    /// The list for layers kept back to front.
-    static func nodes(for layers: [Layer]) -> [SidebarNode] {
-        layers.reversed().map { layer in
-            SidebarNode(row: SidebarRowInfo(layer), children: layer.group.map { nodes(for: $0.layers) })
+    /// The list for layers kept back to front. `shown` is the same layers as the card shows them, for the person on it.
+    static func nodes(for layers: [Layer], asShown shown: [Layer], fields: [DataField]) -> [SidebarNode] {
+        // Showing a person changes what layers hold, not which there are.
+        let shown = shown.count == layers.count ? shown : layers
+        return zip(layers, shown).reversed().map { layer, shown in
+            SidebarNode(row: SidebarRowInfo(layer, asShown: shown, fields: fields),
+                        children: layer.group.map { nodes(for: $0.layers, asShown: shown.children, fields: fields) })
         }
     }
 }
@@ -48,6 +57,8 @@ struct SidebarLayerRows: View {
     /// Inside a hidden group, so drawn faded.
     var isInHiddenGroup = false
 
+    private func isHidden(_ row: SidebarRowInfo) -> Bool { row.isHidden || row.rule?.hidesLayer == true }
+
     var body: some View {
         // Read here, so opening or closing a group redraws the level.
         let expanded = model.expandedGroups
@@ -56,7 +67,7 @@ struct SidebarLayerRows: View {
                 DisclosureGroup(isExpanded: Binding(get: { expanded.contains(node.id) },
                                                     set: { model.setExpanded(node.id, $0) })) {
                     SidebarLayerRows(nodes: children, parentID: node.id, model: model,
-                                     isInHiddenGroup: isInHiddenGroup || node.row.isHidden)
+                                     isInHiddenGroup: isInHiddenGroup || isHidden(node.row))
                 } label: {
                     SidebarLayerRow(info: node.row, model: model, isInHiddenGroup: isInHiddenGroup).equatable()
                         .tag(node.id)
@@ -70,8 +81,11 @@ struct SidebarLayerRows: View {
     }
 }
 
-/// A layer's row: its picture or symbol, its name (typed over in place to rename it), and buttons to hide and lock
-/// it, shown while the pointer is over the row or while they're on.
+/// A layer's row: its picture or symbol, its name (typed over in place to rename it), a mark when it isn't on everyone's
+/// card, and buttons to hide and lock it, shown while the pointer is over the row or while they're on.
+///
+/// A layer its rule hides for the person on the card is faded with its name in italics and its mark filled; one hidden by hand
+/// has the eye.
 struct SidebarLayerRow: View, Equatable {
     let info: SidebarRowInfo
     let model: SidebarModel
@@ -83,7 +97,8 @@ struct SidebarLayerRow: View, Equatable {
     }
 
     var body: some View {
-        let faded = info.isHidden || isInHiddenGroup
+        let isHiddenByRule = info.rule?.hidesLayer == true
+        let faded = info.isHidden || isInHiddenGroup || isHiddenByRule
         let isRenaming = model.renamingID == info.id
         HStack(spacing: 4) {
             Label {
@@ -91,6 +106,7 @@ struct SidebarLayerRow: View, Equatable {
                     SidebarNameField(id: info.id, name: info.name, model: model)
                 } else {
                     Text(info.name)
+                        .italic(isHiddenByRule)
                         .lineLimit(1)
                         .truncationMode(.middle)
                 }
@@ -99,6 +115,13 @@ struct SidebarLayerRow: View, Equatable {
             }
             .opacity(faded ? 0.45 : 1)
             Spacer(minLength: 0)
+            if let rule = info.rule {
+                Image(systemName: isHiddenByRule ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
+                    .foregroundStyle(.secondary)
+                    .frame(width: 16)
+                    .help(isHiddenByRule ? "Hidden for the person on the card. \(rule.sentence)." : "\(rule.sentence).")
+                    .accessibilityHidden(true)
+            }
             // Left out rather than made clear while they're off, so they take no room from the name.
             if info.isLocked || isHovered {
                 toggle(isOn: info.isLocked, on: "lock.fill", off: "lock.open",
@@ -140,6 +163,10 @@ struct SidebarLayerRow: View, Equatable {
         var parts = [info.name, info.kind.title]
         if info.isHidden { parts.append("hidden") }
         if info.isLocked { parts.append("locked") }
+        if let rule = info.rule {
+            if rule.hidesLayer { parts.append("hidden for the person on the card") }
+            parts.append(rule.sentence)
+        }
         return parts.joined(separator: ", ")
     }
 }

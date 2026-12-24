@@ -103,10 +103,11 @@ extension CardCanvasView {
         controller.selectedLayerIDs.map(accessibilityElement(for:))
     }
 
-    /// The elements for some layers, leaving out hidden ones. The same layer stays the same element, so VoiceOver
+    /// The elements for some layers, leaving out those hidden by hand or for the person on the card. The same layer stays the same element, so VoiceOver
     /// keeps its place.
     func accessibilityElements(for layers: [Layer]) -> [Any] {
-        layers.filter { !$0.isHidden }.map { accessibilityElement(for: $0.id) }
+        let hidden = Set(controller.sideAsShown.allLayers.lazy.filter(\.isHidden).map(\.id))
+        return layers.filter { !hidden.contains($0.id) }.map { accessibilityElement(for: $0.id) }
     }
 
     func accessibilityElement(for id: LayerID) -> CanvasLayerAccessibility {

@@ -8,6 +8,10 @@ nonisolated enum SidebarThumbnailKey: Hashable, Sendable {
     case image(AssetID, crop: Rect, mask: MaskShape)
     /// A shape at its size (to the half millimeter) and turn (to the degree).
     case shape(ShapeContent, width: Double, height: Double, rotation: Double, flipsHorizontally: Bool, flipsVertically: Bool)
+    /// A barcode's kind and colors. What it holds makes no difference at this size.
+    case barcode(Symbology, color: RGBAColor, background: RGBAColor?)
+    /// The place for a photo, in its shape. A signature's shows its symbol, which says more at this size.
+    case photo(mask: MaskShape)
 
     init?(_ layer: Layer) {
         switch layer.content {
@@ -18,13 +22,57 @@ nonisolated enum SidebarThumbnailKey: Hashable, Sendable {
             func rounded(_ length: Double) -> Double { max((length * 2).rounded() / 2, 0.5) }
             self = .shape(shape, width: rounded(placement.width), height: rounded(placement.height), rotation: placement.rotation.rounded(),
                           flipsHorizontally: placement.flipsHorizontally, flipsVertically: placement.flipsVertically)
-        case .text, .barcode, .placeholder, .group:
+        case let .barcode(barcode):
+            self = .barcode(barcode.symbology, color: barcode.color, background: barcode.background)
+        case let .placeholder(placeholder):
+            guard placeholder.kind == .photo else { return nil }
+            self = .photo(mask: placeholder.mask)
+        case .text, .group:
             return nil
+        }
+    }
+
+    /// The layer to draw for it, the part of the card its picture shows, and the picture's long edge in pixels; nil for images,
+    /// whose files are read.
+    fileprivate var drawing: (layer: Layer, box: CGRect, pixels: Double)? {
+        switch self {
+        case .image:
+            return nil
+        case let .shape(shape, width, height, rotation, flipsHorizontally, flipsVertically):
+            let layer = Layer(name: "", content: .shape(shape),
+                              placement: Placement(x: 0, y: 0, width: width, height: height, rotation: rotation,
+                                                   flipsHorizontally: flipsHorizontally, flipsVertically: flipsVertically))
+            // Room for the outline, and at least a sliver of height for a line.
+            let outline = Units.millimeters(fromPoints: shape.stroke?.width ?? 0)
+            var box = layer.placement.boundingBox.insetBy(dx: -outline / 2 - 0.2, dy: -outline / 2 - 0.2)
+            if box.height < box.width / 4 { box = box.insetBy(dx: 0, dy: -(box.width / 4 - box.height) / 2) }
+            if box.width < box.height / 4 { box = box.insetBy(dx: -(box.height / 4 - box.width) / 2, dy: 0) }
+            return (layer, box, SidebarThumbnails.pixelSize)
+        case let .barcode(symbology, color, background):
+            // The shortest value makes the plainest pattern. Of a row of bars, only the first ones: all of them would be a blur.
+            let value = symbology.isTwoDimensional ? "1" : BarcodeEncoder.sample(for: symbology)
+            let barcode = BarcodeContent(symbology: symbology, value: value, color: color, background: background, showsText: false, includesQuietZone: false)
+            let size = symbology == .pdf417 ? CGSize(width: 40, height: 14) : symbology.isTwoDimensional ? CGSize(width: 20, height: 20) : CGSize(width: 60, height: 20)
+            var box = CGRect(origin: .zero, size: size), pixels = SidebarThumbnails.pixelSize
+            if let module = try? barcode.moduleWidth(for: value, in: size) {
+                if !symbology.isTwoDimensional || symbology == .pdf417 {
+                    box.size.width = min(module * 20, size.width)
+                    box.size.height = min(box.width * 0.8, size.height)
+                }
+                // Bars are drawn whole pixels wide, so the picture is made as large as fits them exactly.
+                let across = max((box.width / module).rounded(), 1)
+                pixels = across * (pixels / across).rounded(.up) + 0.1
+            }
+            return (Layer(name: "", content: .barcode(barcode), placement: Placement(x: 0, y: 0, width: size.width, height: size.height)), box, pixels)
+        case let .photo(mask):
+            let box = CGRect(x: 0, y: 0, width: mask == .ellipse ? 20 : 16, height: 20)
+            return (Layer(name: "", content: .placeholder(PlaceholderContent(mask: mask, maskCornerRadius: 3)),
+                          placement: Placement(x: 0, y: 0, width: box.width, height: box.height)), box, SidebarThumbnails.pixelSize)
         }
     }
 }
 
-/// Small pictures of image and shape layers for the layers list, made once and kept.
+/// Small pictures of layers for the layers list, made once and kept.
 enum SidebarThumbnails {
     /// The long edge of a picture, in pixels: a 20-point icon on a Retina screen.
     nonisolated static let pixelSize = 40.0
@@ -40,27 +88,19 @@ enum SidebarThumbnails {
         cache[key] = image
     }
 
-    /// A shape's picture, drawn by the card renderer like everything else on the card; made at once, since shapes are
-    /// quick to draw. Nil for a shape that draws nothing.
-    static func shapePicture(for key: SidebarThumbnailKey) -> CGImage? {
+    /// A shape's, a barcode's or a photo placeholder's picture, drawn by the card renderer like everything else on the card; made
+    /// at once, since they're quick to draw. Nil for a shape that draws nothing.
+    static func drawnPicture(for key: SidebarThumbnailKey) -> CGImage? {
         if let image = cache[key] { return image }
-        guard !blank.contains(key), case let .shape(shape, width, height, rotation, flipsHorizontally, flipsVertically) = key else {
-            return nil
-        }
-        var layer = Layer(name: "", content: .shape(shape),
-                          placement: Placement(x: 0, y: 0, width: width, height: height, rotation: rotation,
-                                               flipsHorizontally: flipsHorizontally, flipsVertically: flipsVertically))
-        // Room for the outline, and at least a sliver of height for a line.
-        let outline = Units.millimeters(fromPoints: shape.stroke?.width ?? 0)
-        var box = layer.placement.boundingBox.insetBy(dx: -outline / 2 - 0.2, dy: -outline / 2 - 0.2)
-        if box.height < box.width / 4 { box = box.insetBy(dx: 0, dy: -(box.width / 4 - box.height) / 2) }
-        if box.width < box.height / 4 { box = box.insetBy(dx: -(box.height / 4 - box.width) / 2, dy: 0) }
+        guard !blank.contains(key), let drawing = key.drawing else { return nil }
+        var layer = drawing.layer
+        let box = drawing.box
         layer.placement.x -= box.minX
         layer.placement.y -= box.minY
         let card = CardStock.custom(width: box.width, height: box.height)
         let design = BadgeDesign(stock: card, orientation: box.width >= box.height ? .landscape : .portrait,
                                  front: CardSide(background: .none, layers: [layer]))
-        let dpi = pixelSize / (max(box.width, box.height) / Units.millimetersPerInch)
+        let dpi = drawing.pixels / (max(box.width, box.height) / Units.millimetersPerInch)
         guard let image = CardRenderer.image(of: .front, in: design, assets: AssetStore(), dpi: dpi,
                                              options: RenderOptions(drawsBackground: false, clipsToCard: false)) else { return nil }
         if isBlank(image) {
@@ -113,7 +153,7 @@ nonisolated final class SidebarPicture: @unchecked Sendable {
     init(image: CGImage) { self.image = image }
 }
 
-/// A layer's icon in the list: a small picture of an image or a shape, otherwise its kind's symbol.
+/// A layer's icon in the list: a small picture of it, or its kind's symbol for text, groups and signatures.
 struct SidebarLayerIcon: View {
     let info: SidebarRowInfo
     let controller: DesignController
@@ -130,7 +170,7 @@ struct SidebarLayerIcon: View {
                     .clipShape(maskShape)
                     .frame(width: 20, height: 20)
             } else {
-                Image(systemName: info.kind.symbolName)
+                Image(systemName: info.symbolName)
             }
         }
         .task(id: info.thumbnail) { await loadImagePicture() }
@@ -138,7 +178,7 @@ struct SidebarLayerIcon: View {
 
     private var picture: CGImage? {
         guard let key = info.thumbnail else { return nil }
-        if case .shape = key { return SidebarThumbnails.shapePicture(for: key) }
+        guard case .image = key else { return SidebarThumbnails.drawnPicture(for: key) }
         _ = loaded
         return SidebarThumbnails.cached(key)
     }
