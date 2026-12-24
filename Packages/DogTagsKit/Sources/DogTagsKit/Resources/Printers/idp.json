@@ -6,6 +6,7 @@
     {
       "id": "smart51",
       "name": "IDP SMART-21, 31 and 51",
+      "page": "https://www.idp-corp.com/index/bbs/board.php?bo_table=s4_1",
       "version": "1.25.353",
       "architectures": ["x86_64"],
       "evidence": "driver",
@@ -14,14 +15,13 @@
           "role": "ribbon",
           "keyword": "SmartRibbon",
           "choices": [
-            { "id": "YMCKO", "title": "Color, black and clear coat (YMCKO)", "front": ["color", "resinBlack", "overlay"], "back": [] },
+            { "id": "YMCKO", "title": "Color, black and clear coat (YMCKO)", "front": ["color", "resinBlack", "overlay"], "back": ["color", "resinBlack", "overlay"] },
             { "id": "YMCKOK", "title": "Color, with a black back (YMCKOK)", "front": ["color", "resinBlack", "overlay"], "back": ["resinBlack"] },
-            { "id": "hYMCKO", "title": "Half panel color, black and clear coat (hYMCKO)", "front": ["color", "resinBlack", "overlay"], "back": [] },
-            { "id": "YMCKFO", "title": "Color, black, UV and clear coat (YMCKFO)", "front": ["color", "resinBlack", "overlay"], "back": [] },
+            { "id": "hYMCKO", "title": "Half panel color, black and clear coat (hYMCKO)", "front": ["color", "resinBlack", "overlay"], "back": ["color", "resinBlack", "overlay"] },
+            { "id": "YMCKFO", "title": "Color, black, UV and clear coat (YMCKFO)", "front": ["color", "resinBlack", "overlay"], "back": ["color", "resinBlack", "overlay"] },
             { "id": "KO", "title": "Black and clear coat (KO)", "front": ["resinBlack", "overlay"], "back": ["resinBlack", "overlay"] },
             { "id": "K", "title": "Black (K)", "front": ["resinBlack"], "back": ["resinBlack"] },
-            { "id": "BO", "title": "Dye black and clear coat (BO)", "front": ["dyeBlack", "overlay"], "back": ["dyeBlack", "overlay"] },
-            { "id": "B", "title": "Dye black (B)", "front": ["dyeBlack"], "back": ["dyeBlack"] }
+            { "id": "REWRITABLE", "title": "None, for rewritable cards", "front": ["resinBlack"], "back": ["resinBlack"] }
           ]
         },
         {
@@ -51,18 +51,58 @@
         }
       ],
       "resin": { "threshold": 55 },
-      "reportsSupplies": false,
       "oneSided": { "SmartSide": "Front", "Duplex": "None" },
       "twoSided": { "SmartSide": "Both", "Duplex": "DuplexNoTumble" },
+      "reportsSupplies": false,
       "notes": [
-        "The driver’s settings for a magnetic stripe, a chip or no clear coat change nothing in what it sends, so the coat covers the whole card.",
-        "Choosing the YMC ribbon stops the driver before it prints, so it isn’t offered."
+        "The clear coat covers the whole card, whatever the driver’s own settings say.",
+        "Printing both sides with a YMCKO ribbon uses two sets of its panels for each card.",
+        "A half panel ribbon (hYMCKO) prints color on only part of the card.",
+        "Dye black ribbons (B and BO) aren’t offered, because the driver prints nothing with them.",
+        "The YMC ribbon isn’t offered, because the driver stops before it prints.",
+        "The driver leaves the UV panel of a YMCKFO ribbon empty."
+      ]
+    },
+    {
+      "id": "smart52",
+      "name": "IDP SMART-32 and 52",
+      "page": "https://www.idp-corp.com/index/bbs/board.php?bo_table=s4_1",
+      "evidence": "guide"
+    },
+    {
+      "id": "smart70",
+      "name": "IDP SMART-70",
+      "page": "https://www.idp-corp.com/index/bbs/board.php?bo_table=s4_1",
+      "evidence": "guide"
+    },
+    {
+      "id": "smart81",
+      "name": "IDP SMART-81",
+      "page": "https://www.idp-corp.com/index/bbs/board.php?bo_table=s4_1",
+      "evidence": "guide",
+      "notes": [
+        "IDP has one driver for the 300 dpi SMART-81 and another for the 600 dpi one."
+      ]
+    },
+    {
+      "id": "smart50",
+      "name": "IDP SMART-30 and 50",
+      "page": "https://www.idp-corp.com/index/bbs/board.php?bo_table=s4_1",
+      "evidence": "guide",
+      "notes": [
+        "This driver is from 2017, and IDP doesn’t say which versions of macOS it works with."
       ]
     }
   ],
   "models": [
-    { "id": "smart-21", "name": "SMART-21", "matches": ["SMART-21"], "dotsPerInch": 300, "sides": 1, "driver": "smart51", "evidence": "driver" },
-    { "id": "smart-31", "name": "SMART-31", "matches": ["SMART-31"], "dotsPerInch": 300, "sides": 1, "driver": "smart51", "evidence": "driver" },
-    { "id": "smart-51", "name": "SMART-51", "matches": ["SMART-51"], "dotsPerInch": 300, "sides": 1, "driver": "smart51", "evidence": "driver" }
+    { "id": "smart-21", "name": "SMART-21", "matches": ["SMART-21", "SMART-21S", "SMART-21R"], "dotsPerInch": 300, "sides": 1, "driver": "smart51", "evidence": "driver" },
+    { "id": "smart-31", "name": "SMART-31", "matches": ["SMART-31", "SMART-31S", "SMART-31D", "SMART-31R"], "dotsPerInch": 300, "sides": 1, "sidesVary": true, "driver": "smart51", "evidence": "driver" },
+    { "id": "smart-51", "name": "SMART-51", "matches": ["SMART-51", "SMART-51S", "SMART-51D", "SMART-51L"], "dotsPerInch": 300, "sides": 1, "sidesVary": true, "driver": "smart51", "evidence": "driver" },
+    { "id": "smart-32", "name": "SMART-32", "matches": ["SMART-32", "SMART-32S", "SMART-32D", "SMART-32R"], "sides": 1, "sidesVary": true, "driver": "smart52", "evidence": "guide" },
+    { "id": "smart-52", "name": "SMART-52", "matches": ["SMART-52", "SMART-52S", "SMART-52D", "SMART-52L"], "sides": 1, "sidesVary": true, "driver": "smart52", "evidence": "guide" },
+    { "id": "smart-30", "name": "SMART-30", "matches": ["SMART-30", "SMART-30S", "SMART-30D", "SMART-30R"], "sides": 1, "sidesVary": true, "driver": "smart50", "evidence": "guide" },
+    { "id": "smart-50", "name": "SMART-50", "matches": ["SMART-50", "SMART-50S", "SMART-50D", "SMART-50L"], "sides": 1, "sidesVary": true, "driver": "smart50", "evidence": "guide" },
+    { "id": "smart-70", "name": "SMART-70", "matches": ["SMART-70"], "sides": 1, "sidesVary": true, "driver": "smart70", "evidence": "guide" },
+    { "id": "smart-81", "name": "SMART-81", "matches": ["SMART-81", "SMART-81S", "SMART-81D"], "method": "retransfer", "dotsPerInch": 300, "sides": 1, "sidesVary": true, "driver": "smart81", "evidence": "guide", "notes": ["This printer comes in 300 and 600 dpi, and DogTags takes it for the 300 dpi one."] }
   ]
 }

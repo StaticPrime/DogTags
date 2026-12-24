@@ -1,0 +1,22 @@
+{
+  "id": "fargo",
+  "name": "HID FARGO",
+  "matches": ["FARGO", "HID"],
+  "usbVendors": ["0x09B0"],
+  "drivers": [
+    {
+      "id": "dtc-e",
+      "name": "FARGO DTC1250e and DTC4500e",
+      "minimumSystem": "10.6",
+      "maximumSystem": "10.9",
+      "evidence": "guide"
+    }
+  ],
+  "models": [
+    { "id": "dtc1250e", "name": "DTC1250e", "matches": ["DTC1250e"], "driver": "dtc-e", "evidence": "guide" },
+    { "id": "dtc4500e", "name": "DTC4500e", "matches": ["DTC4500e"], "driver": "dtc-e", "evidence": "guide" },
+    { "id": "dtc1500", "name": "DTC1500", "matches": ["DTC1500"], "evidence": "guide" },
+    { "id": "hdp5600", "name": "HDP5600", "matches": ["HDP5600"], "method": "retransfer", "evidence": "guide" },
+    { "id": "hdp5000", "name": "HDP5000", "matches": ["HDP5000"], "method": "retransfer", "evidence": "guide", "notes": ["Its last Mac driver was made for 32-bit Macs, and macOS no longer runs those."] }
+  ]
+}

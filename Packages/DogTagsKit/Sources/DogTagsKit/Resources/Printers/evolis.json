@@ -1,0 +1,65 @@
+{
+  "id": "evolis",
+  "name": "Evolis",
+  "matches": ["Evolis", "Badgy", "Edikio"],
+  "usbVendors": ["0x0F49"],
+  "drivers": [
+    {
+      "id": "suite2",
+      "name": "Evolis Premium Suite 2",
+      "page": "https://myplace.evolis.com/s/article/install-printer-driver-macos?language=en_US",
+      "architectures": ["arm64", "x86_64"],
+      "minimumSystem": "14",
+      "maximumSystem": "26",
+      "evidence": "guide"
+    },
+    {
+      "id": "evolis",
+      "name": "Evolis",
+      "page": "https://myplace.evolis.com/s/article/install-printer-driver-macos?language=en_US",
+      "architectures": ["arm64", "x86_64"],
+      "minimumSystem": "14",
+      "maximumSystem": "26",
+      "evidence": "guide"
+    },
+    {
+      "id": "badgy",
+      "name": "Badgy Premium Suite 2",
+      "architectures": ["arm64", "x86_64"],
+      "minimumSystem": "14",
+      "maximumSystem": "26",
+      "evidence": "guide"
+    },
+    {
+      "id": "edikio",
+      "name": "Edikio Premium Suite 2",
+      "architectures": ["arm64", "x86_64"],
+      "minimumSystem": "14",
+      "maximumSystem": "26",
+      "evidence": "guide"
+    }
+  ],
+  "models": [
+    { "id": "agilia", "name": "Agilia", "matches": ["Agilia"], "method": "retransfer", "driver": "suite2", "evidence": "guide", "notes": ["Evolis’s driver for this printer shows no alerts or messages on a Mac."] },
+    { "id": "primacy-2", "name": "Primacy 2", "matches": ["Primacy 2", "Primacy2"], "driver": "suite2", "evidence": "guide" },
+    { "id": "zenius-2", "name": "Zenius 2", "matches": ["Zenius 2", "Zenius2"], "driver": "suite2", "evidence": "guide" },
+    { "id": "primacy", "name": "Primacy", "matches": ["Primacy"], "driver": "evolis", "evidence": "guide" },
+    { "id": "zenius", "name": "Zenius", "matches": ["Zenius"], "driver": "evolis", "evidence": "guide" },
+    { "id": "elypso", "name": "Elypso", "matches": ["Elypso"], "driver": "evolis", "evidence": "guide" },
+    { "id": "kc-essential", "name": "KC Essential", "matches": ["KC Essential"], "driver": "evolis", "evidence": "guide" },
+    { "id": "kc-prime", "name": "KC Prime", "matches": ["KC Prime"], "driver": "evolis", "evidence": "guide" },
+    { "id": "kc-max", "name": "KC Max", "matches": ["KC Max"], "driver": "evolis", "evidence": "guide" },
+    { "id": "kc200", "name": "KC200", "matches": ["KC200"], "driver": "evolis", "evidence": "guide" },
+    { "id": "kc200b", "name": "KC200B", "matches": ["KC200B"], "driver": "evolis", "evidence": "guide" },
+    { "id": "km500b", "name": "KM500B", "matches": ["KM500B"], "driver": "evolis", "evidence": "guide" },
+    { "id": "km2000b", "name": "KM2000B", "matches": ["KM2000B"], "driver": "evolis", "evidence": "guide" },
+    { "id": "badgy100", "name": "Badgy100", "matches": ["Badgy100", "Badgy 100"], "driver": "badgy", "evidence": "guide" },
+    { "id": "badgy200", "name": "Badgy200", "matches": ["Badgy200", "Badgy 200"], "driver": "badgy", "evidence": "guide" },
+    { "id": "edikio-access", "name": "Edikio Access", "matches": ["Edikio Access"], "driver": "edikio", "evidence": "guide" },
+    { "id": "edikio-flex", "name": "Edikio Flex", "matches": ["Edikio Flex"], "driver": "edikio", "evidence": "guide" },
+    { "id": "edikio-duplex", "name": "Edikio Duplex", "matches": ["Edikio Duplex"], "driver": "edikio", "evidence": "guide" },
+    { "id": "avansia", "name": "Avansia", "matches": ["Avansia"], "method": "retransfer", "evidence": "guide" },
+    { "id": "quantum2", "name": "Quantum2", "matches": ["Quantum2", "Quantum 2"], "evidence": "guide", "notes": ["Evolis’s last Mac driver for it was for OS X 10.6 to 10.11."] },
+    { "id": "tattoo-rw-2", "name": "Tattoo RW 2", "matches": ["Tattoo RW 2", "Tattoo RW2"], "method": "rewritable", "evidence": "guide" }
+  ]
+}

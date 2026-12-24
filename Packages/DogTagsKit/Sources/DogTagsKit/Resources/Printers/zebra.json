@@ -1,0 +1,32 @@
+{
+  "id": "zebra",
+  "name": "Zebra",
+  "matches": ["Zebra"],
+  "usbVendors": ["0x0A5F"],
+  "alsoMakesOtherPrinters": true,
+  "drivers": [
+    {
+      "id": "zc",
+      "name": "Zebra ZC Series",
+      "page": "https://www.zebra.com/us/en/support-downloads/printers/card/zc300.html",
+      "minimumSystem": "12",
+      "maximumSystem": "13",
+      "evidence": "guide",
+      "notes": [
+        "The ribbon, black and clear coat are chosen in Zebra’s own settings, not in DogTags."
+      ]
+    }
+  ],
+  "models": [
+    { "id": "zc100", "name": "ZC100", "matches": ["ZC100"], "sides": 1, "driver": "zc", "evidence": "guide" },
+    { "id": "zc150", "name": "ZC150", "matches": ["ZC150"], "driver": "zc", "evidence": "guide" },
+    { "id": "zc300", "name": "ZC300", "matches": ["ZC300"], "sides": 1, "sidesVary": true, "driver": "zc", "evidence": "guide" },
+    { "id": "zc350", "name": "ZC350", "matches": ["ZC350"], "sides": 1, "sidesVary": true, "driver": "zc", "evidence": "guide" },
+    { "id": "zc", "name": "ZC Series", "matches": ["ZC USB Card Printer"], "sides": 1, "sidesVary": true, "driver": "zc", "evidence": "guide" },
+    { "id": "zxp-1", "name": "ZXP Series 1", "matches": ["ZXP Series 1", "ZXP 1", "ZXP1"], "evidence": "guide", "notes": ["Zebra’s last Mac driver for it was for OS X 10.9 to 10.11."] },
+    { "id": "zxp-3", "name": "ZXP Series 3", "matches": ["ZXP Series 3", "ZXP 3", "ZXP3"], "evidence": "guide", "notes": ["Zebra’s last Mac driver for it was for OS X 10.9 to 10.11."] },
+    { "id": "zxp-7", "name": "ZXP Series 7", "matches": ["ZXP Series 7", "ZXP 7", "ZXP7"], "evidence": "guide" },
+    { "id": "zxp-8", "name": "ZXP Series 8", "matches": ["ZXP Series 8", "ZXP 8", "ZXP8"], "method": "retransfer", "evidence": "guide" },
+    { "id": "zxp-9", "name": "ZXP Series 9", "matches": ["ZXP Series 9", "ZXP 9", "ZXP9"], "evidence": "guide" }
+  ]
+}

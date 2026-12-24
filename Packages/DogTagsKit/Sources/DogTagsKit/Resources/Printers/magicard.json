@@ -1,0 +1,328 @@
+{
+  "id": "magicard",
+  "name": "Magicard",
+  "matches": ["Magicard"],
+  "usbVendors": ["0x0C1F"],
+  "drivers": [
+    {
+      "id": "ultra",
+      "name": "Magicard",
+      "page": "https://support.magicard.com/support-solution/mac-osx-printer-driver/",
+      "version": "1.4",
+      "architectures": ["arm64", "x86_64"],
+      "minimumSystem": "10.14.6",
+      "maximumSystem": "27",
+      "evidence": "driver",
+      "settings": [
+        {
+          "role": "ribbon",
+          "keyword": "CFColourFormat",
+          "choices": [
+            { "id": "1ColourYMCK", "title": "Color, black and clear coat (YMCKO or YMCKOK)", "front": ["color", "resinBlack", "overlay"], "back": ["color", "resinBlack", "overlay"] },
+            { "id": "2MonoK", "title": "Black (K)", "front": ["resinBlack"], "back": ["resinBlack"] }
+          ]
+        },
+        {
+          "role": "backColors",
+          "keyword": "CBColourFormat",
+          "choices": [
+            { "id": "2MonoK", "title": "Black only", "back": ["resinBlack"] },
+            { "id": "1ColourYMCK", "title": "Color and black", "back": ["color", "resinBlack", "overlay"] }
+          ]
+        },
+        {
+          "role": "black",
+          "keyword": "CFBlackResin",
+          "choices": [
+            { "id": "0BlackResinK", "title": "Resin only", "black": "resinOnly", "also": { "CBBlackResin": "0BlackResinK" } },
+            { "id": "1BlackResinYMC", "title": "Color only", "black": "color", "also": { "CBBlackResin": "1BlackResinYMC" } }
+          ]
+        },
+        {
+          "role": "frontCoat",
+          "keyword": "CFOvercoatHole",
+          "choices": [
+            { "id": "0Overcoat", "title": "Whole card", "bare": [] },
+            { "id": "1Overcoat", "title": "All but the magnetic stripe", "bare": ["magneticStripe"] },
+            { "id": "2Overcoat", "title": "All but a wide magnetic stripe", "bare": ["magneticStripe"] },
+            { "id": "3Overcoat", "title": "All but the chip", "bare": ["chip"] },
+            { "id": "4Overcoat", "title": "All but a large chip", "bare": ["chip"] }
+          ]
+        },
+        {
+          "role": "backCoat",
+          "keyword": "CBOvercoatHole",
+          "choices": [
+            { "id": "0Overcoat", "title": "Whole card", "bare": [] },
+            { "id": "1Overcoat", "title": "All but the magnetic stripe", "bare": ["magneticStripe"] },
+            { "id": "2Overcoat", "title": "All but a wide magnetic stripe", "bare": ["magneticStripe"] },
+            { "id": "3Overcoat", "title": "All but the chip", "bare": ["chip"] },
+            { "id": "4Overcoat", "title": "All but a large chip", "bare": ["chip"] }
+          ]
+        },
+        {
+          "role": "watermark",
+          "keyword": "CFHoloKote",
+          "choices": [
+            { "id": "0PrintNoHoloKote", "title": "None", "also": { "CBHoloKote": "0PrintNoHoloKote" } },
+            { "id": "1PrintHoloKote", "title": "HoloKote", "also": { "CBHoloKote": "1PrintHoloKote" } }
+          ]
+        },
+        {
+          "role": "quality",
+          "keyword": "ResinQuality",
+          "choices": [
+            { "id": "2ResinQuality", "title": "Best black" },
+            { "id": "1ResinQuality", "title": "Normal" },
+            { "id": "0ResinQuality", "title": "Faster" }
+          ]
+        }
+      ],
+      "resin": { "threshold": 0 },
+      "oneSided": { "UTDuplex": "0Front" },
+      "twoSided": { "UTDuplex": "1Both" },
+      "notes": [
+        "Magicard has one driver for Apple silicon and another for Intel Macs.",
+        "The driver prints a faint HoloKote watermark on every card unless you set Watermark to None.",
+        "To print with no clear coat, use the driver’s own settings, and turn HoloKote off there too.",
+        "The driver can’t write a magnetic stripe."
+      ]
+    },
+    {
+      "id": "ultra-360",
+      "name": "Magicard (100, 300, 360 and 600 families)",
+      "page": "https://support.magicard.com/support-solution/mac-osx-printer-driver/",
+      "version": "1.4",
+      "architectures": ["arm64", "x86_64"],
+      "minimumSystem": "10.14.6",
+      "maximumSystem": "27",
+      "evidence": "driver",
+      "settings": [
+        {
+          "role": "ribbon",
+          "keyword": "CFColourFormat",
+          "choices": [
+            { "id": "1ColourYMCK", "title": "Color, black and clear coat (YMCKO or YMCKOK)", "front": ["color", "resinBlack", "overlay"], "back": ["color", "resinBlack", "overlay"] },
+            { "id": "2MonoK", "title": "Black (K)", "front": ["resinBlack"], "back": ["resinBlack"] }
+          ]
+        },
+        {
+          "role": "backColors",
+          "keyword": "CBColourFormat",
+          "choices": [
+            { "id": "2MonoK", "title": "Black only", "back": ["resinBlack"] },
+            { "id": "1ColourYMCK", "title": "Color and black", "back": ["color", "resinBlack", "overlay"] }
+          ]
+        },
+        {
+          "role": "black",
+          "keyword": "CFBlackResin",
+          "choices": [
+            { "id": "0BlackResinK", "title": "Resin only", "black": "resinOnly", "also": { "CBBlackResin": "0BlackResinK" } },
+            { "id": "1BlackResinYMC", "title": "Color only", "black": "color", "also": { "CBBlackResin": "1BlackResinYMC" } }
+          ]
+        },
+        {
+          "role": "frontCoat",
+          "keyword": "CFOvercoatHole",
+          "choices": [
+            { "id": "0Overcoat", "title": "Whole card", "bare": [] },
+            { "id": "1Overcoat", "title": "All but the magnetic stripe", "bare": ["magneticStripe"] },
+            { "id": "2Overcoat", "title": "All but a wide magnetic stripe", "bare": ["magneticStripe"] },
+            { "id": "3Overcoat", "title": "All but the chip", "bare": ["chip"] },
+            { "id": "4Overcoat", "title": "All but a large chip", "bare": ["chip"] }
+          ]
+        },
+        {
+          "role": "backCoat",
+          "keyword": "CBOvercoatHole",
+          "choices": [
+            { "id": "0Overcoat", "title": "Whole card", "bare": [] },
+            { "id": "1Overcoat", "title": "All but the magnetic stripe", "bare": ["magneticStripe"] },
+            { "id": "2Overcoat", "title": "All but a wide magnetic stripe", "bare": ["magneticStripe"] },
+            { "id": "3Overcoat", "title": "All but the chip", "bare": ["chip"] },
+            { "id": "4Overcoat", "title": "All but a large chip", "bare": ["chip"] }
+          ]
+        },
+        {
+          "role": "watermark",
+          "keyword": "CFHoloKote",
+          "choices": [
+            { "id": "0PrintNoHoloKote", "title": "None", "also": { "CBHoloKote": "0PrintNoHoloKote" } },
+            { "id": "1PrintHoloKote", "title": "HoloKote", "also": { "CBHoloKote": "1PrintHoloKote" } }
+          ]
+        },
+        {
+          "role": "quality",
+          "keyword": "HighQualityResin",
+          "choices": [
+            { "id": "True", "title": "Best black" },
+            { "id": "False", "title": "Normal" }
+          ]
+        }
+      ],
+      "resin": { "threshold": 0 },
+      "oneSided": { "UTDuplex": "0Front" },
+      "twoSided": { "UTDuplex": "1Both" },
+      "notes": [
+        "Magicard has one driver for Apple silicon and another for Intel Macs.",
+        "The driver prints a faint HoloKote watermark on every card unless you set Watermark to None.",
+        "To print with no clear coat, use the driver’s own settings, and turn HoloKote off there too.",
+        "The driver can’t write a magnetic stripe."
+      ]
+    },
+    {
+      "id": "ultra-retransfer",
+      "name": "Magicard (retransfer printers)",
+      "page": "https://support.magicard.com/support-solution/mac-osx-printer-driver/",
+      "version": "1.4",
+      "architectures": ["arm64", "x86_64"],
+      "minimumSystem": "10.14.6",
+      "maximumSystem": "27",
+      "evidence": "driver",
+      "settings": [
+        {
+          "role": "ribbon",
+          "keyword": "CFColourFormat",
+          "choices": [
+            { "id": "1ColourYMCK", "title": "Color and black (YMCK)", "front": ["color", "resinBlack"], "back": ["color", "resinBlack"] },
+            { "id": "2MonoK", "title": "Black (K)", "front": ["resinBlack"], "back": ["resinBlack"] }
+          ]
+        },
+        {
+          "role": "backColors",
+          "keyword": "CBColourFormat",
+          "choices": [
+            { "id": "2MonoK", "title": "Black only", "back": ["resinBlack"] },
+            { "id": "1ColourYMCK", "title": "Color and black", "back": ["color", "resinBlack"] }
+          ]
+        },
+        {
+          "role": "black",
+          "keyword": "CFBlackResin",
+          "choices": [
+            { "id": "0BlackResinK", "title": "Resin only", "black": "resinOnly", "also": { "CBBlackResin": "0BlackResinK" } },
+            { "id": "1BlackResinYMC", "title": "Color only", "black": "color", "also": { "CBBlackResin": "1BlackResinYMC" } }
+          ]
+        },
+        {
+          "role": "watermark",
+          "keyword": "CFHoloKote",
+          "choices": [
+            { "id": "0PrintNoHoloKote", "title": "None", "also": { "CBHoloKote": "0PrintNoHoloKote" } },
+            { "id": "1PrintHoloKote", "title": "HoloKote", "also": { "CBHoloKote": "1PrintHoloKote" } }
+          ]
+        }
+      ],
+      "resin": { "threshold": 0 },
+      "oneSided": { "UTDuplex": "0Front" },
+      "twoSided": { "UTDuplex": "1Both" },
+      "notes": [
+        "Magicard has one driver for Apple silicon and another for Intel Macs.",
+        "The driver can’t write a magnetic stripe."
+      ]
+    }
+  ],
+  "models": [
+    { "id": "enduro", "name": "Enduro", "matches": ["Enduro"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra", "evidence": "driver" },
+    { "id": "enduro-neo", "name": "Enduro NEO", "matches": ["Enduro NEO"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra", "evidence": "driver" },
+    { "id": "enduro-plus", "name": "Enduro+", "matches": ["Enduro+"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra", "evidence": "driver" },
+    { "id": "enduro3e", "name": "Enduro3E", "matches": ["Enduro3E"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra", "evidence": "driver" },
+    { "id": "enduro3e-le", "name": "Enduro3E LE", "matches": ["Enduro3E LE"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra", "evidence": "driver" },
+    { "id": "helix", "name": "Helix", "matches": ["Helix"], "method": "retransfer", "sidesVary": true, "driver": "ultra-retransfer", "evidence": "driver" },
+    { "id": "magicard-100-neo", "name": "Magicard 100 NEO", "matches": ["Magicard 100 NEO", "Magicard 100NEO"], "cards": ["cr80", "cr79"], "driver": "ultra-360", "evidence": "driver" },
+    { "id": "magicard-300", "name": "Magicard 300", "matches": ["Magicard 300"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra-360", "evidence": "driver" },
+    { "id": "magicard-300neo", "name": "Magicard 300NEO", "matches": ["Magicard 300 NEO", "Magicard 300NEO"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra-360", "evidence": "driver" },
+    { "id": "magicard-360-neo", "name": "Magicard 360 NEO", "matches": ["Magicard 360 NEO", "Magicard 360NEO"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra-360", "evidence": "driver" },
+    { "id": "magicard-600", "name": "Magicard 600", "matches": ["Magicard 600"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra-360", "evidence": "driver", "notes": ["DogTags prints at 300 dpi, and doesn’t use this printer’s finer 600 dpi black."] },
+    { "id": "magicard-600neo", "name": "Magicard 600NEO", "matches": ["Magicard 600 NEO", "Magicard 600NEO"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra-360", "evidence": "driver", "notes": ["DogTags prints at 300 dpi, and doesn’t use this printer’s finer 600 dpi black."] },
+    { "id": "magicard-d", "name": "Magicard D", "matches": ["Magicard D"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra-360", "evidence": "driver" },
+    { "id": "magicard-e-plus", "name": "Magicard E+", "matches": ["Magicard E+"], "sidesVary": true, "driver": "ultra-360", "evidence": "driver" },
+    { "id": "magicard-e-plus-neo", "name": "Magicard E+ NEO", "matches": ["Magicard E+ NEO"], "sidesVary": true, "driver": "ultra-360", "evidence": "driver" },
+    { "id": "magicard-k", "name": "Magicard K", "matches": ["Magicard K"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra-360", "evidence": "driver" },
+    { "id": "mc200", "name": "MC200", "matches": ["MC200"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra", "evidence": "driver" },
+    { "id": "nova", "name": "Nova", "matches": ["Nova"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra", "evidence": "driver" },
+    { "id": "pronto", "name": "Pronto", "matches": ["Pronto"], "cards": ["cr80", "cr79"], "driver": "ultra", "evidence": "driver" },
+    { "id": "pronto-100", "name": "Pronto 100", "matches": ["Pronto 100"], "cards": ["cr80", "cr79"], "driver": "ultra-360", "evidence": "driver" },
+    { "id": "pronto-neo", "name": "Pronto NEO", "matches": ["Pronto NEO"], "cards": ["cr80", "cr79"], "driver": "ultra", "evidence": "driver" },
+    { "id": "rio-pro", "name": "Rio Pro", "matches": ["Rio Pro"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra", "evidence": "driver" },
+    { "id": "rio-pro-360", "name": "Rio Pro 360", "matches": ["Rio Pro 360"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra-360", "evidence": "driver" },
+    { "id": "rio-pro-360-xtd", "name": "Rio Pro 360 Xtd", "matches": ["Rio Pro 360 Xtd"], "sidesVary": true, "driver": "ultra-360", "evidence": "driver" },
+    { "id": "rio-pro-le", "name": "Rio Pro LE", "matches": ["Rio Pro LE"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra", "evidence": "driver" },
+    { "id": "rio-pro-xtended", "name": "Rio Pro Xtended", "matches": ["Rio Pro Xtended"], "sidesVary": true, "driver": "ultra", "evidence": "driver" },
+    { "id": "ultima", "name": "Ultima", "matches": ["Ultima"], "method": "retransfer", "sidesVary": true, "driver": "ultra-retransfer", "evidence": "driver" },
+    { "id": "prima", "name": "Prima", "matches": ["Prima", "Prima 4", "Prima 8"], "method": "retransfer", "evidence": "guide" },
+    { "id": "alphacard-compass", "name": "AlphaCard Compass", "brand": "AlphaCard", "matches": ["Compass"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra", "evidence": "driver" },
+    { "id": "alphacard-pilot", "name": "AlphaCard Pilot", "brand": "AlphaCard", "matches": ["Pilot"], "cards": ["cr80", "cr79"], "driver": "ultra", "evidence": "driver" },
+    { "id": "alphacard-pro-100", "name": "AlphaCard PRO 100", "brand": "AlphaCard", "matches": ["PRO 100"], "cards": ["cr80", "cr79"], "driver": "ultra", "evidence": "driver" },
+    { "id": "alphacard-pro-500", "name": "AlphaCard PRO 500", "brand": "AlphaCard", "matches": ["PRO 500"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra", "evidence": "driver" },
+    { "id": "alphacard-pro-550", "name": "AlphaCard PRO 550", "brand": "AlphaCard", "matches": ["PRO 550"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra", "evidence": "driver" },
+    { "id": "alphacard-pro-700", "name": "AlphaCard PRO 700", "brand": "AlphaCard", "matches": ["PRO 700"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra", "evidence": "driver" },
+    { "id": "alphacard-pro-750", "name": "AlphaCard PRO 750", "brand": "AlphaCard", "matches": ["PRO 750"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra-360", "evidence": "driver" },
+    { "id": "authentys", "name": "Authentys", "brand": "Authentys", "matches": ["Authentys"], "cards": ["cr80", "cr79"], "driver": "ultra", "evidence": "driver" },
+    { "id": "authentys-300", "name": "Authentys 300", "brand": "Authentys", "matches": ["Authentys 300"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra-360", "evidence": "driver" },
+    { "id": "authentys-plus", "name": "Authentys Plus", "brand": "Authentys", "matches": ["Authentys Plus"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra", "evidence": "driver" },
+    { "id": "authentys-pro", "name": "Authentys Pro", "brand": "Authentys", "matches": ["Authentys Pro"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra", "evidence": "driver" },
+    { "id": "authentys-pro-360", "name": "Authentys Pro 360", "brand": "Authentys", "matches": ["Authentys Pro 360"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra-360", "evidence": "driver" },
+    { "id": "authentys-retrax", "name": "Authentys Retrax", "brand": "Authentys", "matches": ["Authentys Retrax"], "method": "retransfer", "sidesVary": true, "driver": "ultra-retransfer", "evidence": "driver" },
+    { "id": "brady-pa1100", "name": "Brady PA1100", "brand": "Brady", "matches": ["PA1100"], "cards": ["cr80", "cr79"], "driver": "ultra-360", "evidence": "driver" },
+    { "id": "brady-pa1300", "name": "Brady PA1300", "brand": "Brady", "matches": ["PA1300"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra-360", "evidence": "driver" },
+    { "id": "cardmaker-cm260", "name": "CardMaker CM260", "brand": "CardMaker", "matches": ["CM260"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra", "evidence": "driver" },
+    { "id": "cardmaker-cm360", "name": "CardMaker CM360", "brand": "CardMaker", "matches": ["CM360"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra-360", "evidence": "driver" },
+    { "id": "dtp-mk-i", "name": "DTP MK I", "brand": "DTP", "matches": ["MK I"], "cards": ["cr80", "cr79"], "driver": "ultra", "evidence": "driver" },
+    { "id": "dtp-mk-ii", "name": "DTP MK II", "brand": "DTP", "matches": ["MK II"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra", "evidence": "driver" },
+    { "id": "dtp-mk-iii", "name": "DTP MK III", "brand": "DTP", "matches": ["MK III"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra", "evidence": "driver" },
+    { "id": "dtp-mk-iii-360", "name": "DTP MK III 360", "brand": "DTP", "matches": ["MK III 360"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra-360", "evidence": "driver" },
+    { "id": "fagoo-p310e", "name": "Fagoo P310e", "brand": "Fagoo", "matches": ["P310e"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra", "evidence": "driver" },
+    { "id": "fagoo-p360e", "name": "Fagoo P360E", "brand": "Fagoo", "matches": ["P360E"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra-360", "evidence": "driver" },
+    { "id": "gudecard-xr160pro", "name": "Gudecard XR160PRO", "brand": "Gudecard", "matches": ["XR160PRO"], "cards": ["cr80", "cr79"], "driver": "ultra-360", "evidence": "driver" },
+    { "id": "gudecard-xr260d", "name": "Gudecard XR260D", "brand": "Gudecard", "matches": ["XR260D"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra-360", "evidence": "driver" },
+    { "id": "gudecard-xr360k", "name": "Gudecard XR360K", "brand": "Gudecard", "matches": ["XR360K"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra-360", "evidence": "driver", "notes": ["DogTags prints at 300 dpi, and doesn’t use this printer’s finer 600 dpi black."] },
+    { "id": "identilam-doppie-100", "name": "IDentilam DOPPIE 100", "brand": "IDentilam", "matches": ["DOPPIE 100"], "cards": ["cr80", "cr79"], "driver": "ultra", "evidence": "driver" },
+    { "id": "identilam-doppie-200", "name": "IDentilam DOPPIE 200", "brand": "IDentilam", "matches": ["DOPPIE 200"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra", "evidence": "driver" },
+    { "id": "identilam-doppie-300", "name": "IDentilam DOPPIE 300", "brand": "IDentilam", "matches": ["DOPPIE 300"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra", "evidence": "driver" },
+    { "id": "identity-pro", "name": "Identity Pro", "brand": "Identity Pro", "matches": ["Identity Pro"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra", "evidence": "driver" },
+    { "id": "idville-id-maker-advantage", "name": "IDville ID Maker Advantage", "brand": "ID Maker", "matches": ["Advantage"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra", "evidence": "driver" },
+    { "id": "idville-id-maker-advantage-plus", "name": "IDville ID Maker Advantage+", "brand": "ID Maker", "matches": ["Advantage+"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra", "evidence": "driver" },
+    { "id": "idville-id-maker-apex", "name": "IDville ID Maker APEX", "brand": "ID Maker", "matches": ["APEX"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra-360", "evidence": "driver", "notes": ["DogTags prints at 300 dpi, and doesn’t use this printer’s finer 600 dpi black."] },
+    { "id": "idville-id-maker-arc", "name": "IDville ID Maker ARC", "brand": "ID Maker", "matches": ["ARC"], "cards": ["cr80", "cr79"], "driver": "ultra-360", "evidence": "driver" },
+    { "id": "idville-id-maker-edge", "name": "IDville ID Maker EDGE", "brand": "ID Maker", "matches": ["EDGE"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra-360", "evidence": "driver" },
+    { "id": "idville-id-maker-secure", "name": "IDville ID Maker Secure", "brand": "ID Maker", "matches": ["Secure"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra", "evidence": "driver" },
+    { "id": "idville-id-maker-secure-360", "name": "IDville ID Maker Secure 360", "brand": "ID Maker", "matches": ["Secure 360"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra-360", "evidence": "driver" },
+    { "id": "idville-id-maker-value", "name": "IDville ID Maker Value", "brand": "ID Maker", "matches": ["Value"], "cards": ["cr80", "cr79"], "driver": "ultra", "evidence": "driver" },
+    { "id": "polaroid-p2500s", "name": "Polaroid P2500S", "brand": "Polaroid", "matches": ["P2500S"], "cards": ["cr80", "cr79"], "driver": "ultra", "evidence": "driver" },
+    { "id": "polaroid-p4500s", "name": "Polaroid P4500S", "brand": "Polaroid", "matches": ["P4500S"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra", "evidence": "driver" },
+    { "id": "polaroid-p4500s-plus", "name": "Polaroid P4500S+", "brand": "Polaroid", "matches": ["P4500S+"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra", "evidence": "driver" },
+    { "id": "ppc-id-2000", "name": "PPC ID 2000", "brand": "PPC", "matches": ["ID 2000"], "cards": ["cr80", "cr79"], "driver": "ultra", "evidence": "driver" },
+    { "id": "ppc-id-2100", "name": "PPC ID 2100", "brand": "PPC", "matches": ["ID 2100"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra", "evidence": "driver" },
+    { "id": "ppc-id-2300", "name": "PPC ID 2300", "brand": "PPC", "matches": ["ID 2300"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra", "evidence": "driver" },
+    { "id": "ppc-id-2350e", "name": "PPC ID 2350e", "brand": "PPC", "matches": ["ID 2350e"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra", "evidence": "driver" },
+    { "id": "ppc-id-3000", "name": "PPC ID 3000", "brand": "PPC", "matches": ["ID 3000"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra", "evidence": "driver" },
+    { "id": "ppc-id-3100", "name": "PPC ID 3100", "brand": "PPC", "matches": ["ID 3100"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra", "evidence": "driver" },
+    { "id": "ppc-id-3300", "name": "PPC ID 3300", "brand": "PPC", "matches": ["ID 3300"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra", "evidence": "driver" },
+    { "id": "ppc-id-3350e", "name": "PPC ID 3350e", "brand": "PPC", "matches": ["ID 3350e"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra-360", "evidence": "driver" },
+    { "id": "ppc-id-4000", "name": "PPC ID 4000", "brand": "PPC", "matches": ["ID 4000"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra", "evidence": "driver", "notes": ["DogTags prints at 300 dpi, and doesn’t use this printer’s finer 600 dpi black."] },
+    { "id": "ppc-rtp-7500w", "name": "PPC RTP 7500w", "brand": "PPC", "matches": ["RTP 7500w", "RTP7500w"], "method": "retransfer", "sidesVary": true, "driver": "ultra-retransfer", "evidence": "driver" },
+    { "id": "pricecardpro-100", "name": "PriceCardPro 100", "brand": "PriceCardPro", "matches": ["PriceCardPro 100"], "cards": ["cr80", "cr79"], "driver": "ultra-360", "evidence": "driver" },
+    { "id": "pricecardpro-duo", "name": "PriceCardPro DUO", "brand": "PriceCardPro", "matches": ["DUO"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra", "evidence": "driver" },
+    { "id": "pricecardpro-flex-360", "name": "PriceCardPro FLEX 360", "brand": "PriceCardPro", "matches": ["FLEX 360"], "sidesVary": true, "driver": "ultra-360", "evidence": "driver" },
+    { "id": "pricecardpro-flex-plus", "name": "PriceCardPro FLEX+", "brand": "PriceCardPro", "matches": ["FLEX+"], "sidesVary": true, "driver": "ultra-360", "evidence": "driver" },
+    { "id": "pricecardpro-lite", "name": "PriceCardPro LITE", "brand": "PriceCardPro", "matches": ["LITE"], "cards": ["cr80", "cr79"], "driver": "ultra", "evidence": "driver" },
+    { "id": "pridento", "name": "Pridento", "brand": "Pridento", "matches": ["Pridento"], "cards": ["cr80", "cr79"], "driver": "ultra", "evidence": "driver" },
+    { "id": "pridento-300", "name": "Pridento 300", "brand": "Pridento", "matches": ["Pridento 300"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra-360", "evidence": "driver" },
+    { "id": "pridento-open-data", "name": "Pridento Open Data", "brand": "Pridento", "matches": ["Pridento Open Data"], "cards": ["cr80", "cr79"], "driver": "ultra", "evidence": "driver" },
+    { "id": "pridento-pro", "name": "Pridento Pro", "brand": "Pridento", "matches": ["Pridento Pro"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra", "evidence": "driver" },
+    { "id": "pridento-pro-360", "name": "Pridento Pro 360", "brand": "Pridento", "matches": ["Pridento Pro 360"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra-360", "evidence": "driver" },
+    { "id": "pridento-pro-360-xtended", "name": "Pridento Pro 360 Xtended", "brand": "Pridento", "matches": ["Pridento Pro 360 Xtended"], "sidesVary": true, "driver": "ultra-360", "evidence": "driver" },
+    { "id": "pridento-pro-xtended", "name": "Pridento Pro Xtended", "brand": "Pridento", "matches": ["Pridento Pro Xtended"], "sidesVary": true, "driver": "ultra", "evidence": "driver" },
+    { "id": "pridento-plus", "name": "Pridento+", "brand": "Pridento+", "matches": ["Pridento+"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra", "evidence": "driver" },
+    { "id": "pridento-plus-open-data", "name": "Pridento+ Open Data", "brand": "Pridento+", "matches": ["Pridento+ Open Data"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra", "evidence": "driver" },
+    { "id": "rio-pro-360-le", "name": "Rio Pro 360 LE", "brand": "Rio Pro", "matches": ["Rio Pro 360 LE"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra-360", "evidence": "driver" },
+    { "id": "screencheck-sc2500", "name": "ScreenCheck SC2500", "brand": "ScreenCheck", "matches": ["SC2500"], "cards": ["cr80", "cr79"], "driver": "ultra", "evidence": "driver" },
+    { "id": "screencheck-sc4500", "name": "ScreenCheck SC4500", "brand": "ScreenCheck", "matches": ["SC4500"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra", "evidence": "driver" },
+    { "id": "screencheck-sc6500", "name": "ScreenCheck SC6500", "brand": "ScreenCheck", "matches": ["SC6500", "SC6500 360"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra", "evidence": "driver" },
+    { "id": "screencheck-sc7500", "name": "ScreenCheck SC7500", "brand": "ScreenCheck", "matches": ["SC7500"], "method": "retransfer", "sidesVary": true, "driver": "ultra-retransfer", "evidence": "driver" },
+    { "id": "titan-t3", "name": "Titan T3", "brand": "Titan", "matches": ["T3"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra", "evidence": "driver" },
+    { "id": "titan-t5", "name": "Titan T5", "brand": "Titan", "matches": ["T5"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra", "evidence": "driver" }
+  ]
+}

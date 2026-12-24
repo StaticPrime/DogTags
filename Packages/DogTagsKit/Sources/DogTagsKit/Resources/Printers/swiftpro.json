@@ -1,0 +1,25 @@
+{
+  "id": "swiftpro",
+  "name": "Swiftpro",
+  "matches": ["Swiftpro"],
+  "drivers": [
+    {
+      "id": "k",
+      "name": "Swiftpro K30 and K60",
+      "page": "https://www.swiftpro-printer.com/support/k30-printer/",
+      "architectures": ["arm64", "x86_64"],
+      "minimumSystem": "10.13",
+      "evidence": "guide",
+      "notes": [
+        "The driver prints over USB only, not over a network.",
+        "It needs the printer to have Swiftpro’s latest firmware."
+      ]
+    }
+  ],
+  "models": [
+    { "id": "k30", "name": "K30", "matches": ["K30"], "method": "retransfer", "dotsPerInch": 300, "sides": 1, "sidesVary": true, "driver": "k", "evidence": "guide" },
+    { "id": "k30d", "name": "K30D", "matches": ["K30D"], "method": "retransfer", "dotsPerInch": 300, "sides": 2, "driver": "k", "evidence": "guide" },
+    { "id": "k60", "name": "K60", "matches": ["K60", "K60D"], "method": "retransfer", "dotsPerInch": 600, "sides": 2, "driver": "k", "evidence": "guide" },
+    { "id": "k65", "name": "K65", "matches": ["K65", "K65D"], "method": "retransfer", "dotsPerInch": 600, "sides": 2, "evidence": "guide" }
+  ]
+}

@@ -1,0 +1,115 @@
+{
+  "id": "matica",
+  "name": "Matica",
+  "matches": ["Matica", "Javelin"],
+  "usbVendors": ["0x29F7"],
+  "drivers": [
+    {
+      "id": "dcp2",
+      "name": "Matica DCP2",
+      "page": "https://identisgroup.com/downloads/?ucterms=resource-product-tag%3Amc310",
+      "version": "1.0.1",
+      "architectures": ["arm64", "x86_64"],
+      "minimumSystem": "11",
+      "maximumSystem": "14",
+      "evidence": "driver",
+      "settings": [
+        {
+          "role": "ribbon",
+          "keyword": "RibbonType",
+          "choices": [
+            { "id": "0YMCKO", "title": "Color, black and clear coat (YMCKO)", "front": ["color", "resinBlack", "overlay"], "back": ["color", "resinBlack", "overlay"], "also": { "FrontColorMode": "0ColourandMonochrome", "BackColorMode": "0ColourandMonochrome" } },
+            { "id": "1YMCKOK", "title": "Color, with a black back (YMCKOK)", "front": ["color", "resinBlack", "overlay"], "back": ["resinBlack"], "also": { "FrontColorMode": "0ColourandMonochrome", "BackColorMode": "2Monochrome" } },
+            { "id": "2YMCKOKO", "title": "Color, with a black and coated back (YMCKOKO)", "front": ["color", "resinBlack", "overlay"], "back": ["resinBlack", "overlay"], "also": { "FrontColorMode": "0ColourandMonochrome", "BackColorMode": "2Monochrome" } },
+            { "id": "7KO", "title": "Black and clear coat (KO)", "front": ["resinBlack", "overlay"], "back": ["resinBlack", "overlay"], "also": { "FrontColorMode": "2Monochrome", "BackColorMode": "2Monochrome" } },
+            { "id": "8MonochromeK", "title": "Black (K)", "front": ["resinBlack"], "back": ["resinBlack"], "also": { "FrontColorMode": "2Monochrome", "BackColorMode": "2Monochrome" } }
+          ]
+        },
+        {
+          "role": "frontCoat",
+          "keyword": "FrontSideOverlayArea",
+          "choices": [
+            { "id": "1PrintEntireSideOfCard", "title": "Whole card", "bare": [] },
+            { "id": "3BlockISO3TrackMagneticStripe", "title": "All but the magnetic stripe", "bare": ["magneticStripe"] },
+            { "id": "4BlockISO2TrackMagneticStripe", "title": "All but a two-track magnetic stripe", "bare": ["magneticStripe"] },
+            { "id": "2BlockISO7816ContactedSmartCard", "title": "All but the chip", "bare": ["chip"] },
+            { "id": "0DoNotPrintOverlay", "title": "None", "bare": ["everything"] }
+          ]
+        },
+        {
+          "role": "backCoat",
+          "keyword": "BackSideOverlayArea",
+          "choices": [
+            { "id": "1PrintEntireSideOfCard", "title": "Whole card", "bare": [] },
+            { "id": "3BlockISO3TrackMagneticStripe", "title": "All but the magnetic stripe", "bare": ["magneticStripe"] },
+            { "id": "4BlockISO2TrackMagneticStripe", "title": "All but a two-track magnetic stripe", "bare": ["magneticStripe"] },
+            { "id": "2BlockISO7816ContactedSmartCard", "title": "All but the chip", "bare": ["chip"] },
+            { "id": "0DoNotPrintOverlay", "title": "None", "bare": ["everything"] }
+          ]
+        },
+        {
+          "role": "tray",
+          "keyword": "CardInput",
+          "choices": [
+            { "id": "0Automatic", "title": "Automatic" },
+            { "id": "1Manual", "title": "By hand" },
+            { "id": "2DualFeeder", "title": "Dual feeder" }
+          ]
+        }
+      ],
+      "oneSided": { "UTDuplex": "0Front" },
+      "twoSided": { "UTDuplex": "1Both" },
+      "notes": [
+        "Matica has one driver for Apple silicon and another for Intel Macs.",
+        "With a plain black ribbon (K), set the clear coat to None.",
+        "Gold, silver, white and other colored ribbons aren’t offered: choose them in the driver’s own settings.",
+        "DogTags can’t write a magnetic stripe through this driver."
+      ]
+    },
+    {
+      "id": "dcp2-retransfer",
+      "name": "Matica DCP2 (MC660)",
+      "page": "https://identisgroup.com/downloads/?ucterms=resource-product-tag%3Amc310",
+      "version": "1.0.1",
+      "architectures": ["arm64", "x86_64"],
+      "minimumSystem": "11",
+      "maximumSystem": "14",
+      "evidence": "driver",
+      "settings": [
+        {
+          "role": "ribbon",
+          "keyword": "RibbonType",
+          "choices": [
+            { "id": "0YMCK", "title": "Color and black (YMCK)", "front": ["color", "resinBlack"], "back": ["color", "resinBlack"], "also": { "FrontColorMode": "0ColourandMonochrome", "BackColorMode": "0ColourandMonochrome" } }
+          ]
+        },
+        {
+          "role": "tray",
+          "keyword": "CardInput",
+          "choices": [
+            { "id": "0Automatic", "title": "Automatic" },
+            { "id": "1Manual", "title": "By hand" },
+            { "id": "2DualFeeder", "title": "Dual feeder" }
+          ]
+        }
+      ],
+      "oneSided": { "UTDuplex": "0Front" },
+      "twoSided": { "UTDuplex": "1Both" },
+      "notes": [
+        "Matica has one driver for Apple silicon and another for Intel Macs.",
+        "DogTags can’t write a magnetic stripe through this driver."
+      ]
+    }
+  ],
+  "models": [
+    { "id": "mc110", "name": "MC110", "matches": ["MC110"], "dotsPerInch": 300, "sides": 1, "sidesVary": true, "driver": "dcp2", "evidence": "driver" },
+    { "id": "mc210", "name": "MC210", "matches": ["MC210"], "dotsPerInch": 300, "sides": 1, "sidesVary": true, "driver": "dcp2", "evidence": "driver" },
+    { "id": "mc310", "name": "MC310", "matches": ["MC310"], "dotsPerInch": 300, "sides": 1, "sidesVary": true, "driver": "dcp2", "evidence": "driver" },
+    { "id": "mc310s", "name": "MC310s", "matches": ["MC310s"], "dotsPerInch": 300, "sides": 1, "sidesVary": true, "driver": "dcp2", "evidence": "driver" },
+    { "id": "mc320", "name": "MC320", "matches": ["MC320"], "dotsPerInch": 300, "sides": 1, "sidesVary": true, "driver": "dcp2", "evidence": "driver" },
+    { "id": "mc320x", "name": "MC320x", "matches": ["MC320x"], "dotsPerInch": 300, "sides": 1, "sidesVary": true, "driver": "dcp2", "evidence": "driver" },
+    { "id": "s3110", "name": "S3110", "matches": ["S3110"], "dotsPerInch": 300, "sides": 1, "sidesVary": true, "driver": "dcp2", "evidence": "driver" },
+    { "id": "javelin-jack", "name": "Javelin Jack", "matches": ["Jack"], "dotsPerInch": 300, "sides": 1, "sidesVary": true, "driver": "dcp2", "evidence": "driver" },
+    { "id": "mc660", "name": "MC660", "matches": ["MC660"], "method": "retransfer", "dotsPerInch": 600, "sides": 1, "sidesVary": true, "driver": "dcp2-retransfer", "evidence": "driver" }
+  ]
+}

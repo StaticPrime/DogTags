@@ -1,0 +1,26 @@
+{
+  "id": "seaory",
+  "name": "Seaory",
+  "matches": ["Seaory"],
+  "usbVendors": ["0x2FDD"],
+  "drivers": [
+    {
+      "id": "seaory",
+      "name": "Seaory",
+      "page": "https://www.seaoryprinter.com/support/",
+      "evidence": "guide"
+    }
+  ],
+  "models": [
+    { "id": "s16", "name": "S16", "matches": ["S16"], "dotsPerInch": 300, "sides": 1, "driver": "seaory", "evidence": "guide" },
+    { "id": "s18", "name": "S18", "matches": ["S18"], "dotsPerInch": 300, "sides": 2, "driver": "seaory", "evidence": "guide" },
+    { "id": "s20r", "name": "S20R", "matches": ["S20R"], "method": "rewritable", "dotsPerInch": 300, "evidence": "guide" },
+    { "id": "s22k", "name": "S22K", "matches": ["S22K"], "dotsPerInch": 300, "sides": 2, "evidence": "guide" },
+    { "id": "s25", "name": "S25", "matches": ["S25"], "dotsPerInch": 300, "sides": 1, "driver": "seaory", "evidence": "guide", "notes": ["Seaory’s page for this printer lists drivers for Windows and Linux only, so ask Seaory for the Mac one."] },
+    { "id": "s26", "name": "S26", "matches": ["S26"], "dotsPerInch": 300, "sides": 1, "driver": "seaory", "evidence": "guide", "notes": ["Seaory’s page for this printer lists drivers for Windows and Linux only, so ask Seaory for the Mac one."] },
+    { "id": "s28", "name": "S28", "matches": ["S28"], "dotsPerInch": 300, "sides": 2, "driver": "seaory", "evidence": "guide", "notes": ["Seaory’s page for this printer lists drivers for Windows and Linux only, so ask Seaory for the Mac one."] },
+    { "id": "r330", "name": "R330", "matches": ["R330"], "method": "retransfer", "dotsPerInch": 300, "sides": 2, "driver": "seaory", "evidence": "guide" },
+    { "id": "r600m", "name": "R600M", "matches": ["R600M"], "method": "retransfer", "dotsPerInch": 600, "sides": 2, "evidence": "guide" },
+    { "id": "r660", "name": "R660", "matches": ["R660"], "method": "retransfer", "dotsPerInch": 600, "sides": 2, "driver": "seaory", "evidence": "guide" }
+  ]
+}

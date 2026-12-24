@@ -1,0 +1,13 @@
+{
+  "id": "entrust",
+  "name": "Entrust",
+  "matches": ["Entrust", "Datacard"],
+  "usbVendors": ["0x0A27"],
+  "models": [
+    { "id": "ds1", "name": "Sigma DS1", "matches": ["DS1"], "evidence": "guide" },
+    { "id": "ds2", "name": "Sigma DS2", "matches": ["DS2"], "evidence": "guide" },
+    { "id": "ds3", "name": "Sigma DS3", "matches": ["DS3"], "evidence": "guide" },
+    { "id": "ds4", "name": "Sigma DS4", "matches": ["DS4"], "evidence": "guide" },
+    { "id": "sd260", "name": "SD260", "matches": ["SD260"], "evidence": "guide" }
+  ]
+}

@@ -1,0 +1,11 @@
+{
+  "id": "epson",
+  "name": "Epson",
+  "matches": ["Epson"],
+  "alsoMakesOtherPrinters": true,
+  "models": [
+    { "id": "l8050", "name": "L8050", "matches": ["L8050"], "kind": "inkjetTray", "method": "inkjet", "margin": 3, "evidence": "guide", "notes": ["Cards print from the Disc/ID Card Tray, two at a time.", "Choose PVC ID Card as the paper type in the driver’s own settings.", "Use cards with a coating for inkjets, and leave them a day to dry."] },
+    { "id": "l18050", "name": "L18050", "matches": ["L18050"], "kind": "inkjetTray", "method": "inkjet", "margin": 3, "evidence": "guide", "notes": ["Cards print from the Disc/ID Card Tray, two at a time.", "Choose PVC ID Card as the paper type in the driver’s own settings.", "Use cards with a coating for inkjets, and leave them a day to dry."] },
+    { "id": "et-18100", "name": "ET-18100", "matches": ["ET-18100"], "kind": "inkjetTray", "method": "inkjet", "margin": 3, "evidence": "guide", "notes": ["Cards print from the Disc/ID Card Tray, two at a time.", "Choose PVC ID Card as the paper type in the driver’s own settings.", "Use cards with a coating for inkjets, and leave them a day to dry."] }
+  ]
+}
