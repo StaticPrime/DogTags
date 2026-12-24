@@ -49,7 +49,7 @@ final class ProblemCheck {
     /// Who among `records` has something wrong on `sides`, in their order.
     func problems(of records: [BadgeRecord], on sides: [SideKind]) -> [PersonProblems] {
         records.compactMap { record in
-            let problems = (found[record.id] ?? []).filter { sides.contains($0.side) }
+            let problems = (found[record.id] ?? []).filter { $0.matters(on: sides) }
             return problems.isEmpty ? nil : PersonProblems(id: record.id, problems: problems)
         }
     }

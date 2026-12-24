@@ -89,7 +89,8 @@ import Testing
         let rule = VisibilityRule(conditions: [RuleCondition(field: data.fields[2].id, test: .equals, value: "Department 3")])
         let layers = [RecordSamples.text("{Full Name|upper}"), RecordSamples.text("{Department}\n{Extra 5}", rule: rule),
                       RecordSamples.text("Until {Expires|MMM yyyy}"), RecordSamples.code("{ID}")]
-        let design = BadgeDesign(front: CardSide(layers: layers), data: data)
+        let stripe = MagneticStripe(track1: "{ID}^{Department}", track2: "{Expires|yyyyMMdd}")
+        let design = BadgeDesign(front: CardSide(layers: layers), data: data, stripe: stripe)
         #expect(time("merging every record", under: 0.5) { data.records.map { design.merged(with: $0, context: context) } }.count == rows)
         // Laying out thousands of texts is slower; it's done once, off the main thread, before printing.
         let few = data.records.prefix(1_000)

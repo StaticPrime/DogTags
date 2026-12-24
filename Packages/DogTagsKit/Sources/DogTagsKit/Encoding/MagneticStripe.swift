@@ -47,11 +47,11 @@ public struct MagneticStripe: Hashable, Sendable {
 
 /// A track of a magnetic stripe, as ISO/IEC 7811 has them.
 public enum StripeTrack: Int, Codable, CaseIterable, Identifiable, Sendable {
-    /// Capital letters, digits and some punctuation, 76 at most.
+    /// Capital letters, digits and most punctuation, 76 at most.
     case one = 1
-    /// Digits, 37 at most.
+    /// Digits and ":<=>", 37 at most.
     case two
-    /// Digits, 104 at most.
+    /// Digits and ":<=>", 104 at most.
     case three
 
     public var id: Int { rawValue }
@@ -60,8 +60,11 @@ public enum StripeTrack: Int, Codable, CaseIterable, Identifiable, Sendable {
 
 /// Why a track can't be written.
 public enum StripeError: Error, Hashable, Sendable {
+    /// The first character the track has no code for, or one of its own marks.
     case characterNotAllowed(Character, StripeTrack)
     case tooLong(StripeTrack, count: Int, most: Int)
+    /// Text meant to have its marks already is without one, so no reader would find it.
+    case notMarked(StripeTrack)
 }
 
 extension MagneticStripe: Codable {

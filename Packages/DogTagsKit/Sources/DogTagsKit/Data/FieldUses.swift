@@ -9,6 +9,8 @@ public enum FieldUse: Hashable, Sendable {
     case placeholder(layer: String, side: SideKind)
     /// Looked at to decide whether a layer shows.
     case rule(layer: String, side: SideKind)
+    /// Named in what these tracks of the magnetic stripe hold.
+    case stripe([StripeTrack])
     /// Used by a computed field, given by its name.
     case field(String)
 
@@ -17,6 +19,8 @@ public enum FieldUse: Hashable, Sendable {
         switch self {
         case let .text(layer, side), let .barcode(layer, side), let .placeholder(layer, side): "“\(layer)” on the \(side.title.lowercased())"
         case let .rule(layer, side): "when “\(layer)” shows on the \(side.title.lowercased())"
+        case let .stripe(tracks):
+            "track\(tracks.count == 1 ? "" : "s") \(Wording.list(tracks.map { "\($0.rawValue)" })) of the magnetic stripe"
         case let .field(name): "the field “\(name)”"
         }
     }
@@ -24,7 +28,7 @@ public enum FieldUse: Hashable, Sendable {
     /// Whether it's words that name the field, which stay behind when the field goes.
     var isNamed: Bool {
         switch self {
-        case .text, .barcode, .field: true
+        case .text, .barcode, .stripe, .field: true
         case .placeholder, .rule: false
         }
     }
@@ -34,8 +38,7 @@ extension BadgeDesign {
     /// Where the layers use a field, front before back, topmost last. A layer that uses it in two ways is there twice.
     public func layerUses(of id: FieldID) -> [FieldUse] {
         guard let name = data.field(id: id)?.name else { return [] }
-        let key = BadgeData.key(for: name)
-        func names(_ text: String) -> Bool { FieldTokens.tokens(in: text).contains { BadgeData.key(for: $0.name) == key } }
+        func names(_ text: String) -> Bool { FieldTokens.names(name, in: text) }
         var uses: [FieldUse] = []
         for side in sides {
             for layer in self[side].allLayers {
@@ -49,6 +52,13 @@ extension BadgeDesign {
             }
         }
         return uses
+    }
+
+    /// Where the magnetic stripe uses a field; nil when it doesn't.
+    public func stripeUse(of id: FieldID) -> FieldUse? {
+        guard let stripe, let name = data.field(id: id)?.name else { return nil }
+        let tracks = StripeTrack.allCases.filter { FieldTokens.names(name, in: stripe[$0]) }
+        return tracks.isEmpty ? nil : .stripe(tracks)
     }
 }
 

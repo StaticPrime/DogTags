@@ -6,8 +6,8 @@ final class RecordReader {
     enum Purpose {
         /// People: dates and numbers the way the locale writes them.
         case people
-        /// Barcodes, which have to come out the same on every Mac: dates as they're kept, and formats in plain English with
-        /// the digits 0 to 9.
+        /// Barcodes and magnetic stripes, which have to come out the same on every Mac: dates as they're kept, and formats in
+        /// plain English with the digits 0 to 9.
         case machines
     }
 

@@ -19,30 +19,38 @@ public struct RecordProblem: Hashable, Sendable {
         case unknownField(String)
         /// A field shown on the card has a formula this version of DogTags doesn't know, so it's blank.
         case unknownFormula(FieldID)
+        /// A track of the magnetic stripe that can't hold the record's value.
+        case stripe(StripeError)
         /// The layer's rule is one this version of DogTags doesn't know, so the layer is left out.
         case unknownRule
     }
 
     public var record: RecordID
     public var side: SideKind
-    public var layer: LayerID
+    /// Nil when it's about the magnetic stripe, which is written whichever sides are printed.
+    public var layer: LayerID?
     public var kind: Kind
     /// A sentence for the print sheet: "Ana Silva has no photo."
     public var message: String
 
-    public init(record: RecordID, side: SideKind, layer: LayerID, kind: Kind, message: String) {
+    public init(record: RecordID, side: SideKind, layer: LayerID?, kind: Kind, message: String) {
         self.record = record
         self.side = side
         self.layer = layer
         self.kind = kind
         self.message = message
     }
+
+    /// Whether it's a problem when only these sides are printed.
+    public func matters(on sides: [SideKind]) -> Bool { sides.contains(side) || (layer == nil && !sides.isEmpty) }
 }
 
 extension BadgeDesign {
     /// What would print wrong for a record, on `sides` (all of them by default). Layers that are hidden for the record are
-    /// passed over, and so are ones that are never printed. With the badge's `assets`, a person's picture that isn't among
-    /// them (a damaged file's) is found too.
+    /// passed over, and so are ones that are never printed. What's wrong with the magnetic stripe is there whichever sides are
+    /// asked about, since it's written as the card goes through: it's on the side with the stripe's zone, or the back.
+    ///
+    /// With the badge's `assets`, a person's picture that isn't among them (a damaged file's) is found too.
     ///
     /// With the printer's resolution in `dotsPerInch`, so are barcodes it would print too fine to scan; `scale` is how much
     /// smaller than designed the card is printed (`SheetLayout.scale`).
@@ -50,7 +58,13 @@ extension BadgeDesign {
                          assets: AssetStore? = nil, dotsPerInch: Double? = nil, scale: Double = 1) -> [RecordProblem] {
         var finder = ProblemFinder(data: data, record: record, context: context, assets: assets, dotsPerInch: dotsPerInch, scale: scale)
         for side in self.sides where sides?.contains(side) ?? true { finder.look(through: self[side], on: side) }
+        if let stripe, sides?.isEmpty != true { finder.check(stripe, on: stripeSide) }
         return finder.problems
+    }
+
+    /// The side the card's magnetic stripe is on: the one with a zone for it, or else the back, where cards have theirs.
+    public var stripeSide: SideKind {
+        front.zones.contains { $0.kind == .magneticStripe || $0.kind == .magneticStripeTwoTrack } ? .front : .back
     }
 }
 
@@ -114,9 +128,9 @@ struct ProblemFinder {
         }
     }
 
-    /// Finds the names in braces that aren't fields', in a layer's text or in the computed fields it shows, and with
-    /// `includingEmpty`, the fields that are empty.
-    private mutating func checkTokens(in text: String, includingEmpty: Bool, of layer: Layer, on side: SideKind) {
+    /// Finds the names in braces that aren't fields', in text (a layer's, or a track's with no layer) or in the computed fields it
+    /// shows, and with `includingEmpty`, the fields that are empty.
+    private mutating func checkTokens(in text: String, includingEmpty: Bool, of layer: Layer?, on side: SideKind) {
         let index = merger.text.index
         var seen = Set<Int>(), unknown = Set<String>(), unworkable = Set<Int>()
         func noteUnknown(in text: String) -> [String] {
@@ -233,6 +247,22 @@ struct ProblemFinder {
         }
     }
 
+    /// Finds the tracks that can't be written for the person.
+    mutating func check(_ stripe: MagneticStripe, on side: SideKind) {
+        let merged = merger.merged(stripe)
+        for track in StripeTrack.allCases {
+            do {
+                _ = try track.marked(merged[track])
+                // It's written, but as "=20281231" for someone without a number, or not at all.
+                checkTokens(in: stripe[track], includingEmpty: true, of: nil, on: side)
+            } catch {
+                checkTokens(in: stripe[track], includingEmpty: false, of: nil, on: side)
+                guard let error = error as? StripeError else { continue }
+                add(.stripe(error), "\(title)’s magnetic stripe can’t be written. \(error.localizedDescription)", nil, side)
+            }
+        }
+    }
+
     private mutating func addMissingPicture(_ placeholder: PlaceholderContent, isLost: Bool, of layer: Layer, on side: SideKind) {
         let picture = placeholder.kind == .photo ? "photo" : "signature"
         let hasField = placeholder.field.flatMap(data.field(id:))?.kind == .picture
@@ -246,8 +276,8 @@ struct ProblemFinder {
         add(.missingPicture, message, layer, side)
     }
 
-    private mutating func add(_ kind: RecordProblem.Kind, _ message: String, _ layer: Layer, _ side: SideKind) {
-        problems.append(RecordProblem(record: merger.record.id, side: side, layer: layer.id, kind: kind, message: message))
+    private mutating func add(_ kind: RecordProblem.Kind, _ message: String, _ layer: Layer?, _ side: SideKind) {
+        problems.append(RecordProblem(record: merger.record.id, side: side, layer: layer?.id, kind: kind, message: message))
     }
 }
 

@@ -97,7 +97,7 @@ public enum BarcodeError: Error, LocalizedError, Hashable, Sendable {
     }
 
     /// A character in quotes, or what it's called when there's nothing of it to see.
-    private static func name(of character: Character) -> String {
+    static func name(of character: Character) -> String {
         let scalars = character.unicodeScalars
         // Any number of accents can be piled on one letter.
         guard let first = scalars.first, scalars.count <= 10 else { return "“\u{FFFD}”" }

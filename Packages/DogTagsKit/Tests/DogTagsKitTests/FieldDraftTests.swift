@@ -148,6 +148,24 @@ struct FieldDraftTests {
         #expect(design.front.layers.last?.text?.string == "{Site 2}" && design.front.layers[0].text?.string == "{First Name} {Site|upper}")
     }
 
+    @Test func theMagneticStripeIsAUseToo() {
+        var badge = Badge()
+        badge.design.stripe = MagneticStripe(track1: "{Last Name}^{ID Number}", track2: "{id number}", track3: "{Issued|yyyyMMdd}")
+        var draft = FieldDraft(badge.design)
+        #expect(draft.uses(of: badge.number.id) == [.barcode(layer: "Barcode", side: .back), .stripe([.one, .two])])
+        #expect(draft.uses(of: badge.issued.id) == [.stripe([.three]), .field("Expires")] && draft.uses(of: badge.role.id).count == 1)
+        #expect(draft.deletionWarning(for: badge.number.id) == "It’s used by “Barcode” on the back and tracks 1 and 2 of the magnetic stripe. "
+            + "2 records have a value for it, which will be deleted. Where it’s named, {ID Number} stays as typed.")
+        #expect(draft.deletionWarning(for: badge.issued.id)?.contains("used by track 3 of the magnetic stripe and the field “Expires”.") == true)
+        // Names swapped between fields, and a field that goes.
+        draft.rename(badge.last.id, to: "ID Number")
+        draft.rename(badge.number.id, to: "Last Name")
+        draft.remove(badge.issued.id)
+        let design = draft.applied(to: badge.design)
+        #expect(design.stripe == MagneticStripe(track1: "{ID Number}^{Last Name}", track2: "{Last Name}", track3: "{Issued|yyyyMMdd}"))
+        #expect(design.merged(with: design.data.records[0]).stripe == MagneticStripe(track1: "Silva^E-0001", track2: "E-0001", track3: "{Issued|yyyyMMdd}"))
+    }
+
     @Test func usesSayWhere() {
         let badge = Badge(), draft = FieldDraft(badge.design)
         #expect(draft.uses(of: badge.last.id) == [.text(layer: "Name", side: .front), .field("Full Name")])

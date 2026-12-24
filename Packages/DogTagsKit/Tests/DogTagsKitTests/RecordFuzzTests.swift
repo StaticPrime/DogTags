@@ -67,12 +67,15 @@ import Testing
                           RecordSamples.layer(.barcode(BarcodeContent(symbology: symbology, value: scrap(&random))), rule: rule()),
                           RecordSamples.layer(.placeholder(PlaceholderContent(field: ids.randomElement(using: &random))), rule: rule())]
             let group = RecordSamples.layer(.group(GroupContent(layers: layers.map { $0.withNewIDs() })), rule: rule())
-            let design = BadgeDesign(front: CardSide(layers: layers), back: CardSide(layers: [group]), data: data)
+            let stripe = MagneticStripe(track1: scrap(&random), track2: scrap(&random), track3: scrap(&random))
+            let design = BadgeDesign(front: CardSide(layers: layers), back: CardSide(layers: [group]), data: data, stripe: stripe)
             _ = design.usedFields
             for record in data.records + [BadgeRecord()] {
                 let merged = design.merged(with: record, context: context)
                 #expect(merged.front.allLayers.map(\.id) == design.front.allLayers.map(\.id) && merged.data.records.isEmpty)
-                _ = design.problems(for: record, context: context)
+                let failed = design.problems(for: record, context: context).compactMap { if case let .stripe(error) = $0.kind { error } else { nil } }
+                let written = StripeTrack.allCases.filter { (try? $0.marked(merged.stripe?[$0] ?? "")) != nil }
+                #expect(failed.count + written.count == StripeTrack.allCases.count)
                 #expect(!data.title(of: record, context: context).isEmpty)
                 for field in data.fields {
                     let value = data.value(of: field, in: record, context: context)

@@ -1,29 +1,32 @@
 import Foundation
 
 extension BadgeDesign {
-    /// The badge for one person. Tokens in text and barcodes become the record's values, placeholders become the record's
-    /// pictures (one with no picture stays a placeholder), and layers whose rule says so are hidden. Layers keep their ids,
-    /// places and order, and the result keeps the fields but no records. Everything that draws a badge draws this.
+    /// The badge for one person. Tokens in text, barcodes and the magnetic stripe become the record's values, placeholders
+    /// become the record's pictures (one with no picture stays a placeholder), and layers whose rule says so are hidden. Layers
+    /// keep their ids, places and order, and the result keeps the fields but no records. Everything that draws a badge draws
+    /// this.
     ///
-    /// In text, dates and numbers are written the way the locale writes them. In barcodes they're the same on every Mac: a
-    /// date is "2026-12-24" unless its token has a format, and formats are in English.
+    /// In text, dates and numbers are written the way the locale writes them. In barcodes and on the stripe they're the same
+    /// on every Mac: a date is "2026-12-24" unless its token has a format, and formats are in English.
     public func merged(with record: BadgeRecord, context: ValueContext = ValueContext()) -> BadgeDesign {
         let merger = RecordMerger(data, record: record, context: context)
         var design = self
         design.data = BadgeData(fields: data.fields)
         design.front.layers = front.layers.map(merger.merged)
         design.back?.layers = back?.layers.map(merger.merged) ?? []
+        design.stripe = stripe.map(merger.merged)
         return design
     }
 
-    /// The fields the design's layers use, in the fields' order: in tokens, barcodes, placeholders and rules, and through
-    /// computed fields.
+    /// The fields the design uses, in the fields' order: in its layers' tokens, barcodes, placeholders and rules, on the
+    /// magnetic stripe, and through computed fields.
     public var usedFields: [DataField] {
         let index = FieldIndex.index(for: data.fields)
         var used = Set<Int>()
+        func use(in text: String) { used.formUnion(FieldTokens.tokens(in: text).compactMap { index.index(named: $0.name) }) }
+        if let stripe { for track in StripeTrack.allCases { use(in: stripe[track]) } }
         for layer in front.allLayers + (back?.allLayers ?? []) {
-            let text = layer.text?.string ?? layer.barcode?.value ?? ""
-            used.formUnion(FieldTokens.tokens(in: text).compactMap { index.index(named: $0.name) })
+            use(in: layer.text?.string ?? layer.barcode?.value ?? "")
             let ids = [layer.placeholder?.field].compactMap(\.self) + (layer.rule?.conditions.map(\.field) ?? [])
                 + (layer.rule?.unknownConditions.compactMap(\.field) ?? [])
             used.formUnion(ids.compactMap(index.index(of:)))
@@ -31,8 +34,8 @@ extension BadgeDesign {
         return index.reached(from: Array(used)).sorted().map { data.fields[$0] }
     }
 
-    /// The design with a field renamed everywhere it's named: the field itself, and tokens in text, barcodes and computed
-    /// fields. Unchanged when the name is taken or can't be a field's.
+    /// The design with a field renamed everywhere it's named: the field itself, and tokens in text, barcodes, the magnetic
+    /// stripe and computed fields. Unchanged when the name is taken or can't be a field's.
     public func renamingField(_ id: FieldID, to name: String) -> BadgeDesign {
         let name = name.trimmed
         guard let place = data.fields.firstIndex(where: { $0.id == id }), FieldTokens.isValidName(name) else { return self }
@@ -48,6 +51,10 @@ extension BadgeDesign {
         design.editEachLayer { layer in
             if let text = layer.text { layer.text?.string = FieldTokens.renaming(old, to: name, in: text.string) }
             if let barcode = layer.barcode { layer.barcode?.value = FieldTokens.renaming(old, to: name, in: barcode.value) }
+        }
+        if var stripe = design.stripe {
+            for track in StripeTrack.allCases { stripe[track] = FieldTokens.renaming(old, to: name, in: stripe[track]) }
+            design.stripe = stripe
         }
         return design
     }
@@ -101,10 +108,10 @@ extension BadgeDesign {
     }
 }
 
-/// Merges layers with one record.
+/// Merges layers and the magnetic stripe with one record.
 struct RecordMerger {
     let record: BadgeRecord
-    /// The values as text shows them, and as barcodes hold them.
+    /// The values as text shows them, and as barcodes and the stripe hold them.
     let text: RecordReader
     let code: RecordReader
 
@@ -136,6 +143,12 @@ struct RecordMerger {
             break
         }
         return layer
+    }
+
+    func merged(_ stripe: MagneticStripe) -> MagneticStripe {
+        var stripe = stripe
+        for track in StripeTrack.allCases { stripe[track] = code.merge(stripe[track]) }
+        return stripe
     }
 
     /// The person's picture for a placeholder: none when its field isn't one for pictures (any more).

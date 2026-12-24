@@ -57,6 +57,12 @@ public enum FieldTokens {
         "{\(field.name)\(format.map { "|\($0)" } ?? "")}"
     }
 
+    /// Whether a token in `text` names the field called `name`.
+    static func names(_ name: String, in text: String) -> Bool {
+        let wanted = BadgeData.key(for: name)
+        return tokens(in: text).contains { BadgeData.key(for: $0.name) == wanted }
+    }
+
     /// `text` with the tokens naming the field `old` naming it `new`, their formats kept. Unchanged when `new` can't be a
     /// field's name.
     public static func renaming(_ old: String, to new: String, in text: String) -> String {

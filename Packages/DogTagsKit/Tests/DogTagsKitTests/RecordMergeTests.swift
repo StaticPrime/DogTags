@@ -82,6 +82,10 @@ import Testing
         let layer = RecordSamples.code("{Expires}|{Expires|yyyyMMdd}|{Expires|MMM}|{Price|#,##0.00}|{Price}|{ID|upper}|{ID|0000}|{Both}")
         let merged = BadgeDesign(front: CardSide(layers: [layer]), data: data).merged(with: data.records[0], context: RecordSamples.context(locale))
         #expect(merged.front.layers[0].barcode?.value == "2026-12-24|20261224|Dec|1,250.50|1250.5|I7|i7|I7/2026-12-24")
+        // And the same magnetic stripe.
+        let stripe = MagneticStripe(track1: "{Both}^{Expires|MMM yyyy}", track2: "{Expires|yyMM}={ID|0000}", track3: "{Price}", coercivity: .low)
+        let written = BadgeDesign(data: data, stripe: stripe).merged(with: data.records[0], context: RecordSamples.context(locale)).stripe
+        #expect(written == MagneticStripe(track1: "I7/2026-12-24^Dec 2026", track2: "2612=i7", track3: "1250.5", coercivity: .low))
         // A little over one, not over a thousand.
         let small = RecordSamples.data([DataField(name: "Price", kind: .number)], [["1.234"]])
         let codes = BadgeDesign(front: CardSide(layers: [RecordSamples.code("{Price|0000}"), RecordSamples.code("{Price|0.0}")]), data: small)
@@ -101,7 +105,7 @@ import Testing
     // MARK: Fields in use
 
     @Test func usedFieldsAreFoundEverywhere() {
-        let names = ["Unused", "Text", "Code", "Photo", "Rule", "Base", "Computed", "Deep", "Back", "Hidden", "Grouped"]
+        let names = ["Unused", "Text", "Code", "Photo", "Rule", "Base", "Computed", "Deep", "Back", "Hidden", "Grouped", "Track"]
         var fields = names.map { DataField(name: $0, kind: $0 == "Photo" ? .picture : .text) }
         fields[5].kind = .date
         fields[6] = DataField(name: "Computed", kind: .computed, formula: .combined("{Deep}"))
@@ -112,7 +116,8 @@ import Testing
         let front = [RecordSamples.text("{text|upper}{Nobody}", rule: rule), RecordSamples.code("{Code}"), hidden, RecordSamples.text("{Computed}"),
                      RecordSamples.layer(.group(GroupContent(layers: [RecordSamples.text("{Grouped}"),
                                                                        RecordSamples.layer(.placeholder(PlaceholderContent(field: fields[3].id)))])))]
-        let design = BadgeDesign(front: CardSide(layers: front), back: CardSide(layers: [RecordSamples.text("{Back}")]), data: BadgeData(fields: fields))
+        let design = BadgeDesign(front: CardSide(layers: front), back: CardSide(layers: [RecordSamples.text("{Back}")]), data: BadgeData(fields: fields),
+                                 stripe: MagneticStripe(track3: "{track}={Nobody}"))
         #expect(design.usedFields.map(\.name) == Array(names.dropFirst()))
         #expect(BadgeDesign(data: BadgeData(fields: fields)).usedFields.isEmpty)
     }
@@ -133,7 +138,8 @@ import Testing
         let inside = [RecordSamples.text("{id|0000} {Name}", rule: only), RecordSamples.code("{ID}")]
         let group = RecordSamples.layer(.group(GroupContent(layers: inside)), rule: rule)
         let back = [RecordSamples.text("ID {ID}"), RecordSamples.layer(.placeholder(PlaceholderContent(field: id.id)))]
-        return (BadgeDesign(front: CardSide(layers: [group]), back: CardSide(layers: back), data: data), id.id, other.id)
+        let stripe = MagneticStripe(track1: "{Name}^{Label}", track2: "{id|0000}")
+        return (BadgeDesign(front: CardSide(layers: [group]), back: CardSide(layers: back), data: data, stripe: stripe), id.id, other.id)
     }
 
     @Test func renamingAFieldRenamesItsTokens() {
@@ -144,9 +150,11 @@ import Testing
         #expect(renamed.front.layers[0].children[0].text?.string == "{Badge No.|0000} {Name}")
         #expect(renamed.front.layers[0].children[1].barcode?.value == "{Badge No.}")
         #expect(renamed.back?.layers[0].text?.string == "ID {Badge No.}")
+        #expect(renamed.stripe == MagneticStripe(track1: "{Name}^{Label}", track2: "{Badge No.|0000}"))
         #expect(renamed.data.records == design.data.records && renamed.data.source == design.data.source)
         // It looks the same, whatever the field is called.
         let record = design.data.records[0], before = design.merged(with: record, context: context), after = renamed.merged(with: record, context: context)
+        #expect(after.stripe == before.stripe && after.stripe == MagneticStripe(track1: "Ana^7: Ana", track2: "0007"))
         #expect(after.front == before.front && after.back == before.back && after.front.layers[0].children[0].text?.string == "0007 Ana")
         // Another case of its own name is still its own.
         #expect(design.renamingField(id, to: "id").data.fields[0].name == "id")
@@ -169,6 +177,7 @@ import Testing
         // Tokens stay as they were typed, and a date counted from it isn't counted from today instead.
         let merged = removed.merged(with: removed.data.records[0], context: context)
         #expect(merged.front.layers[0].children[0].text?.string == "{id|0000} Ana" && merged.back?.layers[0].text?.string == "ID {ID}")
+        #expect(merged.stripe == MagneticStripe(track1: "Ana^{ID}: Ana", track2: "{id|0000}"))
         #expect(removed.data.value(of: removed.data.fields[2], in: removed.data.records[0], context: context).isEmpty)
         #expect(design.removingField(UUID()) == design)
     }

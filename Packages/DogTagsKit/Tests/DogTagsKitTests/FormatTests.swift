@@ -48,7 +48,8 @@ enum FormatTestFile {
         let note = Layer(name: "Note", content: .text(TextContent(string: "If found, please return.")),
                          placement: Placement(x: 5, y: 30, width: 75, height: 8))
         let back = CardSide(background: .solid(RGBAColor(hex: "#F3F6FA")!), layers: [note], zones: [Zone(kind: .magneticStripe)])
-        return (BadgeDesign(front: front, back: back, guides: [Guide(axis: .vertical, position: 33)]), assets)
+        let stripe = MagneticStripe(track1: "{Full Name}^{ID Number}", track2: "{ID Number}={Issued|yyyyMMdd}", track3: "007", coercivity: .low)
+        return (BadgeDesign(front: front, back: back, guides: [Guide(axis: .vertical, position: 33)], stripe: stripe), assets)
     }
 
     /// An archive of exactly these entries.
@@ -227,6 +228,31 @@ struct FormatTests {
         #expect(try BadgeFile.read(newer).design == .blank(orientation: .portrait))
         let bare = try FormatTestFile.archive([("badge.json", Data("{\"formatVersion\": 1}".utf8))])
         #expect(try BadgeFile.read(bare).design == .blank())
+    }
+
+    /// A stripe that can't be read is none, and a track that can't is empty: the badge itself still opens.
+    @Test func magneticStripesAreReadLeniently() throws {
+        func stripe(_ json: String) throws -> MagneticStripe? {
+            try BadgeFile.read(try FormatTestFile.archive([("badge.json", Data("{\"formatVersion\": 3\(json)}".utf8))])).design.stripe
+        }
+        // Badges made before there were stripes have none, and saving one doesn't give it any.
+        for none in ["", ", \"stripe\": null", ", \"stripe\": 7", ", \"stripe\": \"123\"", ", \"stripe\": [\"1\", \"2\"]"] {
+            #expect(try stripe(none) == nil, "\(none)")
+        }
+        #expect(!String(decoding: try JSONEncoder().encode(BadgeDesign.blank()), as: UTF8.self).contains("stripe"))
+        #expect(try stripe(", \"stripe\": {}") == MagneticStripe())
+        #expect(try stripe(", \"stripe\": {\"track1\": 5, \"track2\": \"12\", \"track3\": null, \"track4\": \"9\", \"coercivity\": \"medium\"}") == MagneticStripe(track2: "12"))
+        // Text no track can hold is kept as it is, to be put right.
+        #expect(try stripe(", \"stripe\": {\"track2\": \"é\\u0000?\", \"coercivity\": \"low\"}") == MagneticStripe(track2: "é\u{0}?", coercivity: .low))
+    }
+
+    /// Duplicating and reverting a badge write it and read it back, as saving does.
+    @Test func magneticStripesSurviveBeingSavedAgain() throws {
+        var (design, assets) = FormatTestFile.sample()
+        for _ in 0..<3 { design = try BadgeFile.read(try BadgeFile.write(design, assets: assets, includesPreview: false)).design }
+        #expect(design.stripe == FormatTestFile.sample().design.stripe && design.stripe?.coercivity == .low)
+        design.stripe = nil
+        #expect(try BadgeFile.read(try BadgeFile.write(design, assets: assets, includesPreview: false)).design.stripe == nil)
     }
 
     @Test func anUnreadableDesignIsDamaged() throws {

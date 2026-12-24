@@ -44,10 +44,13 @@ extension BadgeData {
     /// What a new barcode of a kind holds: the badge's ID or serial number, when that kind can encode everyone's; otherwise the
     /// kind's sample.
     public func usualBarcodeValue(for symbology: Symbology, context: ValueContext = ValueContext()) -> String {
-        let numbers = fields.filter { $0.kind == .serial }
-            + fields.filter { ($0.kind == .text || $0.kind == .number) && FieldNames.role(of: $0.name)?.isNumber == true }
-        for field in numbers where suits(field, symbology) { return FieldTokens.token(for: field) }
+        for field in numberFields where suits(field, symbology) { return FieldTokens.token(for: field) }
         return BarcodeEncoder.sample(for: symbology)
+    }
+
+    /// The fields for numbers people are known by, serial numbers first.
+    var numberFields: [DataField] {
+        fields.filter { $0.kind == .serial } + fields.filter { ($0.kind == .text || $0.kind == .number) && FieldNames.role(of: $0.name)?.isNumber == true }
     }
 
     /// Whether a kind of barcode can hold a field's values, going by the first records, or with none, by what the field gives.
