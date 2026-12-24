@@ -6,9 +6,9 @@ import Foundation
 public struct SheetTemplate: Identifiable, Hashable, Codable, Sendable {
     /// Kept from one version to the next: the last sheet used is remembered by it.
     public var id: String
-    /// "Name Badges, 4 × 3 in (6 per sheet)".
+    /// "Name Badges, 4 × 3 in, 6 per Sheet".
     public var name: String
-    /// The label maker's product numbers this fits, for finding it: ["5392", "74459"].
+    /// The label makers' product numbers this fits, for finding it: ["5371", "8371"].
     public var products: [String]
     public var paperWidth: Double
     public var paperHeight: Double
@@ -41,19 +41,33 @@ public struct SheetTemplate: Identifiable, Hashable, Codable, Sendable {
         self.pitchY = pitchY
     }
 
-    public var capacity: Int { max(columns, 0) * max(rows, 0) }
+    /// How many badges a sheet holds.
+    public var capacity: Int {
+        let (places, isTooMany) = max(columns, 0).multipliedReportingOverflow(by: max(rows, 0))
+        return isTooMany ? .max : places
+    }
+
     public var paperSize: CGSize { CGSize(width: paperWidth, height: paperHeight) }
 
-    /// PLACEHOLDER (sheets worker): the sheets DogTags knows.
-    public static let standard: [SheetTemplate] = []
+    /// The most places a sheet has across, or down: far more than any real one, few enough to lay out at once.
+    static let mostAcross = 200
 
-    /// PLACEHOLDER (sheets worker): plain paper with as many cards as fit, to cut out: `spacing` apart, `margin` in from the
-    /// paper's edges, and centered.
-    public static func filling(_ paper: CGSize, paperName: String, cardSize: CGSize, spacing: Double = 4, margin: Double = 8) -> SheetTemplate {
-        SheetTemplate(id: "fit", name: paperName, paperWidth: paper.width, paperHeight: paper.height, columns: 1, rows: 1,
-                      cellWidth: cardSize.width, cellHeight: cardSize.height, left: margin, top: margin, pitchX: cardSize.width,
-                      pitchY: cardSize.height)
+    /// Whether the numbers make a sheet badges can be laid out on. A sheet someone typed in, or read from a damaged file, may
+    /// have no places, or sizes that aren't lengths.
+    public var isUsable: Bool {
+        let sizes = [paperWidth, paperHeight, cellWidth, cellHeight], positions = [left, top, pitchX, pitchY]
+        return (1...Self.mostAcross).contains(columns) && (1...Self.mostAcross).contains(rows)
+            && sizes.allSatisfy { $0 > 0 && DecodingLimits.length.contains($0) }
+            && positions.allSatisfy(DecodingLimits.position.contains)
     }
+
+    /// A place on the sheet, counting across then down from 0, as seen from the front.
+    func cellFrame(_ cell: Int) -> CGRect {
+        CGRect(x: left + Double(cell % columns) * pitchX, y: top + Double(cell / columns) * pitchY, width: cellWidth, height: cellHeight)
+    }
+
+    /// The box around all the places, as seen from the front.
+    var cellsFrame: CGRect { cellFrame(0).union(cellFrame(columns * rows - 1)) }
 }
 
 /// How far a printer is off, measured from a printed test page: what's added to put the badges where they belong.
