@@ -12,7 +12,11 @@ struct DesignUpdate: OptionSet {
     /// The card's stock, orientation or margins: its size on the canvas.
     static let card = DesignUpdate(rawValue: 8)
     static let guides = DesignUpdate(rawValue: 16)
-    static let all: DesignUpdate = [.content, .selection, .side, .card, .guides]
+    /// The fields, the records or the linked file.
+    static let data = DesignUpdate(rawValue: 32)
+    /// Which record the card shows, or which are selected in the list.
+    static let record = DesignUpdate(rawValue: 64)
+    static let all: DesignUpdate = [.content, .selection, .side, .card, .guides, .data, .record]
 }
 
 /// Owns a window's editing: the side shown, the selection, and every change to the design, each one undoable.
@@ -48,6 +52,9 @@ final class DesignController {
         init(_ value: Snapshot) { self.value = value }
     }
 
+    /// The design merged with the record shown, until either changes.
+    private var mergedDesign: BadgeDesign?
+
     private var interactiveStart: Snapshot?
     /// A continuous edit in progress (see `editContinuously`): its control, and where its undo step's redo leads.
     private var continuous: (key: String, after: SnapshotRef)?
@@ -64,6 +71,16 @@ final class DesignController {
 
     var design: BadgeDesign { document?.design ?? lastDesign }
     var assets: AssetStore { document?.assets ?? lastAssets }
+
+    /// What the card shows: the design merged with the record shown, or the design itself when none is. Layers have the same
+    /// ids and places in both.
+    var shownDesign: BadgeDesign {
+        guard let record = shownRecord else { return design }
+        if let mergedDesign { return mergedDesign }
+        let merged = design.merged(with: record)
+        mergedDesign = merged
+        return merged
+    }
     var undoManager: UndoManager? { document?.undoManager }
 
     /// The side shown.
@@ -74,6 +91,8 @@ final class DesignController {
     var hasSelection: Bool { !selectedLayerIDs.isEmpty }
 
     func notify(_ update: DesignUpdate) {
+        mergedDesign = nil
+        repairRecords()
         state.revision += 1
         onUpdate?(update)
     }
@@ -81,6 +100,15 @@ final class DesignController {
     private func store(_ design: BadgeDesign) {
         lastDesign = design
         document?.design = design
+        mergedDesign = nil
+    }
+
+    /// Keeps the record shown and the ones selected pointing at records that exist.
+    private func repairRecords() {
+        if let id = state.shownRecordID, data.record(id: id) == nil { state.shownRecordID = nil }
+        guard !state.selectedRecordIDs.isEmpty else { return }
+        let selected = state.selectedRecordIDs.intersection(data.records.map(\.id))
+        if selected != state.selectedRecordIDs { state.selectedRecordIDs = selected }
     }
 
     /// Called when the document's contents were replaced (Revert, or a file read after the window opened).

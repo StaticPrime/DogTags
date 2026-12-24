@@ -18,21 +18,29 @@ public struct RenderOptions: Sendable {
     /// photos and detailed artwork don't slow the canvas down. Off for printing and PDFs, which get pictures at a
     /// print resolution and artwork as vectors.
     public var screenSizedPictures: Bool
+    /// Draw a stand-in where a person's picture goes and a mark where a barcode can't be made (on screen, yes; when
+    /// printing, no: the place is left empty).
+    public var showsPlaceholders: Bool
+    /// The printer's resolution, when it's known, so barcodes' bars are whole numbers of its dots wide.
+    public var dotsPerInch: Double?
 
     public init(drawsBackground: Bool = true, clipsToCard: Bool = true, bleed: Double = 0, omittedLayers: Set<LayerID> = [],
-                includesPreviewOnly: Bool = true, screenSizedPictures: Bool = false) {
+                includesPreviewOnly: Bool = true, screenSizedPictures: Bool = false,
+                showsPlaceholders: Bool = true, dotsPerInch: Double? = nil) {
         self.drawsBackground = drawsBackground
         self.clipsToCard = clipsToCard
         self.bleed = bleed
         self.omittedLayers = omittedLayers
         self.includesPreviewOnly = includesPreviewOnly
         self.screenSizedPictures = screenSizedPictures
+        self.showsPlaceholders = showsPlaceholders
+        self.dotsPerInch = dotsPerInch
     }
 
     /// For the screen.
     public static let screen = RenderOptions(screenSizedPictures: true)
     /// For printing and exporting.
-    public static let print = RenderOptions(includesPreviewOnly: false)
+    public static let print = RenderOptions(includesPreviewOnly: false, showsPlaceholders: false)
 }
 
 /// Draws badges: one renderer for the canvas, thumbnails, exported pictures and PDFs, and printing.
@@ -88,6 +96,8 @@ public enum CardRenderer {
         context.translateBy(x: 0, y: CGFloat(pixelsHigh))
         context.scaleBy(x: CGFloat(pixelsWide) / width, y: -CGFloat(pixelsHigh) / height)
         context.translateBy(x: bleed, y: bleed)
+        var options = options
+        if options.dotsPerInch == nil { options.dotsPerInch = dpi }
         draw(side, of: design, assets: assets, in: context, options: options)
         return context.makeImage()
     }

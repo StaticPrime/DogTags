@@ -18,7 +18,7 @@ nonisolated enum SidebarThumbnailKey: Hashable, Sendable {
             func rounded(_ length: Double) -> Double { max((length * 2).rounded() / 2, 0.5) }
             self = .shape(shape, width: rounded(placement.width), height: rounded(placement.height), rotation: placement.rotation.rounded(),
                           flipsHorizontally: placement.flipsHorizontally, flipsVertically: placement.flipsVertically)
-        case .text, .group:
+        case .text, .barcode, .placeholder, .group:
             return nil
         }
     }

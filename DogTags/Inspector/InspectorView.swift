@@ -34,7 +34,7 @@ nonisolated struct InspectorShown: Equatable, Sendable {
     /// The selected layers, as they are.
     let layers: [Layer]
     let units: LengthUnit
-    /// The design less its layers and guides: the card's size, sides, backgrounds, zones and margins.
+    /// The design less its layers, guides and records: the card's size, sides, backgrounds, zones, margins and fields.
     let card: BadgeDesign
     /// Whether a selected layer is inside a locked group, which keeps it where it is.
     let isInLockedGroup: Bool
@@ -47,6 +47,7 @@ nonisolated struct InspectorShown: Equatable, Sendable {
         card.front.layers = []
         card.back?.layers = []
         card.guides = []
+        card.data.records = []
         self.card = card
         let inLocked = InspectorArrange.idsInLockedGroups(controller.side.layers)
         isInLockedGroup = layers.contains { inLocked.contains($0.id) }

@@ -68,6 +68,11 @@ enum RenderLayers {
             RenderText.draw(text, size: size, in: context)
         case let .image(image):
             RenderImages.draw(image, size: size, assets: pass.assets, screenSized: pass.options.screenSizedPictures, in: context)
+        case let .barcode(barcode):
+            RenderBarcodes.draw(barcode, size: size, dotsPerMillimeter: pass.options.dotsPerInch.map { $0 / Units.millimetersPerInch },
+                                showsProblems: pass.options.showsPlaceholders, in: context)
+        case let .placeholder(placeholder):
+            if pass.options.showsPlaceholders { RenderPlaceholders.draw(placeholder, size: size, in: context) }
         case .group:
             break
         }
@@ -85,7 +90,7 @@ enum RenderLayers {
         switch layer.content {
         case let .shape(shape): RenderShapes.paintsOnce(shape)
         case let .image(image): RenderImages.paintsOnce(image, assets: pass.assets, screenSized: pass.options.screenSizedPictures)
-        case .text, .group: false
+        case .text, .barcode, .placeholder, .group: false
         }
     }
 
@@ -101,7 +106,7 @@ enum RenderLayers {
             CGRect(origin: .zero, size: size).insetBy(dx: -RenderShapes.reach(of: shape), dy: -RenderShapes.reach(of: shape))
         case let .text(text):
             RenderText.paintBounds(text, size: size)
-        case .image, .group:
+        case .image, .barcode, .placeholder, .group:
             CGRect(origin: .zero, size: size)
         }
         // A little room for antialiased edges.

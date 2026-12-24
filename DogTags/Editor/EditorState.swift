@@ -49,6 +49,13 @@ enum PreviewMode: String, CaseIterable {
     }
 }
 
+/// The sidebar's lists.
+enum SidebarTab: String, CaseIterable {
+    case layers, records
+
+    var title: String { self == .layers ? "Layers" : "Records" }
+}
+
 /// A window's view of its badge, for the toolbar, the canvas and the panels: what SwiftUI views watch. The design
 /// itself lives in the document and changes through `DesignController`.
 @Observable
@@ -67,6 +74,11 @@ final class EditorState {
         didSet { if overlays != oldValue { overlays.save() } }
     }
     var previewMode = PreviewMode.design
+    var sidebarTab = SidebarTab.layers
+    /// The record the card shows; nil shows the design itself. Set with `DesignController.showRecord`.
+    var shownRecordID: RecordID?
+    /// Records selected in the list. Set with `DesignController.selectRecords`.
+    var selectedRecordIDs: Set<RecordID> = []
     /// True while text is being typed on the canvas.
     var isEditingText = false
     /// How many times the badge's contents have been read back from its file (Revert). Text typed into a field

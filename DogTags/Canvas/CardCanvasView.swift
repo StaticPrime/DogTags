@@ -106,7 +106,7 @@ final class CardCanvasView: NSView {
         context.concatenate(cardTransform)
         var options = RenderOptions.screen
         if let editing = editingTextLayerID { options.omittedLayers = [editing] }
-        CardRenderer.draw(controller.currentSide, of: design, assets: controller.assets, in: context, options: options)
+        CardRenderer.draw(controller.currentSide, of: controller.shownDesign, assets: controller.assets, in: context, options: options)
         context.restoreGState()
     }
 

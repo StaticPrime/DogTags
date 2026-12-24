@@ -3,7 +3,7 @@ import Foundation
 
 public typealias LayerID = UUID
 
-/// One thing on a side of the card: text, a picture, a shape, or a group of layers. A side's layers are listed back to
+/// One thing on a side of the card: text, a picture, a shape, a barcode, the place for a person's picture, or a group of layers. A side's layers are listed back to
 /// front, so later layers are drawn over earlier ones.
 public struct Layer: Identifiable, Hashable, Sendable {
     public var id: LayerID
@@ -21,10 +21,12 @@ public struct Layer: Identifiable, Hashable, Sendable {
     /// Which of a card printer's panels prints the layer.
     public var channel: PrintChannel
     public var shadow: Shadow?
+    /// When the layer shows, by what's in each person's record; nil always shows it.
+    public var rule: VisibilityRule?
 
     public init(id: LayerID = UUID(), name: String, content: LayerContent, placement: Placement, opacity: Double = 1,
                 blendMode: BlendMode = .normal, isLocked: Bool = false, isHidden: Bool = false,
-                channel: PrintChannel = .color, shadow: Shadow? = nil) {
+                channel: PrintChannel = .color, shadow: Shadow? = nil, rule: VisibilityRule? = nil) {
         self.id = id
         self.name = name
         self.content = content
@@ -35,6 +37,7 @@ public struct Layer: Identifiable, Hashable, Sendable {
         self.isHidden = isHidden
         self.channel = channel
         self.shadow = shadow
+        self.rule = rule
     }
 
     public var kind: LayerKind { content.kind }
@@ -57,6 +60,16 @@ public struct Layer: Identifiable, Hashable, Sendable {
         set { if let newValue, case .shape = content { content = .shape(newValue) } }
     }
 
+    public var barcode: BarcodeContent? {
+        get { if case let .barcode(barcode) = content { barcode } else { nil } }
+        set { if let newValue, case .barcode = content { content = .barcode(newValue) } }
+    }
+
+    public var placeholder: PlaceholderContent? {
+        get { if case let .placeholder(placeholder) = content { placeholder } else { nil } }
+        set { if let newValue, case .placeholder = content { content = .placeholder(newValue) } }
+    }
+
     public var group: GroupContent? {
         get { if case let .group(group) = content { group } else { nil } }
         set { if let newValue, case .group = content { content = .group(newValue) } }
@@ -67,13 +80,15 @@ public struct Layer: Identifiable, Hashable, Sendable {
 }
 
 public enum LayerKind: String, Codable, CaseIterable, Sendable {
-    case text, image, shape, group
+    case text, image, shape, barcode, placeholder, group
 
     public var title: String {
         switch self {
         case .text: "Text"
         case .image: "Image"
         case .shape: "Shape"
+        case .barcode: "Barcode"
+        case .placeholder: "Picture Placeholder"
         case .group: "Group"
         }
     }
@@ -84,6 +99,8 @@ public enum LayerKind: String, Codable, CaseIterable, Sendable {
         case .text: "textformat"
         case .image: "photo"
         case .shape: "square.on.circle"
+        case .barcode: "barcode"
+        case .placeholder: "person.crop.rectangle"
         case .group: "square.stack.3d.up"
         }
     }
@@ -93,6 +110,8 @@ public enum LayerContent: Hashable, Sendable {
     case text(TextContent)
     case image(ImageContent)
     case shape(ShapeContent)
+    case barcode(BarcodeContent)
+    case placeholder(PlaceholderContent)
     case group(GroupContent)
 
     public var kind: LayerKind {
@@ -100,6 +119,8 @@ public enum LayerContent: Hashable, Sendable {
         case .text: .text
         case .image: .image
         case .shape: .shape
+        case .barcode: .barcode
+        case .placeholder: .placeholder
         case .group: .group
         }
     }
@@ -285,7 +306,7 @@ extension Layer {
         switch content {
         case let .image(image): [image.asset]
         case let .group(group): group.layers.reduce(into: Set<AssetID>()) { $0.formUnion($1.assetIDs) }
-        case .text, .shape: []
+        case .text, .shape, .barcode, .placeholder: []
         }
     }
 }
@@ -293,7 +314,7 @@ extension Layer {
 // MARK: Reading and writing
 
 extension LayerContent: Codable {
-    private enum CodingKeys: String, CodingKey { case type, text, image, shape, group }
+    private enum CodingKeys: String, CodingKey { case type, text, image, shape, barcode, placeholder, group }
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
@@ -301,6 +322,8 @@ extension LayerContent: Codable {
         case "text": self = .text(try container.decode(TextContent.self, forKey: .text))
         case "image": self = .image(try container.decode(ImageContent.self, forKey: .image))
         case "shape": self = .shape(try container.decode(ShapeContent.self, forKey: .shape))
+        case "barcode": self = .barcode(try container.decode(BarcodeContent.self, forKey: .barcode))
+        case "placeholder": self = .placeholder(try container.decode(PlaceholderContent.self, forKey: .placeholder))
         case "group": self = .group(try container.decode(GroupContent.self, forKey: .group))
         case let type: throw DecodingError.dataCorruptedError(forKey: .type, in: container, debugDescription: "Unknown layer \(type)")
         }
@@ -313,6 +336,8 @@ extension LayerContent: Codable {
         case let .text(text): try container.encode(text, forKey: .text)
         case let .image(image): try container.encode(image, forKey: .image)
         case let .shape(shape): try container.encode(shape, forKey: .shape)
+        case let .barcode(barcode): try container.encode(barcode, forKey: .barcode)
+        case let .placeholder(placeholder): try container.encode(placeholder, forKey: .placeholder)
         case let .group(group): try container.encode(group, forKey: .group)
         }
     }
@@ -329,7 +354,7 @@ extension GroupContent: Codable {
 
 extension Layer: Codable {
     private enum CodingKeys: String, CodingKey {
-        case id, name, content, placement, opacity, blendMode, isLocked, isHidden, channel, shadow
+        case id, name, content, placement, opacity, blendMode, isLocked, isHidden, channel, shadow, rule
     }
 
     public init(from decoder: Decoder) throws {
@@ -345,6 +370,7 @@ extension Layer: Codable {
         isHidden = container.decode(.isHidden, or: false)
         channel = container.decode(.channel, or: .color)
         shadow = container.decode(.shadow, or: nil)
+        rule = container.decode(.rule, or: nil)
         if case .group = content { refreshGroupBounds() }
     }
 
@@ -360,5 +386,6 @@ extension Layer: Codable {
         if isHidden { try container.encode(true, forKey: .isHidden) }
         if channel != .color { try container.encode(channel, forKey: .channel) }
         try container.encodeIfPresent(shadow, forKey: .shadow)
+        try container.encodeIfPresent(rule, forKey: .rule)
     }
 }

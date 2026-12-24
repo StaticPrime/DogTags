@@ -8,6 +8,8 @@ import DogTagsKit
     func dtNewFromTemplate(_ sender: Any?)
     func dtExportPDF(_ sender: Any?)
     func dtExportPNG(_ sender: Any?)
+    func dtPrintSheets(_ sender: Any?)
+    func dtShowPrintHistory(_ sender: Any?)
     // Edit
     func dtDeselectAll(_ sender: Any?)
     func dtDuplicate(_ sender: Any?)
@@ -17,6 +19,12 @@ import DogTagsKit
     /// The menu item's `representedObject` is a `ShapeKind` raw value.
     func dtInsertShape(_ sender: Any?)
     func dtInsertGradient(_ sender: Any?)
+    /// The item's `representedObject` is a `Symbology` raw value.
+    func dtInsertBarcode(_ sender: Any?)
+    /// The item's `representedObject` is a `PlaceholderKind` raw value.
+    func dtInsertPlaceholder(_ sender: Any?)
+    /// The item's `representedObject` is a field's id, as a string.
+    func dtInsertField(_ sender: Any?)
     // Arrange
     func dtBringToFront(_ sender: Any?)
     func dtBringForward(_ sender: Any?)
@@ -47,7 +55,29 @@ import DogTagsKit
     func dtSetOrientation(_ sender: Any?)
     /// The item's `representedObject` is a `ZoneKind` raw value.
     func dtToggleZone(_ sender: Any?)
+    // Data
+    func dtEditFields(_ sender: Any?)
+    func dtAddRecord(_ sender: Any?)
+    func dtDuplicateRecords(_ sender: Any?)
+    func dtDeleteRecords(_ sender: Any?)
+    func dtShowNextRecord(_ sender: Any?)
+    func dtShowPreviousRecord(_ sender: Any?)
+    /// Shows the design itself on the card instead of a record.
+    func dtShowDesign(_ sender: Any?)
+    func dtImportRecords(_ sender: Any?)
+    func dtExportRecords(_ sender: Any?)
+    func dtLinkFile(_ sender: Any?)
+    func dtRefreshLinkedFile(_ sender: Any?)
+    func dtUnlinkFile(_ sender: Any?)
+    func dtMatchPhotos(_ sender: Any?)
+    func dtTakePhoto(_ sender: Any?)
+    func dtChoosePhoto(_ sender: Any?)
+    func dtDrawSignature(_ sender: Any?)
+    func dtEditPicture(_ sender: Any?)
+    func dtRemovePicture(_ sender: Any?)
     // View
+    /// The item's `representedObject` is a `SidebarTab` raw value.
+    func dtShowSidebarTab(_ sender: Any?)
     func dtZoomIn(_ sender: Any?)
     func dtZoomOut(_ sender: Any?)
     func dtActualSize(_ sender: Any?)
@@ -102,6 +132,7 @@ enum MenuBuilder {
         main.addItem(submenu(insertMenu()))
         main.addItem(submenu(arrangeMenu()))
         main.addItem(submenu(cardMenu()))
+        main.addItem(submenu(dataMenu()))
         main.addItem(submenu(viewMenu()))
         let window = windowMenu()
         main.addItem(submenu(window))
@@ -151,6 +182,8 @@ enum MenuBuilder {
         menu.addItem(item("Export as PNG…", #selector(BadgeCommands.dtExportPNG(_:))))
         menu.addItem(.separator())
         menu.addItem(item("Print Badges…", #selector(NSDocument.printDocument(_:)), "p"))
+        menu.addItem(item("Print on Sheets…", #selector(BadgeCommands.dtPrintSheets(_:)), "p", [.command, .option]))
+        menu.addItem(item("Print History", #selector(BadgeCommands.dtShowPrintHistory(_:))))
         return menu
     }
 
@@ -213,6 +246,25 @@ enum MenuBuilder {
             shapes.addItem(shape)
         }
         menu.addItem(submenu(shapes))
+        let barcodes = NSMenu(title: "Barcode")
+        for symbology in Symbology.allCases {
+            if symbology == .code128 || symbology == .ean13 { barcodes.addItem(.separator()) }
+            let barcode = item(symbology.title, #selector(BadgeCommands.dtInsertBarcode(_:)))
+            barcode.representedObject = symbology.rawValue
+            barcodes.addItem(barcode)
+        }
+        menu.addItem(submenu(barcodes))
+        menu.addItem(.separator())
+        for kind in PlaceholderKind.allCases {
+            let placeholder = item("\(kind.title) Placeholder", #selector(BadgeCommands.dtInsertPlaceholder(_:)))
+            placeholder.representedObject = kind.rawValue
+            menu.addItem(placeholder)
+        }
+        // Filled in with the front badge's fields as it opens.
+        let fields = NSMenu(title: "Field")
+        fields.delegate = FieldMenu.shared
+        menu.addItem(submenu(fields))
+        menu.addItem(.separator())
         menu.addItem(item("Gradient Background", #selector(BadgeCommands.dtInsertGradient(_:))))
         return menu
     }
@@ -289,8 +341,41 @@ enum MenuBuilder {
         return menu
     }
 
+    private static func dataMenu() -> NSMenu {
+        let menu = NSMenu(title: "Data")
+        menu.addItem(item("Edit Fields…", #selector(BadgeCommands.dtEditFields(_:))))
+        menu.addItem(.separator())
+        menu.addItem(item("Add Record", #selector(BadgeCommands.dtAddRecord(_:)), "k"))
+        menu.addItem(item("Duplicate Record", #selector(BadgeCommands.dtDuplicateRecords(_:))))
+        menu.addItem(item("Delete Record", #selector(BadgeCommands.dtDeleteRecords(_:))))
+        menu.addItem(.separator())
+        menu.addItem(item("Show Next Record", #selector(BadgeCommands.dtShowNextRecord(_:)), "\u{F703}", [.command, .option]))
+        menu.addItem(item("Show Previous Record", #selector(BadgeCommands.dtShowPreviousRecord(_:)), "\u{F702}", [.command, .option]))
+        menu.addItem(item("Show Design", #selector(BadgeCommands.dtShowDesign(_:)), "d", [.command, .option]))
+        menu.addItem(.separator())
+        menu.addItem(item("Import Records…", #selector(BadgeCommands.dtImportRecords(_:)), "i", [.command, .control]))
+        menu.addItem(item("Export Records…", #selector(BadgeCommands.dtExportRecords(_:))))
+        menu.addItem(item("Link to File…", #selector(BadgeCommands.dtLinkFile(_:))))
+        menu.addItem(item("Refresh from Linked File", #selector(BadgeCommands.dtRefreshLinkedFile(_:)), "r", [.command, .option]))
+        menu.addItem(item("Unlink File", #selector(BadgeCommands.dtUnlinkFile(_:))))
+        menu.addItem(.separator())
+        menu.addItem(item("Match Photos…", #selector(BadgeCommands.dtMatchPhotos(_:))))
+        menu.addItem(item("Take Photo…", #selector(BadgeCommands.dtTakePhoto(_:))))
+        menu.addItem(item("Choose Photo…", #selector(BadgeCommands.dtChoosePhoto(_:))))
+        menu.addItem(item("Draw Signature…", #selector(BadgeCommands.dtDrawSignature(_:))))
+        menu.addItem(item("Edit Picture…", #selector(BadgeCommands.dtEditPicture(_:))))
+        menu.addItem(item("Remove Picture", #selector(BadgeCommands.dtRemovePicture(_:))))
+        return menu
+    }
+
     private static func viewMenu() -> NSMenu {
         let menu = NSMenu(title: "View")
+        for tab in SidebarTab.allCases {
+            let entry = item(tab.title, #selector(BadgeCommands.dtShowSidebarTab(_:)), tab == .layers ? "1" : "2", [.command, .option])
+            entry.representedObject = tab.rawValue
+            menu.addItem(entry)
+        }
+        menu.addItem(.separator())
         menu.addItem(item("Zoom In", #selector(BadgeCommands.dtZoomIn(_:)), "+"))
         menu.addItem(item("Zoom Out", #selector(BadgeCommands.dtZoomOut(_:)), "-"))
         menu.addItem(item("Actual Size", #selector(BadgeCommands.dtActualSize(_:)), "0"))
@@ -335,6 +420,25 @@ enum MenuBuilder {
         let menu = NSMenu(title: "Help")
         menu.addItem(item("Keyboard Shortcuts", #selector(BadgeCommands.dtShowShortcuts(_:)), "/"))
         return menu
+    }
+
+    /// Fills Insert ▸ Field with the fields of the badge in front.
+    private final class FieldMenu: NSObject, NSMenuDelegate {
+        static let shared = FieldMenu()
+
+        func menuNeedsUpdate(_ menu: NSMenu) {
+            menu.removeAllItems()
+            let window = NSApp.mainWindow?.windowController as? BadgeWindowController
+            for field in window?.controller.data.fields ?? [] {
+                let entry = MenuBuilder.item(field.name, #selector(BadgeCommands.dtInsertField(_:)))
+                entry.representedObject = field.id.uuidString
+                entry.image = NSImage(systemSymbolName: field.kind.symbolName, accessibilityDescription: nil)
+                menu.addItem(entry)
+            }
+            if menu.items.isEmpty { menu.addItem(MenuBuilder.item("No Fields", nil)) }
+            menu.addItem(.separator())
+            menu.addItem(MenuBuilder.item("Edit Fields…", #selector(BadgeCommands.dtEditFields(_:))))
+        }
     }
 
     // MARK: Building

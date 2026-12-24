@@ -179,6 +179,12 @@ enum MenuCheck {
         "=": kVK_ANSI_Equal, "-": kVK_ANSI_Minus, ";": kVK_ANSI_Semicolon, "'": kVK_ANSI_Quote, "[": kVK_ANSI_LeftBracket,
         "]": kVK_ANSI_RightBracket, "\\": kVK_ANSI_Backslash, ",": kVK_ANSI_Comma, ".": kVK_ANSI_Period, "/": kVK_ANSI_Slash,
         "`": kVK_ANSI_Grave, " ": kVK_Space, "\r": kVK_Return, "\u{1b}": kVK_Escape,
+        "\u{F700}": kVK_UpArrow, "\u{F701}": kVK_DownArrow, "\u{F702}": kVK_LeftArrow, "\u{F703}": kVK_RightArrow,
+    ]
+
+    /// Keys whose characters don't show, by name.
+    private static let keyNames: [Character: String] = [
+        " ": "Space", "\u{F700}": "↑", "\u{F701}": "↓", "\u{F702}": "←", "\u{F703}": "→",
     ]
 
     /// How a US keyboard types an item's shortcut: its key, with Shift added for a shifted character or a capital.
@@ -197,7 +203,7 @@ enum MenuCheck {
         if mask.contains(.option) { name += "⌥"; flags.insert(.maskAlternate) }
         if shift { name += "⇧"; flags.insert(.maskShift) }
         if mask.contains(.command) { name += "⌘"; flags.insert(.maskCommand) }
-        name += key == " " ? "Space" : String(key).uppercased()
+        name += keyNames[key] ?? String(key).uppercased()
         return Keystroke(name: name, keyCode: keyCodes[key].map { CGKeyCode($0) }, flags: flags)
     }
 

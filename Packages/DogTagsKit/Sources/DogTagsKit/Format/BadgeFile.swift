@@ -12,12 +12,20 @@ public struct BadgeFileContents: Sendable {
     /// Pictures the design uses that the file doesn't hold intact: missing from it, damaged, or past the size limits.
     /// The design opens without them (their layers have nothing to draw), so the app can say which are gone.
     public var missingAssets: Set<AssetID>
+    /// What's been printed from the badge.
+    public var history: PrintHistory
+    /// Whether the file has records that couldn't be read, or not all of them. The design opens without them, and saving it
+    /// over the file would lose them for good, so the app opens such a badge as an untitled copy.
+    public var isMissingRecords: Bool
 
     /// Makes the contents of a badge file.
-    public init(design: BadgeDesign, assets: AssetStore, missingAssets: Set<AssetID> = []) {
+    public init(design: BadgeDesign, assets: AssetStore, missingAssets: Set<AssetID> = [], history: PrintHistory = PrintHistory(),
+                isMissingRecords: Bool = false) {
         self.design = design
         self.assets = assets
         self.missingAssets = missingAssets
+        self.history = history
+        self.isMissingRecords = isMissingRecords
     }
 }
 
@@ -51,16 +59,20 @@ public enum BadgeFileError: Error, LocalizedError, Equatable {
 ///   extension). Pictures that are compressed already (PNG, JPEG, HEIC…) are stored as they are; others are deflated
 ///   when that saves space. A picture whose name isn't the hash of its bytes is read under the name it should have,
 ///   and the layers showing it are changed to match.
+/// - `records/records.json`: the badge's `BadgeRecord`s, in order, as a JSON object with `records`; the fields they have
+///   values for are in `badge.json`, under `data`. Left out when there are none.
+/// - `records/photos/<asset id>`: the records' photos and signatures, kept as `assets/` are. A picture a layer uses too is
+///   in `assets/` only.
+/// - `records/history.json`: what's been printed (`PrintHistory`). Left out when nothing has been.
 /// - `preview.png`: the front, about 512 pixels on its long edge, a picture of the badge for anything that looks
 ///   inside the file. Optional.
 ///
-/// Entries DogTags doesn't know are ignored, so later versions can add their own (cardholder records will go under
-/// `records/`).
+/// Entries DogTags doesn't know are ignored, so later versions can add their own.
 ///
 /// Reading is careful with damaged and hostile files. A file that isn't a ZIP archive, has no `badge.json`, or whose
 /// `badge.json` isn't a JSON object with a `formatVersion`, is `notABadge`; a `badge.json` that can't be read (a wrong
 /// checksum, broken compressed data, past the limits) is `damaged`. A picture that can't be read is left out and listed
-/// in `missingAssets`, and the design still opens. The design's numbers are kept to ranges far past anything a badge
+/// in `missingAssets`, and the design still opens; so does one whose records can't be read, with `isMissingRecords` set. The design's numbers are kept to ranges far past anything a badge
 /// needs (`DecodingLimits`). An archive whose central directory is missing or broken (a file cut short, say) is read
 /// from its local headers. `ZipLimits` caps the entry count, each entry's size, the total size and the compression
 /// ratio, against zip bombs; writing keeps to the same limits, so whatever DogTags saves it can open.
@@ -74,11 +86,16 @@ public enum BadgeFile {
     static let designEntry = "badge.json"
     static let assetFolder = "assets/"
     static let previewEntry = "preview.png"
+    static let recordsEntry = "records/records.json"
+    static let photoFolder = "records/photos/"
+    static let historyEntry = "records/history.json"
 
     /// How long the preview's long edge is, in pixels.
     static let previewPixelSize: Double = 512
     /// The most `badge.json` may expand to: far more than any design needs, little enough to decode safely.
     static let designSizeLimit = 32 << 20
+    /// The most the records, or the history, may expand to: hundreds of thousands of people.
+    static let recordsSizeLimit = 128 << 20
     /// Picture formats that are compressed already, so deflating them again would only cost time.
     static let compressedExtensions: Set<String> = ["png", "jpg", "jpeg", "heic", "heif", "gif", "webp", "avif"]
 
@@ -106,9 +123,33 @@ public enum BadgeFile {
         guard (try? JSONDecoder().decode(DesignVersionProbe.self, from: json)) != nil else { throw BadgeFileError.notABadge }
         var design: BadgeDesign
         do {
-            design = try JSONDecoder().decode(BadgeDesign.self, from: json)
+            design = try JSONDecoder.badge.decode(BadgeDesign.self, from: json)
         } catch {
             throw BadgeFileError.damaged("Its design can’t be read.")
+        }
+
+        var isMissingRecords = false
+        if let entry = archive.entry(recordsEntry) {
+            if entry.uncompressedSize <= recordsSizeLimit, let json = try? archive.read(entry),
+               let file = try? JSONDecoder.badge.decode(RecordsFile.self, from: json) {
+                var seen = Set<RecordID>()
+                design.data.records = file.records.compactMap(\.value).map { record in
+                    // Records are found by their ids, so ones that share one (in a damaged file) each get their own.
+                    var record = record
+                    if !seen.insert(record.id).inserted {
+                        record.id = UUID()
+                        seen.insert(record.id)
+                    }
+                    return record
+                }
+                isMissingRecords = design.data.records.count < file.records.count
+            } else {
+                isMissingRecords = true
+            }
+        }
+        var history = PrintHistory()
+        if let entry = archive.entry(historyEntry), entry.uncompressedSize <= recordsSizeLimit, let json = try? archive.read(entry) {
+            history = (try? JSONDecoder.badge.decode(PrintHistory.self, from: json)) ?? history
         }
 
         // Only the pictures the design uses: anything else would be dropped at the next save anyway. Each is kept under
@@ -117,7 +158,7 @@ public enum BadgeFile {
         var files: [AssetID: Data] = [:]
         var renamed: [AssetID: AssetID] = [:]
         for id in design.assetIDs.sorted(by: { $0.rawValue < $1.rawValue }) {
-            guard let entry = archive.entry(assetFolder + id.rawValue), !entry.isDirectory,
+            guard let entry = archive.entry(assetFolder + id.rawValue) ?? archive.entry(photoFolder + id.rawValue), !entry.isDirectory,
                   let bytes = try? archive.read(entry) else { continue }
             let named = AssetStore.id(for: bytes, fileExtension: id.fileExtension)
             if named != id { renamed[id] = named }
@@ -125,7 +166,17 @@ public enum BadgeFile {
         }
         if !renamed.isEmpty { design.renameAssets(renamed) }
         return BadgeFileContents(design: design, assets: AssetStore(files: files),
-                                 missingAssets: design.assetIDs.subtracting(files.keys))
+                                 missingAssets: design.assetIDs.subtracting(files.keys), history: history,
+                                 isMissingRecords: isMissingRecords)
+    }
+
+    /// What `records.json` holds. A record that can't be read is passed over, and noticed.
+    private struct RecordsFile: Decodable {
+        var records: [Lossy<BadgeRecord>]
+    }
+
+    private struct RecordsToWrite: Encodable {
+        var records: [BadgeRecord]
     }
 
     /// What makes `badge.json` a badge's: a JSON object with a numeric `formatVersion`.
@@ -137,8 +188,10 @@ public enum BadgeFile {
 
     /// The file for a design and the pictures it keeps. Throws `BadgeFileError.tooLarge` when it's past what DogTags
     /// would open again.
-    public static func write(_ design: BadgeDesign, assets: AssetStore, includesPreview: Bool = true) throws -> Data {
+    public static func write(_ design: BadgeDesign, assets: AssetStore, history: PrintHistory = PrintHistory(),
+                             includesPreview: Bool = true) throws -> Data {
         let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
         // A number that isn't one (a bug elsewhere) is written as a string rather than stopping the save; reading passes
         // over it for the value's default.
@@ -146,12 +199,21 @@ public enum BadgeFile {
                                                                       nan: "NaN")
         let json = try encoder.encode(design)
         guard json.count <= designSizeLimit else { throw BadgeFileError.tooLarge }
+        // Records are many and alike: without the line breaks, a large list is written and read much faster.
+        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+        let records = design.data.records.isEmpty ? nil : try encoder.encode(RecordsToWrite(records: design.data.records))
+        let printed = history.isEmpty ? nil : try encoder.encode(history)
+        guard (records?.count ?? 0) <= recordsSizeLimit, (printed?.count ?? 0) <= recordsSizeLimit else { throw BadgeFileError.tooLarge }
+        let layerAssets = design.layerAssetIDs, recordAssets = design.data.assetIDs
         do {
             var writer = ZipWriter()
             try writer.add(designEntry, json)
             for (id, bytes) in assets.files.sorted(by: { $0.key.rawValue < $1.key.rawValue }) {
-                try writer.add(assetFolder + id.rawValue, bytes, compress: !compressedExtensions.contains(id.fileExtension))
+                let folder = recordAssets.contains(id) && !layerAssets.contains(id) ? photoFolder : assetFolder
+                try writer.add(folder + id.rawValue, bytes, compress: !compressedExtensions.contains(id.fileExtension))
             }
+            if let records { try writer.add(recordsEntry, records) }
+            if let printed { try writer.add(historyEntry, printed) }
             if includesPreview, let preview = previewPNG(of: design, assets: assets) {
                 try writer.add(previewEntry, preview, compress: false)
             }
@@ -173,11 +235,28 @@ public enum BadgeFile {
     }
 }
 
+private extension JSONDecoder {
+    /// Reads dates as badge files write them.
+    static var badge: JSONDecoder {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        return decoder
+    }
+}
+
 private extension BadgeDesign {
     /// Points the picture layers using the ids in `renamed` at their new ids.
     mutating func renameAssets(_ renamed: [AssetID: AssetID]) {
         for side in sides {
             self[side].layers = self[side].layers.map { $0.renamingAssets(renamed) }
+        }
+        for index in data.records.indices {
+            for (field, picture) in data.records[index].pictures {
+                var picture = picture
+                picture.asset = renamed[picture.asset] ?? picture.asset
+                picture.original = picture.original.map { renamed[$0] ?? $0 }
+                data.records[index].pictures[field] = picture
+            }
         }
     }
 }

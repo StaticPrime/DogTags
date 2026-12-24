@@ -6,6 +6,8 @@ import DogTagsKit
 final class BadgeDocument: NSDocument {
     var design = BadgeDesign.blank()
     var assets = AssetStore()
+    /// What's been printed. Kept beside the design, so undoing an edit doesn't unprint a badge.
+    private(set) var history = PrintHistory()
 
     /// Called after the contents were replaced from a file (Revert).
     var onReload: (() -> Void)?
@@ -75,18 +77,38 @@ final class BadgeDocument: NSDocument {
         design = file.design
         assets = file.assets
         missingAssets = file.missingAssets
+        history = file.history
+        isMissingRecords = file.isMissingRecords
         undoManager?.removeAllActions()
         onReload?()
         // Revert: the window is already up.
-        if !windowControllers.isEmpty { DispatchQueue.main.async { self.warnAboutMissingPictures() } }
+        if !windowControllers.isEmpty { DispatchQueue.main.async { self.warnAboutDamage() } }
     }
 
     /// Pictures the file names but couldn't give back, told to the person once the window is up.
     private var missingAssets: Set<AssetID> = []
+    /// Whether the file has records that couldn't be read.
+    private var isMissingRecords = false
 
     override func showWindows() {
         super.showWindows()
-        warnAboutMissingPictures()
+        warnAboutDamage()
+    }
+
+    /// Says once what couldn't be read of the file.
+    private func warnAboutDamage() {
+        guard isMissingRecords, let window = windowControllers.first?.window else { return warnAboutMissingPictures() }
+        isMissingRecords = false
+        // Let go of the file, so saving can't write over records that might still be recovered from it.
+        let name = displayName ?? "Badge"
+        fileURL = nil
+        displayName = name
+        updateChangeCount(.changeReadOtherContents)
+        let alert = NSAlert()
+        alert.messageText = "Some of this badge’s records couldn’t be read."
+        alert.informativeText = "The file is damaged. DogTags opened what it could as a new badge and left the file as it was, so "
+            + "nothing in it is lost. Save the new badge under another name to keep it."
+        alert.beginSheetModal(for: window) { [weak self] _ in self?.warnAboutMissingPictures() }
     }
 
     /// Says once that some pictures couldn't be read. The badge still opens, and their layers draw as gray
@@ -118,7 +140,19 @@ final class BadgeDocument: NSDocument {
 
     override func data(ofType typeName: String) throws -> Data {
         if !isAutosaving { onWillSave?() }
-        return try BadgeFile.write(design, assets: assets.keeping(design.assetIDs))
+        return try BadgeFile.write(design, assets: assets.keeping(design.assetIDs), history: history)
+    }
+
+    // MARK: Print history
+
+    /// Notes a print, or forgets some. Not undoable: the cards are printed either way.
+    func editHistory(_ edit: (inout PrintHistory) -> Void) {
+        var changed = history
+        edit(&changed)
+        guard changed != history else { return }
+        history = changed
+        updateChangeCount(.changeDone)
+        for case let window as BadgeWindowController in windowControllers { window.controller.notify(.data) }
     }
 
     // MARK: Names

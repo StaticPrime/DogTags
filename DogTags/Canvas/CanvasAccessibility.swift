@@ -21,6 +21,10 @@ enum CanvasLayerDescription {
             return Description(role: .image, roleDescription: "image", label: label)
         case let .shape(shape):
             return Description(role: .image, roleDescription: shape.kind == .line ? "line" : "shape", label: label)
+        case let .barcode(barcode):
+            return Description(role: .image, roleDescription: "\(barcode.symbology.title) barcode", label: label, value: barcode.value)
+        case let .placeholder(placeholder):
+            return Description(role: .image, roleDescription: "\(placeholder.kind.title.lowercased()) placeholder", label: label)
         case let .group(group):
             let count = group.layers.count
             return Description(role: .group, roleDescription: "group", label: label, value: count == 1 ? "1 layer" : "\(count) layers")

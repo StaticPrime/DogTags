@@ -7,8 +7,8 @@ import UniformTypeIdentifiers
 /// `-DTDocumentCheck YES` checks the badge document through AppKit's own document code, with files only in the app's
 /// temporary folder (under `DocumentCheck/`): the names untitled badges and their duplicates get; Save As and reading
 /// the file back; a file read off the main thread; the warning about pictures that couldn't be read (once as the file
-/// opens, not again when it's opened again, and once more after Revert); damaged files, which mustn't open; and that
-/// saving finishes the text being typed while autosaving leaves it alone. It prints a `DTDocumentCheck:` line for each
+/// opens, not again when it's opened again, and once more after Revert); a badge whose records are damaged, which opens as
+/// a new badge and leaves the file alone; damaged files, which mustn't open; and that saving finishes the text being typed while autosaving leaves it alone. It prints a `DTDocumentCheck:` line for each
 /// check, closes what it opened, and the app exits 1 if any check failed. (Run it from `OutputDebug`, with
 /// `-ShowsSplash NO` to start sooner.)
 enum DocumentCheck {
@@ -40,6 +40,7 @@ enum DocumentCheck {
         await checkSaveAndRead(design: design, assets: assets, to: url)
         await checkMissingPictures(design: design, assets: AssetStore(files: [firstPicture: assets[firstPicture] ?? Data()]),
                                    at: folder.appendingPathComponent("Missing Pictures.dogtags"))
+        await checkDamagedRecords(in: folder)
         await checkDamagedFiles(from: url, in: folder)
         await checkSaving(url)
 
@@ -156,6 +157,36 @@ enum DocumentCheck {
         dismissSheets(on: window)
         await pause(0.6)
         check(warnings(on: window).isEmpty, "…once")
+        document.close()
+    }
+
+    // MARK: Damaged records
+
+    /// A badge whose records can't be read opens as a new badge, so saving can't write over what's left of them.
+    private static func checkDamagedRecords(in folder: URL) async {
+        let url = folder.appendingPathComponent("Damaged Records.dogtags")
+        let name = DataField(name: "Full Name")
+        var design = BadgeDesign.blank()
+        design.data = BadgeData(fields: [name], records: (1...40).map { BadgeRecord(values: [name.id: "Person \($0)"]) })
+        guard var file = try? BadgeFile.write(design, assets: AssetStore(), includesPreview: false),
+              let entry = file.range(of: Data("records/records.json".utf8)) else {
+            return check(false, "the badge with records couldn't be written")
+        }
+        // The entry's compressed bytes start after its name.
+        for offset in entry.upperBound + 8 ..< entry.upperBound + 24 { file[offset] ^= 0x5A }
+        guard (try? file.write(to: url)) != nil else { return check(false, "the badge with damaged records couldn't be written") }
+        let opened = await open(url)
+        guard let document = opened.document, let window = document.windowControllers.first?.window else {
+            return check(false, "the badge with damaged records didn't open: \(opened.error ?? "")")
+        }
+        await pause(0.8)
+        check(warnings(on: window) == ["Some of this badge’s records couldn’t be read."], "damaged records are told about: \(warnings(on: window))")
+        check(document.fileURL == nil && document.isDocumentEdited, "…and the badge is a new one, not the file's")
+        check(document.design.data.fields == [name] && document.design.data.records.isEmpty, "…with its fields")
+        dismissSheets(on: window)
+        await pause(0.6)
+        check((try? Data(contentsOf: url)) == file, "…and the file is as it was")
+        document.updateChangeCount(.changeCleared)
         document.close()
     }
 

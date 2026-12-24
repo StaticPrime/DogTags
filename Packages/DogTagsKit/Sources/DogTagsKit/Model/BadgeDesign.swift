@@ -1,11 +1,12 @@
 import CoreGraphics
 import Foundation
 
-/// A badge: the card it prints on, its front and (if it has one) its back, and the guides it's laid out with.
+/// A badge: the card it prints on, its front and (if it has one) its back, the guides it's laid out with, and the people it's
+/// made for.
 /// Everything is in millimeters from the card's top-left corner, y running down.
 public struct BadgeDesign: Hashable, Sendable {
     /// The version of the design format this DogTags writes. Files from newer versions open with what this one knows.
-    public static let formatVersion = 1
+    public static let formatVersion = 2
 
     public var stock: CardStock
     public var orientation: Orientation
@@ -14,15 +15,19 @@ public struct BadgeDesign: Hashable, Sendable {
     public var back: CardSide?
     public var guides: [Guide]
     public var margins: CardMargins
+    /// The fields and records merged into the card.
+    public var data: BadgeData
 
     public init(stock: CardStock = .cr80, orientation: Orientation = .landscape, front: CardSide = CardSide(),
-                back: CardSide? = nil, guides: [Guide] = [], margins: CardMargins = CardMargins()) {
+                back: CardSide? = nil, guides: [Guide] = [], margins: CardMargins = CardMargins(),
+                data: BadgeData = BadgeData()) {
         self.stock = stock
         self.orientation = orientation
         self.front = front
         self.back = back
         self.guides = guides
         self.margins = margins
+        self.data = data
     }
 
     /// A white card with nothing on it.
@@ -47,8 +52,11 @@ public struct BadgeDesign: Hashable, Sendable {
         }
     }
 
+    /// Every file the design uses: its layers' pictures and its records'.
+    public var assetIDs: Set<AssetID> { layerAssetIDs.union(data.assetIDs) }
+
     /// Every file the design's layers use.
-    public var assetIDs: Set<AssetID> {
+    var layerAssetIDs: Set<AssetID> {
         (front.layers + (back?.layers ?? [])).reduce(into: Set<AssetID>()) { $0.formUnion($1.assetIDs) }
     }
 
@@ -97,8 +105,9 @@ public struct CardMargins: Hashable, Sendable {
 
 // MARK: Reading and writing
 
+/// The records aren't in the design's JSON: a badge file keeps them in an entry of their own (see `BadgeFile`).
 extension BadgeDesign: Codable {
-    private enum CodingKeys: String, CodingKey { case formatVersion, stock, orientation, front, back, guides, margins }
+    private enum CodingKeys: String, CodingKey { case formatVersion, stock, orientation, front, back, guides, margins, data }
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
@@ -108,6 +117,7 @@ extension BadgeDesign: Codable {
         back = container.decode(.back, or: nil)
         guides = container.decodeLossyArray(.guides)
         margins = container.decode(.margins, or: CardMargins())
+        data = container.decode(.data, or: BadgeData())
         // Layers are found by their ids, so layers that share one (in a damaged file) each get their own.
         var seen = Set<LayerID>()
         Self.giveEachLayerItsOwnID(&front.layers, seen: &seen)
@@ -139,6 +149,7 @@ extension BadgeDesign: Codable {
         try container.encodeIfPresent(back, forKey: .back)
         try container.encode(guides, forKey: .guides)
         try container.encode(margins, forKey: .margins)
+        if !data.fields.isEmpty || data.source != nil { try container.encode(data, forKey: .data) }
     }
 }
 
