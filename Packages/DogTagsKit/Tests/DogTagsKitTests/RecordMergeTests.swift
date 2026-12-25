@@ -160,6 +160,14 @@ import Testing
         #expect(design.renamingField(id, to: "id").data.fields[0].name == "id")
     }
 
+    /// A pattern that's made another kind for a while still has its words, and they still name the field.
+    @Test func renamingAFieldReachesWordsThatArentShown() {
+        var (design, id, _) = everyUse()
+        design.front.layers = PatternKind.allCases.map { RecordSamples.layer(.pattern(PatternContent(kind: $0, string: "{Name} {ID}"))) }
+        let renamed = design.renamingField(id, to: "Number")
+        #expect(renamed.front.layers.allSatisfy { $0.pattern?.string == "{Name} {Number}" })
+    }
+
     @Test func namesThatCantBeUsedChangeNothing() {
         let (design, id, _) = everyUse()
         for name in ["name", " LABEL ", "", " ", "a|b", "{ID}", "a\nb"] { #expect(design.renamingField(id, to: name) == design, "\(name)") }

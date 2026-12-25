@@ -49,7 +49,8 @@ extension BadgeDesign {
             }
         }
         design.editEachLayer { layer in
-            if let words = layer.content.words { layer.content.words = FieldTokens.renaming(old, to: name, in: words) }
+            // A pattern keeps its words while it's a kind that shows none, for when it's one that does again.
+            if let words = layer.pattern?.string ?? layer.content.words { layer.content.words = FieldTokens.renaming(old, to: name, in: words) }
         }
         if var stripe = design.stripe {
             for track in StripeTrack.allCases { stripe[track] = FieldTokens.renaming(old, to: name, in: stripe[track]) }
