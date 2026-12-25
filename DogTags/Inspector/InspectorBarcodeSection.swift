@@ -60,6 +60,106 @@ struct InspectorBarcodeSection: View {
             }
             .help("Keeps the clear space scanners need round the bars inside the layer. Without it, leave that space on the card.")
         }
+        // Only the square kinds have room for a signature. One that was changed to another kind can still be set not to be signed.
+        if barcodes.contains(where: { $0.symbology.canBeSigned || $0.signing != nil }) {
+            InspectorSigningSection(target: target, fields: fields, units: units)
+        }
+    }
+}
+
+/// Signed codes: the key, the day they expire, how large they have to print, and what a signature is worth.
+struct InspectorSigningSection: View {
+    let target: InspectorTarget
+    let fields: [DataField]
+    let units: LengthUnit
+
+    private enum KeyChoice: Hashable { case mixed, none, key(SigningKeyID), find, new }
+    private enum ExpiryChoice: Hashable { case mixed, never, field(FieldID) }
+
+    /// The barcodes this is about.
+    private var barcodes: [BarcodeContent] { target.current.compactMap(\.barcode).filter { $0.symbology.canBeSigned || $0.signing != nil } }
+
+    var body: some View {
+        let barcodes = barcodes, isSigned = barcodes.contains { $0.signing != nil }
+        Section("Signature") {
+            keyPicker(barcodes)
+            if isSigned {
+                expiryPicker(barcodes)
+                if target.isSingle, let size = sizeNote { FieldNote(size) }
+                FieldNote("A signature proves that the code says what was signed. A copy of the whole badge has the same code, so compare what it says with the badge and the person.")
+            }
+        }
+    }
+
+    // MARK: The key
+
+    private func keyPicker(_ barcodes: [BarcodeContent]) -> some View {
+        let keys = SigningKeys.shared, signers = keys.signers, used = Set(barcodes.map { $0.signing?.key })
+        let choice: KeyChoice = used.count > 1 ? .mixed : used.first.flatMap { $0 }.map { .key($0) } ?? .none
+        return Picker("Signed with", selection: Binding(get: { choice }, set: { if $0 != choice { choose($0) } })) {
+            if choice == .mixed { Text("Mixed").tag(KeyChoice.mixed) }
+            Text("None").tag(KeyChoice.none)
+            ForEach(signers) { key in
+                let isAlone = signers.filter { $0.name == key.name }.count == 1
+                Text(isAlone ? key.name : "\(key.name) (\(key.id.description))").tag(KeyChoice.key(key.id))
+            }
+            if case let .key(id) = choice, !signers.contains(where: { $0.id == id }) {
+                Text(missingName(id, in: barcodes)).tag(choice)
+            }
+            Divider()
+            // Nobody has the Keychain read for them until they ask for a key.
+            if keys.isReady { Text("New Key…").tag(KeyChoice.new) } else { Text("Choose a Key…").tag(KeyChoice.find) }
+        }
+        .help("The key that signs the code, so it can be told from a changed or made-up one. File ▸ Signing Keys has them all.")
+    }
+
+    private func missingName(_ id: SigningKeyID, in barcodes: [BarcodeContent]) -> String {
+        let keys = SigningKeys.shared, name = barcodes.lazy.compactMap(\.signing).first { $0.key == id }?.keyName ?? ""
+        let shown = name.isEmpty ? id.description : name
+        guard keys.isReady, keys.trouble(id) == nil else { return shown }
+        return keys.key(id) == nil ? "\(shown) (not on this Mac)" : "\(shown) (only checks)"
+    }
+
+    private func choose(_ choice: KeyChoice) {
+        switch choice {
+        case .none: target.edit("Remove Signature") { $0.barcode?.signing = nil }
+        case let .key(id): if let key = SigningKeys.shared.key(id) { InspectorBarcodes.sign(with: key, target) }
+        case .new, .find:
+            guard let window = target.controller.document?.windowControllers.lazy.compactMap({ $0 as? BadgeWindowController }).first else { return }
+            window.chooseSigningKey(isNew: choice == .new, button: "Sign") { InspectorBarcodes.sign(with: $0, target) }
+        case .mixed: break
+        }
+    }
+
+    // MARK: The day
+
+    private func expiryPicker(_ barcodes: [BarcodeContent]) -> some View {
+        let target = target, dates = fields.filter(\.isDate), used = Set(barcodes.compactMap(\.signing).map(\.expires))
+        let choice: ExpiryChoice = used.count > 1 ? .mixed : used.first.flatMap { $0 }.map { .field($0) } ?? .never
+        let isLost = if case let .field(id) = choice { !dates.contains { $0.id == id } } else { false }
+        return VStack(alignment: .leading, spacing: 6) {
+            Picker("Expires", selection: Binding(get: { choice }, set: { new in
+                guard new != choice, new != .mixed else { return }
+                target.edit("Change Code Expiry") { if case let .field(id) = new { $0.barcode?.signing?.expires = id } else { $0.barcode?.signing?.expires = nil } }
+            })) {
+                if choice == .mixed { Text("Mixed").tag(ExpiryChoice.mixed) }
+                Text("Never").tag(ExpiryChoice.never)
+                ForEach(dates) { Text($0.name).tag(ExpiryChoice.field($0.id)) }
+                if isLost { Text("A field that’s gone").tag(choice) }
+            }
+            .help("The date field with the last day the code is good for. Whoever checks it later sees that it has expired.")
+            if isLost { FieldNote("The date it expires on isn’t a field of this badge any more. Choose another, or Never.", isProblem: true) }
+        }
+    }
+
+    // MARK: The size
+
+    /// How large the code has to print to scan, for the person on the card, or the first.
+    private var sizeNote: String? {
+        let controller = target.controller, data = controller.data
+        guard let barcode = target.current.first?.barcode, barcode.signing != nil else { return nil }
+        let person = controller.shownRecord ?? data.records.first ?? data.exampleRecord()
+        return InspectorBarcodeNotes.signedSize(of: data.barcode(barcode, for: person), units: units)
     }
 }
 
@@ -82,16 +182,23 @@ struct InspectorBarcodeStatus: View {
     @State private var keys = 0
 
     var body: some View {
-        let _ = controller.state.revision
+        let _ = controller.state.revision, signingKeys = SigningKeys.shared
         if let layer = controller.side.layer(id: id), let barcode = layer.barcode {
             let question = Question(barcode: barcode, size: layer.placement.frame.size, data: controller.data, keys: keys)
-            let notes = InspectorBarcodeNotes.notes(for: barcode, size: question.size, data: question.data, shown: controller.shownRecord, report: report, units: units)
+            // It isn't called a code that can't be signed while its key is still being read.
+            let isWaiting = barcode.signing != nil && signingKeys.isWaiting, unread = barcode.signing.flatMap { InspectorBarcodeNotes.unread($0, in: signingKeys) }
+            let notes = isWaiting ? [] : unread.map { [$0] }
+                ?? InspectorBarcodeNotes.notes(for: barcode, size: question.size, data: question.data, shown: controller.shownRecord, report: report, units: units)
             VStack(alignment: .leading, spacing: 6) {
-                ForEach(notes, id: \.self) { FieldNote($0, isProblem: true) }
+                VStack(alignment: .leading, spacing: 6) {
+                    if isWaiting { FieldNote("Getting the key it’s signed with…") }
+                    ForEach(notes, id: \.self) { FieldNote($0, isProblem: true) }
+                }
+                .accessibilityElement(children: .combine)
+                if unread != nil { Button("Try Again") { Task { await signingKeys.tryAgain() } } }
             }
-            .padding(.top, notes.isEmpty ? 0 : 8)
+            .padding(.top, notes.isEmpty && !isWaiting ? 0 : 8)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .accessibilityElement(children: .combine)
             .task(id: question) { await check(question) }
             .onReceive(NotificationCenter.default.publisher(for: SigningKeyring.didChange).receive(on: RunLoop.main)) { _ in keys += 1 }
         }
@@ -114,6 +221,15 @@ struct InspectorBarcodeStatus: View {
 }
 
 enum InspectorBarcodes {
+    /// Signs the barcodes that have room for it. Ones that weren't signed yet expire on the badge's own expiry date, if it has one.
+    static func sign(with key: SigningKey, _ target: InspectorTarget) {
+        let expires = target.controller.data.usualExpiryField
+        target.edit("Sign Barcode") { layer in
+            guard let barcode = layer.barcode, barcode.symbology.canBeSigned else { return }
+            layer.barcode?.signing = CodeSigning(key: key.id, keyName: key.name, expires: barcode.signing.map(\.expires) ?? expires)
+        }
+    }
+
     /// Makes barcodes another kind. One that still has the value and the name it started with gets the new kind's: a sample is
     /// only good for its own kind.
     static func setSymbology(_ symbology: Symbology, of target: InspectorTarget) {
@@ -162,6 +278,22 @@ enum InspectorBarcodeNotes {
             notes.append(fineNote(finest.module, who: report.fine == 1 ? finest.title : "\(report.fine.formatted()) of \(total) records", is2D: barcode.symbology.isTwoDimensional, units: units))
         }
         return notes
+    }
+
+    /// Why the key a code is signed with couldn't be read; nil when it was, or isn't on this Mac at all.
+    static func unread(_ signing: CodeSigning, in keys: SigningKeys) -> String? {
+        if case let .refused(error) = keys.phase { return "It can’t be signed, so it’s left off the badge. \(error.localizedDescription)" }
+        return keys.trouble(signing.key).map { "It can’t be signed, so it’s left off the badge. \($0.error.localizedDescription)" }
+    }
+
+    /// How large a signed code has to print for scanners to read it; nil when it can't be made. The code is one person's.
+    static func signedSize(of barcode: BarcodeContent, units: LengthUnit) -> String? {
+        let room = 1000.0
+        guard let module = try? barcode.moduleWidth(for: barcode.value, in: CGSize(width: room, height: room)), module > 0 else { return nil }
+        // Up to the next half millimeter.
+        let side = (room * BarcodeContent.finestModule / module * 2).rounded(.up) / 2
+        let shown = InspectorNumbers.format(units.value(fromMillimeters: side), decimals: units == .millimeters ? 1 : 2)
+        return "Signed, it has to print at least \(shown) \(units.symbol) \(barcode.symbology == .pdf417 ? "wide" : "across") to scan well."
     }
 
     /// Why nobody's barcode can be signed; nil when it isn't to be, or some can.

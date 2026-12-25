@@ -1,10 +1,61 @@
 import AppKit
 import DogTagsKit
+import SwiftUI
 
-// What signed codes need of the badge's window: the keys at hand before one is drawn, printed or exported, and the card drawn again when keys
-// come or go.
+// Insert ▸ Signed Code…, and what signed codes need of the badge's window: the keys at hand before one is drawn, printed or exported, and the
+// card drawn again when keys come or go.
 
 extension BadgeWindowController {
+    /// Checks the command's item; nil for items that aren't it.
+    func validateSignedCodeItem(_ item: NSMenuItem) -> Bool? {
+        item.action == #selector(BadgeCommands.dtInsertSignedCode(_:)) ? window?.attachedSheet == nil : nil
+    }
+
+    // MARK: Inserting
+
+    /// A QR code of the badge's ID number, signed with the only key there is, or the one chosen. With none, one can be made there and then.
+    @objc func dtInsertSignedCode(_ sender: Any?) {
+        commandsFinishTyping()
+        chooseSigningKey(button: "Insert") { [weak self] in self?.insertSignedCode(with: $0) }
+    }
+
+    /// Finds a key to sign with: the only one there is, or the one chosen. With none, or when it's to be new, one is made. `use` isn't
+    /// told when it's canceled.
+    func chooseSigningKey(isNew: Bool = false, button: String, _ use: @escaping (SigningKey) -> Void) {
+        guard let window, window.attachedSheet == nil else { return }
+        Task {
+            guard await keysAreReady(), isBadgeOpen, window.attachedSheet == nil else { return }
+            let keys = SigningKeys.shared, signers = keys.signers
+            if isNew || signers.isEmpty {
+                let unread = keys.troubles.isEmpty ? "" : " A key on this Mac couldn’t be read: see File ▸ Signing Keys."
+                let reason = signers.isEmpty ? "To sign codes, this Mac needs a key. Its name says whose badges it’s for, and whoever checks them sees it.\(unread)" : nil
+                await KeySheets(keys: keys).make(on: window, reason: reason, made: use)
+            } else if signers.count == 1 {
+                use(signers[0])
+            } else {
+                PhotoSheet.present(on: window, title: "Choose a Key") { close in ChooseKeySheet(signers: signers, button: button, choose: use, close: close) }
+            }
+        }
+    }
+
+    func insertSignedCode(with key: SigningKey) {
+        guard isBadgeOpen else { return }
+        commandsFinishTyping()
+        let design = controller.design, data = design.data
+        var barcode = BarcodeContent(symbology: .qr, value: data.usualBarcodeValue(for: .qr))
+        // A badge with an expiry date has a code that expires with it.
+        barcode.signing = CodeSigning(key: key.id, keyName: key.name, expires: data.usualExpiryField)
+        // Sized for the person shown, or the first.
+        let person = controller.shownRecord ?? data.records.first ?? data.exampleRecord()
+        let safe = design.bounds.insetBy(dx: design.margins.safe, dy: design.margins.safe).size
+        let size = barcode.usualSize(for: data.barcodeValue(barcode.value, for: person), within: CGSize(width: max(safe.width, 5), height: max(safe.height, 5)))
+        let center = commandsCardCenter()
+        // On the black panel, card printers print its squares sharp.
+        let layer = Layer(name: "Signed Code", content: .barcode(barcode),
+                          placement: Placement(x: center.x - size.width / 2, y: center.y - size.height / 2, width: size.width, height: size.height), channel: .resinBlack)
+        controller.insert([layer], actionName: "Insert Signed Code")
+    }
+
     // MARK: The keys
 
     /// Reads the keys the first time a badge with a signed code is open, or gets one. Badges without any never ask for them.
