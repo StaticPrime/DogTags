@@ -455,6 +455,21 @@ enum KeysCheck {
         controller.perform(.delete, on: key.id)
         check("a half has only one way to go", await answered("Delete Key", on: window) { keys.keys.isEmpty && store.count == 0 })
 
+        // It comes back whole, from another window, while the question about its half is up.
+        let late = Support.bench("Late"), password = "paper lamp river stone"
+        _ = try? await keys.add(late.key)
+        controller.perform(.delete, on: late.key.id)
+        _ = await Self.sheet(on: window, saying: "Delete “Late”?")
+        if let data = try? KeyFile.backup(of: late.key.id, in: late.keyring, password: password), case let .backup(locked)? = try? KeyFile(data) {
+            _ = try? await keys.restore(locked, password: password)
+        }
+        check("a key can come back whole while its half is asked about", keys.key(late.key.id)?.canSign == true)
+        _ = await answer("Delete Key", on: window)
+        check("which is asked again, for what goes now is more", await Self.sheet(on: window, saying: "no more can be made") != nil && store.kept(late.key.id)?.privateKey == late.keyring.privateKey(late.key.id),
+              "\(String(describing: store.kept(late.key.id)))")
+        check("and then done", await answered("Delete Key", on: window) { keys.keys.isEmpty && store.count == 0 })
+        try? await keys.delete(late.key.id)
+
         // Two at once: the second waits its turn.
         controller.add([backupURL, publicURL])
         sheet = await Self.sheet(on: window, saying: "This is a backup of a whole key")

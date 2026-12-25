@@ -26,9 +26,13 @@ struct KeySheets {
 
     /// Says what stops working, and offers to keep the half that checks codes.
     func delete(_ id: SigningKeyID, on window: NSWindow) async {
-        let alert = Self.deleteQuestion(keys.key(id), trouble: keys.trouble(id))
-        let answer = await alert.beginSheetModal(for: window)
-        let isWhole = keys.key(id)?.canSign == true
+        let key = keys.key(id), trouble = keys.trouble(id)
+        guard key != nil || trouble != nil else { return }
+        let answer = await Self.deleteQuestion(key, trouble: trouble).beginSheetModal(for: window)
+        guard answer != .alertFirstButtonReturn else { return }
+        // It can come back whole, or be read after all, from another window meanwhile. What was said, and the buttons, don't go for it then.
+        guard keys.key(id)?.canSign == key?.canSign else { return await delete(id, on: window) }
+        let isWhole = key?.canSign == true
         let keepsHalf = isWhole && answer == .alertSecondButtonReturn
         guard keepsHalf || answer == (isWhole ? .alertThirdButtonReturn : .alertSecondButtonReturn) else { return }
         do {
