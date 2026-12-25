@@ -26,8 +26,8 @@ extension BadgeDesign {
         func use(in text: String) { used.formUnion(FieldTokens.tokens(in: text).compactMap { index.index(named: $0.name) }) }
         if let stripe { for track in StripeTrack.allCases { use(in: stripe[track]) } }
         for layer in front.allLayers + (back?.allLayers ?? []) {
-            use(in: layer.text?.string ?? layer.barcode?.value ?? "")
-            let ids = [layer.placeholder?.field].compactMap(\.self) + (layer.rule?.conditions.map(\.field) ?? [])
+            use(in: layer.content.words ?? "")
+            let ids = [layer.placeholder?.field, layer.barcode?.signing?.expires].compactMap(\.self) + (layer.rule?.conditions.map(\.field) ?? [])
                 + (layer.rule?.unknownConditions.compactMap(\.field) ?? [])
             used.formUnion(ids.compactMap(index.index(of:)))
         }
@@ -49,8 +49,7 @@ extension BadgeDesign {
             }
         }
         design.editEachLayer { layer in
-            if let text = layer.text { layer.text?.string = FieldTokens.renaming(old, to: name, in: text.string) }
-            if let barcode = layer.barcode { layer.barcode?.value = FieldTokens.renaming(old, to: name, in: barcode.value) }
+            if let words = layer.content.words { layer.content.words = FieldTokens.renaming(old, to: name, in: words) }
         }
         if var stripe = design.stripe {
             for track in StripeTrack.allCases { stripe[track] = FieldTokens.renaming(old, to: name, in: stripe[track]) }
@@ -131,12 +130,20 @@ struct RecordMerger {
             layer.content = .text(content)
         case var .barcode(content):
             content.value = code.merge(content.value)
+            if let expires = content.signing?.expires { content.signing?.expiry = code.index.index(of: expires).flatMap(code.day)?.stored ?? "" }
             layer.content = .barcode(content)
+        case var .pattern(content):
+            if content.kind.hasWords { content.string = text.merge(content.string) }
+            layer.content = .pattern(content)
+        case var .microtext(content):
+            content.string = text.merge(content.string)
+            layer.content = .microtext(content)
         case let .placeholder(placeholder):
             guard let picture = picture(for: placeholder) else { break }
             layer.content = .image(ImageContent(asset: picture.asset, pixelWidth: picture.pixelWidth, pixelHeight: picture.pixelHeight,
                                                 scaling: placeholder.scaling, crop: picture.crop, mask: placeholder.mask,
-                                                maskCornerRadius: placeholder.maskCornerRadius, originalName: picture.originalName))
+                                                maskCornerRadius: placeholder.maskCornerRadius, originalName: picture.originalName,
+                                                look: placeholder.look))
         case let .group(group):
             layer.content = .group(GroupContent(layers: group.layers.map(merged)))
         case .image, .shape:

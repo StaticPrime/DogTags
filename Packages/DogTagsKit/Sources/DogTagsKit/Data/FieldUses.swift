@@ -44,7 +44,9 @@ extension BadgeDesign {
             for layer in self[side].allLayers {
                 switch layer.content {
                 case let .text(text) where names(text.string): uses.append(.text(layer: layer.name, side: side))
-                case let .barcode(barcode) where names(barcode.value): uses.append(.barcode(layer: layer.name, side: side))
+                case .pattern where names(layer.content.words ?? ""), .microtext where names(layer.content.words ?? ""):
+                    uses.append(.text(layer: layer.name, side: side))
+                case let .barcode(barcode) where names(barcode.value) || barcode.signing?.expires == id: uses.append(.barcode(layer: layer.name, side: side))
                 case let .placeholder(placeholder) where placeholder.field == id: uses.append(.placeholder(layer: layer.name, side: side))
                 default: break
                 }

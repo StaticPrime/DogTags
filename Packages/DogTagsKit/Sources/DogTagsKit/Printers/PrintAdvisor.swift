@@ -152,6 +152,8 @@ struct PrintAdvisor {
         case let .shape(shape): colors(of: shape.fill) + (shape.stroke.map { [$0.color] } ?? [])
         case let .barcode(barcode): [barcode.color] + (barcode.background.map { [$0] } ?? [])
         case .image, .placeholder: nil
+        case let .pattern(pattern): colors(of: pattern.ink)
+        case let .microtext(microtext): [microtext.color]
         case .group: []
         }
     }
@@ -231,7 +233,8 @@ struct PrintAdvisor {
                 // One that takes its value from a record is looked at with each person's (`BadgeDesign.problems`).
                 guard FieldTokens.tokens(in: barcode.value).isEmpty else { return false }
                 return (try? barcode.fineness(in: CGSize(width: layer.placement.width, height: layer.placement.height), dotsPerInch: dots))?.isTooFine ?? false
-            case .image, .placeholder, .group:
+            // PLACEHOLDER (patterns worker, microtext worker): lines too thin and type too small for the printer's dots.
+            case .image, .placeholder, .pattern, .microtext, .group:
                 return false
             }
         }.map(\.layer)
@@ -283,7 +286,8 @@ struct PrintAdvisor {
             let color: RGBAColor? = switch part.layer.content {
             case let .text(text): text.color
             case let .barcode(barcode): barcode.color
-            case .image, .placeholder, .shape, .group: nil
+            case let .microtext(microtext): microtext.color
+            case .image, .placeholder, .shape, .pattern, .group: nil
             }
             guard let color, !part.isResin, part.isSolid, part.layer.blendMode == .normal || part.layer.blendMode == .multiply else { return false }
             return Self.isBlack(color, for: rule)

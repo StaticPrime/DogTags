@@ -38,16 +38,22 @@ struct CanvasOverlayOptions: Equatable {
     }
 }
 
-/// How the canvas pictures the card. Later previews (black light, a hologram's tilt) join these.
+/// How the canvas pictures the card.
 enum PreviewMode: String, CaseIterable {
     case design
     /// As the chosen printer will make it (see `PrintSimulator`).
     case printed
+    /// In a dark room under a black light, where UV layers glow.
+    case blackLight
+    /// Held and tilted, so hologram fills and the clear coat move (see `EditorState.tilt`).
+    case tilted
 
     var title: String {
         switch self {
         case .design: "Design"
         case .printed: "As Printed"
+        case .blackLight: "Black Light"
+        case .tilted: "Tilting"
         }
     }
 }
@@ -79,6 +85,8 @@ final class EditorState {
     var previewMode = PreviewMode.design
     /// The one panel shown in the preview as printed; nil for the whole card.
     var previewPanel: Panel?
+    /// How far the card is tilted while the preview shows it so: across and down, each from -1 to 1.
+    var tilt = CGVector.zero
     var sidebarTab = SidebarTab.layers
     /// The record the card shows; nil shows the design itself. Set with `DesignController.showRecord`.
     var shownRecordID: RecordID?

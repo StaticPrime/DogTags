@@ -29,10 +29,15 @@ public struct RenderOptions: Sendable {
     public var showsPlaceholders: Bool
     /// The printer's resolution, when it's known, so barcodes' bars are whole numbers of its dots wide.
     public var dotsPerInch: Double?
+    /// The light the card is seen in. Printing and exporting always use the room's.
+    public var light: RenderLight
+    /// The keys signed barcodes are made with.
+    public var keyring: SigningKeyring
 
     public init(drawsBackground: Bool = true, clipsToCard: Bool = true, bleed: Double = 0, omittedLayers: Set<LayerID> = [],
                 includesPreviewOnly: Bool = true, includesLeftOut: Bool = true, drawsResinAsBlack: Bool = false,
-                screenSizedPictures: Bool = false, showsPlaceholders: Bool = true, dotsPerInch: Double? = nil) {
+                screenSizedPictures: Bool = false, showsPlaceholders: Bool = true, dotsPerInch: Double? = nil, light: RenderLight = .room,
+                keyring: SigningKeyring = .shared) {
         self.drawsBackground = drawsBackground
         self.clipsToCard = clipsToCard
         self.bleed = bleed
@@ -43,12 +48,25 @@ public struct RenderOptions: Sendable {
         self.screenSizedPictures = screenSizedPictures
         self.showsPlaceholders = showsPlaceholders
         self.dotsPerInch = dotsPerInch
+        self.light = light
+        self.keyring = keyring
     }
 
     /// For the screen.
     public static let screen = RenderOptions(screenSizedPictures: true)
     /// For printing and exporting.
     public static let print = RenderOptions(includesPreviewOnly: false, includesLeftOut: false, showsPlaceholders: false)
+}
+
+/// The light a card is seen in on screen.
+public enum RenderLight: Hashable, Sendable {
+    /// Ordinary light, the card held still: how it's designed and printed.
+    case room
+    /// A black light in a dark room: layers for the UV panel glow, and the rest of the card is all but dark.
+    case blackLight
+    /// Ordinary light, the card tilted: across, from -1 (its left edge away) to 1, and down, from -1 (its top edge away) to 1. Hologram
+    /// fills change color, and the clear coat and metallic layers catch the light. At 0, 0 the fills are just as they print.
+    case tilted(across: Double, down: Double)
 }
 
 /// Draws badges: one renderer for the canvas, thumbnails, exported pictures and PDFs, and printing.
@@ -82,7 +100,7 @@ public enum CardRenderer {
         }
         if options.drawsBackground, let background = panel.map({ $0.background(card.background) }) ?? card.background {
             // A gradient runs across the card itself and carries on into the bleed.
-            RenderPaint.fill(background, path: CGPath(rect: reach, transform: nil), frame: design.bounds, in: context)
+            RenderPaint.fill(background, path: CGPath(rect: reach, transform: nil), frame: design.bounds, light: options.light, in: context)
         }
         let pass = RenderPass(context: context, assets: assets, options: options, fields: FieldIndex.index(for: design.data.fields), panel: panel)
         for layer in card.layers { RenderLayers.draw(layer, pass: pass) }

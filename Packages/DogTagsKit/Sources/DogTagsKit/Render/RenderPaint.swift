@@ -31,13 +31,15 @@ enum RenderPaint {
         case .none: false
         case let .solid(color): color.alpha > 0
         case let .linearGradient(gradient), let .radialGradient(gradient): !gradient.stops.isEmpty
+        case .iridescent: true
         }
     }
 
     /// Fills `path` with `fill`. Gradients run across `frame`: a linear one in its direction from edge to edge, a
     /// radial one from its center out to the frame's farthest corner, stretched to the frame's proportions. Both carry
     /// their end colors on past the frame, into the bleed say.
-    static func fill(_ fill: Fill, path: CGPath, frame: CGRect, in context: CGContext) {
+    /// A hologram's colors run across it too, and move with the light.
+    static func fill(_ fill: Fill, path: CGPath, frame: CGRect, light: RenderLight = .room, in context: CGContext) {
         switch fill {
         case .none:
             return
@@ -50,6 +52,12 @@ enum RenderPaint {
             context.addPath(path)
             context.clip()
             drawGradient(fill, gradient: gradient, frame: frame, in: context)
+            context.restoreGState()
+        case let .iridescent(iridescence):
+            context.saveGState()
+            context.addPath(path)
+            context.clip()
+            RenderIridescence.draw(iridescence, frame: frame, light: light, in: context)
             context.restoreGState()
         }
     }

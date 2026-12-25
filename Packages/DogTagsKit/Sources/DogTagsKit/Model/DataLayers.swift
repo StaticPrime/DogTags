@@ -17,9 +17,11 @@ public struct BarcodeContent: Hashable, Sendable {
     public var correction: ErrorCorrection
     /// Whether the clear space scanners need round the code is kept inside the layer's frame.
     public var includesQuietZone: Bool
+    /// The key its value is signed with; nil for a code that isn't signed. Only two-dimensional kinds have room for a signature.
+    public var signing: CodeSigning?
 
     public init(symbology: Symbology = .qr, value: String = "", color: RGBAColor = .black, background: RGBAColor? = .white,
-                showsText: Bool = true, correction: ErrorCorrection = .medium, includesQuietZone: Bool = true) {
+                showsText: Bool = true, correction: ErrorCorrection = .medium, includesQuietZone: Bool = true, signing: CodeSigning? = nil) {
         self.symbology = symbology
         self.value = value
         self.color = color
@@ -27,6 +29,7 @@ public struct BarcodeContent: Hashable, Sendable {
         self.showsText = showsText
         self.correction = correction
         self.includesQuietZone = includesQuietZone
+        self.signing = signing
     }
 }
 
@@ -94,14 +97,17 @@ public struct PlaceholderContent: Hashable, Sendable {
     public var mask: MaskShape
     /// For a rounded-rectangle mask, the corner radius in millimeters.
     public var maskCornerRadius: Double
+    /// How each person's picture is toned: a ghost image is a second, smaller placeholder of the same field with a look of its own.
+    public var look: PictureLook
 
     public init(kind: PlaceholderKind = .photo, field: FieldID? = nil, scaling: ImageScaling? = nil, mask: MaskShape = .none,
-                maskCornerRadius: Double = 3) {
+                maskCornerRadius: Double = 3, look: PictureLook = .plain) {
         self.kind = kind
         self.field = field
         self.scaling = scaling ?? (kind == .photo ? .fill : .fit)
         self.mask = mask
         self.maskCornerRadius = maskCornerRadius
+        self.look = look
     }
 }
 
@@ -204,26 +210,27 @@ public enum RuleTest: String, Codable, CaseIterable, Sendable {
 // MARK: Reading and writing
 
 extension BarcodeContent: Codable {
-    private enum CodingKeys: String, CodingKey { case symbology, value, color, background, showsText, correction, includesQuietZone }
+    private enum CodingKeys: String, CodingKey { case symbology, value, color, background, showsText, correction, includesQuietZone, signing }
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        // An unknown kind isn't guessed at: a code of another kind wouldn't scan where this one did.
+        // An unknown kind isn't guessed at: a code of another kind wouldn't scan where this one did. Nor is a signature that can't be read
+        // passed over: the code would come out unsigned.
         self.init(symbology: try container.decode(Symbology.self, forKey: .symbology), value: container.decode(.value, or: ""),
                   color: container.decode(.color, or: .black), background: container.decode(.background, or: nil),
                   showsText: container.decode(.showsText, or: true), correction: container.decode(.correction, or: .medium),
-                  includesQuietZone: container.decode(.includesQuietZone, or: true))
+                  includesQuietZone: container.decode(.includesQuietZone, or: true), signing: try container.decodeIfPresent(CodeSigning.self, forKey: .signing))
     }
 }
 
 extension PlaceholderContent: Codable {
-    private enum CodingKeys: String, CodingKey { case kind, field, scaling, mask, maskCornerRadius }
+    private enum CodingKeys: String, CodingKey { case kind, field, scaling, mask, maskCornerRadius, look }
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         self.init(kind: container.decode(.kind, or: .photo), field: container.decode(.field, or: nil),
                   scaling: container.decode(.scaling, or: nil), mask: container.decode(.mask, or: .none),
-                  maskCornerRadius: container.decode(.maskCornerRadius, in: DecodingLimits.length, or: 3))
+                  maskCornerRadius: container.decode(.maskCornerRadius, in: DecodingLimits.length, or: 3), look: container.decode(.look, or: .plain))
     }
 }
 

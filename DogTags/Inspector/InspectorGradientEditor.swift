@@ -6,7 +6,7 @@ import SwiftUI
 
 /// The kinds of fill the fill pop-up offers.
 enum InspectorFillKind: Hashable, Sendable {
-    case noFill, color, linear, radial
+    case noFill, color, linear, radial, hologram
 
     init(_ fill: Fill) {
         switch fill {
@@ -14,6 +14,7 @@ enum InspectorFillKind: Hashable, Sendable {
         case .solid: self = .color
         case .linearGradient: self = .linear
         case .radialGradient: self = .radial
+        case .iridescent: self = .hologram
         }
     }
 
@@ -23,6 +24,7 @@ enum InspectorFillKind: Hashable, Sendable {
         case .color: "Color"
         case .linear: "Linear Gradient"
         case .radial: "Radial Gradient"
+        case .hologram: "Hologram Look"
         }
     }
 }
@@ -367,6 +369,9 @@ enum InspectorGradients {
         case .color: return .solid(color)
         case .linear: return .linearGradient(gradient)
         case .radial: return .radialGradient(gradient)
+        case .hologram:
+            if case let .iridescent(shine)? = fill { return .iridescent(shine) }
+            return .iridescent(Iridescence())
         }
     }
 

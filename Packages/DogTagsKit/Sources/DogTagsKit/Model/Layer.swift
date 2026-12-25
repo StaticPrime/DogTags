@@ -73,6 +73,16 @@ public struct Layer: Identifiable, Hashable, Sendable {
         set { if let newValue, case .placeholder = content { content = .placeholder(newValue) } }
     }
 
+    public var pattern: PatternContent? {
+        get { if case let .pattern(pattern) = content { pattern } else { nil } }
+        set { if let newValue, case .pattern = content { content = .pattern(newValue) } }
+    }
+
+    public var microtext: MicrotextContent? {
+        get { if case let .microtext(microtext) = content { microtext } else { nil } }
+        set { if let newValue, case .microtext = content { content = .microtext(newValue) } }
+    }
+
     public var group: GroupContent? {
         get { if case let .group(group) = content { group } else { nil } }
         set { if let newValue, case .group = content { content = .group(newValue) } }
@@ -83,7 +93,7 @@ public struct Layer: Identifiable, Hashable, Sendable {
 }
 
 public enum LayerKind: String, Codable, CaseIterable, Sendable {
-    case text, image, shape, barcode, placeholder, group
+    case text, image, shape, barcode, placeholder, pattern, microtext, group
 
     public var title: String {
         switch self {
@@ -92,6 +102,8 @@ public enum LayerKind: String, Codable, CaseIterable, Sendable {
         case .shape: "Shape"
         case .barcode: "Barcode"
         case .placeholder: "Picture Placeholder"
+        case .pattern: "Pattern"
+        case .microtext: "Microtext"
         case .group: "Group"
         }
     }
@@ -104,6 +116,8 @@ public enum LayerKind: String, Codable, CaseIterable, Sendable {
         case .shape: "square.on.circle"
         case .barcode: "barcode"
         case .placeholder: "person.crop.rectangle"
+        case .pattern: "water.waves"
+        case .microtext: "text.magnifyingglass"
         case .group: "square.stack.3d.up"
         }
     }
@@ -115,6 +129,8 @@ public enum LayerContent: Hashable, Sendable {
     case shape(ShapeContent)
     case barcode(BarcodeContent)
     case placeholder(PlaceholderContent)
+    case pattern(PatternContent)
+    case microtext(MicrotextContent)
     case group(GroupContent)
 
     public var kind: LayerKind {
@@ -124,6 +140,8 @@ public enum LayerContent: Hashable, Sendable {
         case .shape: .shape
         case .barcode: .barcode
         case .placeholder: .placeholder
+        case .pattern: .pattern
+        case .microtext: .microtext
         case .group: .group
         }
     }
@@ -327,7 +345,7 @@ extension Layer {
         switch content {
         case let .image(image): [image.asset]
         case let .group(group): group.layers.reduce(into: Set<AssetID>()) { $0.formUnion($1.assetIDs) }
-        case .text, .shape, .barcode, .placeholder: []
+        case .text, .shape, .barcode, .placeholder, .pattern, .microtext: []
         }
     }
 }
@@ -335,7 +353,7 @@ extension Layer {
 // MARK: Reading and writing
 
 extension LayerContent: Codable {
-    private enum CodingKeys: String, CodingKey { case type, text, image, shape, barcode, placeholder, group }
+    private enum CodingKeys: String, CodingKey { case type, text, image, shape, barcode, placeholder, pattern, microtext, group }
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
@@ -345,6 +363,8 @@ extension LayerContent: Codable {
         case "shape": self = .shape(try container.decode(ShapeContent.self, forKey: .shape))
         case "barcode": self = .barcode(try container.decode(BarcodeContent.self, forKey: .barcode))
         case "placeholder": self = .placeholder(try container.decode(PlaceholderContent.self, forKey: .placeholder))
+        case "pattern": self = .pattern(try container.decode(PatternContent.self, forKey: .pattern))
+        case "microtext": self = .microtext(try container.decode(MicrotextContent.self, forKey: .microtext))
         case "group": self = .group(try container.decode(GroupContent.self, forKey: .group))
         case let type: throw DecodingError.dataCorruptedError(forKey: .type, in: container, debugDescription: "Unknown layer \(type)")
         }
@@ -359,7 +379,44 @@ extension LayerContent: Codable {
         case let .shape(shape): try container.encode(shape, forKey: .shape)
         case let .barcode(barcode): try container.encode(barcode, forKey: .barcode)
         case let .placeholder(placeholder): try container.encode(placeholder, forKey: .placeholder)
+        case let .pattern(pattern): try container.encode(pattern, forKey: .pattern)
+        case let .microtext(microtext): try container.encode(microtext, forKey: .microtext)
         case let .group(group): try container.encode(group, forKey: .group)
+        }
+    }
+}
+
+extension LayerContent {
+    /// The words in it that can name fields, for a kind that has some: text, a barcode's value, a pattern's words, microtext. Setting
+    /// them on a kind without any does nothing.
+    public var words: String? {
+        get {
+            switch self {
+            case let .text(text): text.string
+            case let .barcode(barcode): barcode.value
+            case let .pattern(pattern): pattern.kind.hasWords ? pattern.string : nil
+            case let .microtext(microtext): microtext.string
+            case .image, .shape, .placeholder, .group: nil
+            }
+        }
+        set {
+            guard let newValue else { return }
+            switch self {
+            case var .text(text):
+                text.string = newValue
+                self = .text(text)
+            case var .barcode(barcode):
+                barcode.value = newValue
+                self = .barcode(barcode)
+            case var .pattern(pattern):
+                pattern.string = newValue
+                self = .pattern(pattern)
+            case var .microtext(microtext):
+                microtext.string = newValue
+                self = .microtext(microtext)
+            case .image, .shape, .placeholder, .group:
+                break
+            }
         }
     }
 }

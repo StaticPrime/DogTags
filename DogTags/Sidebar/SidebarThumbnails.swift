@@ -27,7 +27,8 @@ nonisolated enum SidebarThumbnailKey: Hashable, Sendable {
         case let .placeholder(placeholder):
             guard placeholder.kind == .photo else { return nil }
             self = .photo(mask: placeholder.mask)
-        case .text, .group:
+        // PLACEHOLDER (security screens worker): a pattern's own picture.
+        case .text, .pattern, .microtext, .group:
             return nil
         }
     }

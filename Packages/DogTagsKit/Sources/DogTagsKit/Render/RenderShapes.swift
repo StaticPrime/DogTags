@@ -78,21 +78,21 @@ enum RenderShapes {
 
     /// Draws a shape layer's content in its own space: the fill, then the stroke over it. A line is only stroked;
     /// without a stroke it's drawn 1 point wide in its fill.
-    static func draw(_ shape: ShapeContent, size: CGSize, in context: CGContext) {
+    static func draw(_ shape: ShapeContent, size: CGSize, light: RenderLight = .room, in context: CGContext) {
         let path = path(for: shape, size: size)
         if shape.kind == .line {
-            drawLine(shape, path: path, size: size, in: context)
+            drawLine(shape, path: path, size: size, light: light, in: context)
             return
         }
         guard size.width > 0, size.height > 0 else { return }
         let frame = CGRect(origin: .zero, size: size)
-        RenderPaint.fill(shape.fill, path: path, frame: frame, in: context)
+        RenderPaint.fill(shape.fill, path: path, frame: frame, light: light, in: context)
         if let stroke = shape.stroke {
             RenderPaint.stroke(stroke, path: path, in: context, join: shape.kind == .ellipse ? .round : .miter)
         }
     }
 
-    private static func drawLine(_ shape: ShapeContent, path: CGPath, size: CGSize, in context: CGContext) {
+    private static func drawLine(_ shape: ShapeContent, path: CGPath, size: CGSize, light: RenderLight, in context: CGContext) {
         guard size.width > 0 else { return }
         if let stroke = shape.stroke {
             RenderPaint.stroke(stroke, path: path, in: context)
@@ -103,7 +103,7 @@ enum RenderShapes {
             return
         case let .solid(color):
             RenderPaint.stroke(Stroke(color: color, width: 1), path: path, in: context)
-        case let .linearGradient(gradient), let .radialGradient(gradient):
+        case .linearGradient, .radialGradient, .iridescent:
             context.saveGState()
             context.addPath(path)
             context.setLineWidth(Units.millimeters(fromPoints: 1))
@@ -112,7 +112,7 @@ enum RenderShapes {
             let outline = context.boundingBoxOfPath
             context.clip()
             let frame = size.height > 0 ? CGRect(origin: .zero, size: size) : outline
-            RenderPaint.drawGradient(shape.fill, gradient: gradient, frame: frame, in: context)
+            RenderPaint.fill(shape.fill, path: CGPath(rect: context.boundingBoxOfClipPath, transform: nil), frame: frame, light: light, in: context)
             context.restoreGState()
         }
     }

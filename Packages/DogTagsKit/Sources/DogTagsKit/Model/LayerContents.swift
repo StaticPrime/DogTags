@@ -143,9 +143,11 @@ public struct ImageContent: Hashable, Sendable {
     public var pixelHeight: Double
     /// The name of the file it came from, if it came from one.
     public var originalName: String?
+    /// How it's toned.
+    public var look: PictureLook
 
     public init(asset: AssetID, pixelWidth: Double, pixelHeight: Double, scaling: ImageScaling = .fill, crop: Rect = .unit,
-                mask: MaskShape = .none, maskCornerRadius: Double = 3, originalName: String? = nil) {
+                mask: MaskShape = .none, maskCornerRadius: Double = 3, originalName: String? = nil, look: PictureLook = .plain) {
         self.asset = asset
         self.pixelWidth = pixelWidth
         self.pixelHeight = pixelHeight
@@ -154,6 +156,7 @@ public struct ImageContent: Hashable, Sendable {
         self.mask = mask
         self.maskCornerRadius = maskCornerRadius
         self.originalName = originalName
+        self.look = look
     }
 
     /// Width over height of the shown part of the picture.
@@ -281,7 +284,7 @@ extension TextContent: Codable {
 
 extension ImageContent: Codable {
     private enum CodingKeys: String, CodingKey {
-        case asset, scaling, crop, mask, maskCornerRadius, pixelWidth, pixelHeight, originalName
+        case asset, scaling, crop, mask, maskCornerRadius, pixelWidth, pixelHeight, originalName, look
     }
 
     public init(from decoder: Decoder) throws {
@@ -295,6 +298,7 @@ extension ImageContent: Codable {
         pixelWidth = container.decode(.pixelWidth, in: DecodingLimits.pixels, or: 1)
         pixelHeight = container.decode(.pixelHeight, in: DecodingLimits.pixels, or: 1)
         originalName = container.decode(.originalName, or: nil)
+        look = container.decode(.look, or: .plain)
     }
 }
 

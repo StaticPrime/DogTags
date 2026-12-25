@@ -97,6 +97,10 @@ enum RenderInk {
             draw(image, as: part, size: size, pass: pass)
         case let .placeholder(placeholder):
             if pass.options.showsPlaceholders, case .ink = part { RenderPlaceholders.draw(placeholder, size: size, in: context) }
+        case let .pattern(pattern):
+            RenderPatterns.drawInk(pattern, as: part, size: size, pass: pass)
+        case let .microtext(microtext):
+            RenderMicrotext.drawInk(microtext, as: part, size: size, pass: pass)
         case .group:
             break
         }

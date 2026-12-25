@@ -12,6 +12,9 @@ import DogTagsKit
     func dtShowPrintHistory(_ sender: Any?)
     /// The app delegate's: it works with no badge open.
     func showPrinterDoctor(_ sender: Any?)
+    /// The app delegate's too: checking a badge, and the keys codes are signed with.
+    func showVerifyBadge(_ sender: Any?)
+    func showSigningKeys(_ sender: Any?)
     // Edit
     func dtDeselectAll(_ sender: Any?)
     func dtDuplicate(_ sender: Any?)
@@ -27,6 +30,15 @@ import DogTagsKit
     func dtInsertPlaceholder(_ sender: Any?)
     /// The item's `representedObject` is a field's id, as a string.
     func dtInsertField(_ sender: Any?)
+    /// The item's `representedObject` is a `PatternKind` raw value.
+    func dtInsertPattern(_ sender: Any?)
+    func dtInsertMicrotext(_ sender: Any?)
+    /// A second, faint copy of each person's photo.
+    func dtInsertGhostImage(_ sender: Any?)
+    /// A shape with a hologram's look.
+    func dtInsertHologram(_ sender: Any?)
+    /// A QR code signed with one of this Mac's keys.
+    func dtInsertSignedCode(_ sender: Any?)
     // Arrange
     func dtBringToFront(_ sender: Any?)
     func dtBringForward(_ sender: Any?)
@@ -88,6 +100,8 @@ import DogTagsKit
     func dtTogglePrintedPreview(_ sender: Any?)
     /// The item's `representedObject` is a `Panel` raw value, or nil for the whole card.
     func dtShowPanel(_ sender: Any?)
+    func dtToggleBlackLight(_ sender: Any?)
+    func dtToggleTilt(_ sender: Any?)
     func dtToggleRulers(_ sender: Any?)
     func dtToggleGuides(_ sender: Any?)
     func dtToggleSnapping(_ sender: Any?)
@@ -99,6 +113,8 @@ import DogTagsKit
     func dtSetUnits(_ sender: Any?)
     // Help
     func dtShowShortcuts(_ sender: Any?)
+    /// The app delegate's.
+    func showAcceptableUse(_ sender: Any?)
     // DogTags (the app delegate)
     func showAboutWindow(_ sender: Any?)
     func checkForUpdates(_ sender: Any?)
@@ -191,6 +207,9 @@ enum MenuBuilder {
         menu.addItem(item("Print on Sheets…", #selector(BadgeCommands.dtPrintSheets(_:)), "p", [.command, .option]))
         menu.addItem(item("Print History", #selector(BadgeCommands.dtShowPrintHistory(_:))))
         menu.addItem(item("Printer Doctor", #selector(BadgeCommands.showPrinterDoctor(_:))))
+        menu.addItem(.separator())
+        menu.addItem(item("Verify Badge", #selector(BadgeCommands.showVerifyBadge(_:))))
+        menu.addItem(item("Signing Keys", #selector(BadgeCommands.showSigningKeys(_:))))
         return menu
     }
 
@@ -271,6 +290,20 @@ enum MenuBuilder {
         let fields = NSMenu(title: "Field")
         fields.delegate = FieldMenu.shared
         menu.addItem(submenu(fields))
+        menu.addItem(.separator())
+        let patterns = NSMenu(title: "Pattern")
+        for kind in PatternKind.allCases {
+            if kind == .words { patterns.addItem(.separator()) }
+            let pattern = item(kind.title, #selector(BadgeCommands.dtInsertPattern(_:)))
+            pattern.representedObject = kind.rawValue
+            pattern.image = NSImage(systemSymbolName: kind.symbolName, accessibilityDescription: nil)
+            patterns.addItem(pattern)
+        }
+        menu.addItem(submenu(patterns))
+        menu.addItem(item("Microtext", #selector(BadgeCommands.dtInsertMicrotext(_:))))
+        menu.addItem(item("Ghost Image", #selector(BadgeCommands.dtInsertGhostImage(_:))))
+        menu.addItem(item("Hologram Look", #selector(BadgeCommands.dtInsertHologram(_:))))
+        menu.addItem(item("Signed Code…", #selector(BadgeCommands.dtInsertSignedCode(_:))))
         menu.addItem(.separator())
         menu.addItem(item("Gradient Background", #selector(BadgeCommands.dtInsertGradient(_:))))
         return menu
@@ -397,6 +430,8 @@ enum MenuBuilder {
             panels.addItem(entry)
         }
         menu.addItem(submenu(panels))
+        menu.addItem(item("Preview in Black Light", #selector(BadgeCommands.dtToggleBlackLight(_:))))
+        menu.addItem(item("Preview Tilting", #selector(BadgeCommands.dtToggleTilt(_:))))
         menu.addItem(.separator())
         menu.addItem(item("Show Rulers", #selector(BadgeCommands.dtToggleRulers(_:)), "r"))
         menu.addItem(item("Show Guides", #selector(BadgeCommands.dtToggleGuides(_:)), ";"))
@@ -436,6 +471,7 @@ enum MenuBuilder {
     private static func helpMenu() -> NSMenu {
         let menu = NSMenu(title: "Help")
         menu.addItem(item("Keyboard Shortcuts", #selector(BadgeCommands.dtShowShortcuts(_:)), "/"))
+        menu.addItem(item("Acceptable Use", #selector(BadgeCommands.showAcceptableUse(_:))))
         return menu
     }
 

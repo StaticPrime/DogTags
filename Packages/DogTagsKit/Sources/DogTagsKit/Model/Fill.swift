@@ -6,6 +6,8 @@ public enum Fill: Hashable, Sendable {
     case solid(RGBAColor)
     case linearGradient(Gradient)
     case radialGradient(Gradient)
+    /// The look of a hologram.
+    case iridescent(Iridescence)
 
     /// The color a swatch shows for this fill: the solid color, or a gradient's first stop.
     public var representativeColor: RGBAColor? {
@@ -13,6 +15,7 @@ public enum Fill: Hashable, Sendable {
         case .none: nil
         case let .solid(color): color
         case let .linearGradient(gradient), let .radialGradient(gradient): gradient.stops.first?.color
+        case let .iridescent(iridescence): iridescence.representativeColor
         }
     }
 
@@ -102,7 +105,7 @@ public struct Shadow: Hashable, Sendable {
 // MARK: Reading and writing
 
 extension Fill: Codable {
-    private enum CodingKeys: String, CodingKey { case type, color, gradient }
+    private enum CodingKeys: String, CodingKey { case type, color, gradient, iridescence }
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
@@ -111,6 +114,7 @@ extension Fill: Codable {
         case "solid": self = .solid(try container.decode(RGBAColor.self, forKey: .color))
         case "linear": self = .linearGradient(try container.decode(Gradient.self, forKey: .gradient))
         case "radial": self = .radialGradient(try container.decode(Gradient.self, forKey: .gradient))
+        case "iridescent": self = .iridescent(try container.decode(Iridescence.self, forKey: .iridescence))
         case let type: throw DecodingError.dataCorruptedError(forKey: .type, in: container, debugDescription: "Unknown fill \(type)")
         }
     }
@@ -129,6 +133,9 @@ extension Fill: Codable {
         case let .radialGradient(gradient):
             try container.encode("radial", forKey: .type)
             try container.encode(gradient, forKey: .gradient)
+        case let .iridescent(iridescence):
+            try container.encode("iridescent", forKey: .type)
+            try container.encode(iridescence, forKey: .iridescence)
         }
     }
 }

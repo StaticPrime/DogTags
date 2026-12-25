@@ -124,7 +124,7 @@ enum RenderLayers {
         }
         switch layer.content {
         case let .shape(shape):
-            RenderShapes.draw(shape, size: size, in: context)
+            RenderShapes.draw(shape, size: size, light: pass.options.light, in: context)
         case let .text(text):
             RenderText.draw(text, size: size, in: context)
         case let .image(image):
@@ -133,6 +133,10 @@ enum RenderLayers {
             RenderBarcodes.draw(barcode, size: size, pass: pass, in: context)
         case let .placeholder(placeholder):
             if pass.options.showsPlaceholders { RenderPlaceholders.draw(placeholder, size: size, in: context) }
+        case let .pattern(pattern):
+            RenderPatterns.draw(pattern, size: size, pass: pass, in: context)
+        case let .microtext(microtext):
+            RenderMicrotext.draw(microtext, size: size, pass: pass, in: context)
         case .group:
             break
         }
@@ -150,7 +154,7 @@ enum RenderLayers {
         switch layer.content {
         case let .shape(shape): RenderShapes.paintsOnce(shape)
         case let .image(image): RenderImages.paintsOnce(image, assets: pass.assets, screenSized: pass.options.screenSizedPictures)
-        case .text, .barcode, .placeholder, .group: false
+        case .text, .barcode, .placeholder, .pattern, .microtext, .group: false
         }
     }
 
@@ -177,7 +181,7 @@ enum RenderLayers {
             CGRect(origin: .zero, size: size).insetBy(dx: -RenderShapes.reach(of: shape), dy: -RenderShapes.reach(of: shape))
         case let .text(text):
             RenderText.paintBounds(text, size: size)
-        case .image, .barcode, .placeholder, .group:
+        case .image, .barcode, .placeholder, .pattern, .microtext, .group:
             CGRect(origin: .zero, size: size)
         }
     }

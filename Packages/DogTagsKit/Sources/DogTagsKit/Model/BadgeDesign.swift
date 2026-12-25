@@ -6,7 +6,7 @@ import Foundation
 /// Everything is in millimeters from the card's top-left corner, y running down.
 public struct BadgeDesign: Hashable, Sendable {
     /// The version of the design format this DogTags writes. Files from newer versions open with what this one knows.
-    public static let formatVersion = 3
+    public static let formatVersion = 4
 
     public var stock: CardStock
     public var orientation: Orientation

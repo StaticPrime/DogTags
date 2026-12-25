@@ -122,7 +122,7 @@ struct ProblemFinder {
                 } else {
                     addMissingPicture(placeholder, isLost: false, of: layer, on: side)
                 }
-            case .image, .shape: break
+            case .image, .shape, .pattern, .microtext: break
             }
             drawn.append(layer)
         }
@@ -243,7 +243,7 @@ struct ProblemFinder {
         return switch background {
         case .none: .white
         case let .solid(color): color.over(.white)
-        case .linearGradient, .radialGradient: nil
+        case .linearGradient, .radialGradient, .iridescent: nil
         }
     }
 

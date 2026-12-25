@@ -70,6 +70,17 @@ public enum BarcodeError: Error, LocalizedError, Hashable, Sendable {
     case wrongCheckDigit(expected: String, Symbology)
     /// More than the kind can hold.
     case tooLong(Symbology)
+    /// It's to be signed, and can't be.
+    case cannotSign(SigningProblem)
+
+    public enum SigningProblem: Hashable, Sendable {
+        /// This Mac doesn't have the private half of the key called this.
+        case noKey(String)
+        /// The kind has no room for a signature.
+        case kind(Symbology)
+        /// The day it's to expire isn't a date.
+        case noExpiry
+    }
 
     public var errorDescription: String? {
         switch self {
@@ -78,6 +89,9 @@ public enum BarcodeError: Error, LocalizedError, Hashable, Sendable {
         case let .wrongLength(expected, symbology): "\(symbology.title) needs \(expected)."
         case let .wrongCheckDigit(expected, symbology): "The check digit is wrong: \(symbology.title) expects \(expected)."
         case let .tooLong(symbology): "The value is too long for \(symbology.title)."
+        case let .cannotSign(.noKey(name)): name.isEmpty ? "The key it’s signed with isn’t on this Mac." : "The key “\(name)” that signs it isn’t on this Mac."
+        case let .cannotSign(.kind(symbology)): "\(symbology.title) can’t hold a signature."
+        case .cannotSign(.noExpiry): "There’s no date for it to expire."
         }
     }
 
