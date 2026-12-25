@@ -9,6 +9,21 @@ extension BadgeDocument {
         window.printBadges()
     }
 
+    /// A print asked for some other way, from the Finder, say, waits for the keys that sign its codes.
+    override func print(withSettings printSettings: [NSPrintInfo.AttributeKey: Any], showPrintPanel: Bool, delegate: Any?, didPrint didPrintSelector: Selector?,
+                        contextInfo: UnsafeMutableRawPointer?) {
+        func begin() {
+            // One that leaves a code out never prints quietly: the panel says so, even when nobody asked to see it.
+            super.print(withSettings: printSettings, showPrintPanel: showPrintPanel || design.leavesOutACode, delegate: delegate, didPrint: didPrintSelector,
+                        contextInfo: contextInfo)
+        }
+        guard design.hasSignedCodes, !SigningKeys.shared.isReady else { return begin() }
+        Task {
+            await SigningKeys.shared.load()
+            begin()
+        }
+    }
+
     /// Called when a print is asked for some other way: from the Finder, say.
     override func printOperation(withSettings printSettings: [NSPrintInfo.AttributeKey: Any]) throws -> NSPrintOperation {
         makeBadgePrintOperation(settings: printSettings)

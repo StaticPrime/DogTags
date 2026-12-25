@@ -159,6 +159,13 @@ final class SheetPrintFlow {
         closeSheet()
         Task {
             await badgeWindow.printWaitForSheets()
+            // Canceled, it goes back to the options.
+            switch await badgeWindow.askAboutSignedCodes(in: model.run, of: model.run.records(model.choice), on: model.sides.sides(of: model.run.design)) {
+            case .goOn: break
+            case .cancel: return showOptions()
+            case .show: return
+            }
+            await badgeWindow.printWaitForSheets()
             guard let window, let document = badgeWindow.badgeDocument else { return }
             let panel = NSSavePanel()
             panel.allowedContentTypes = [.pdf]

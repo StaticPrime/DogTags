@@ -42,7 +42,12 @@ extension BadgeWindowController {
     /// first, before the print panel opens.
     func printBadges(again: Set<RecordID> = [], sides: OutputSides? = nil) {
         commandsFinishTyping()
-        guard let window, let document = badgeDocument, window.attachedSheet == nil else { return NSSound.beep() }
+        guard let window, badgeDocument != nil, window.attachedSheet == nil else { return NSSound.beep() }
+        whenKeysAreReady { [weak self] in self?.startPrintingBadges(again: again, sides: sides) }
+    }
+
+    private func startPrintingBadges(again: Set<RecordID>, sides: OutputSides?) {
+        guard let window, let document = badgeDocument else { return }
         let run = document.badgeRun(again: again), problems = ProblemCheck(run: run, printing: .init(dotsPerInch: PrinterFacts.dotsPerInch(for: document.printInfo)))
         let starting = BadgePrintChoices(from: document.printInfo, for: run)
         if let sides, sides.isAvailable(in: run.design) { starting.sides = sides }
@@ -61,10 +66,13 @@ extension BadgeWindowController {
     /// Opens Print on Sheets…, with the same badges chosen as Print Badges… would have.
     func printOnSheets(again: Set<RecordID> = [], sides: OutputSides? = nil) {
         commandsFinishTyping()
-        guard let window, let document = badgeDocument, window.attachedSheet == nil else { return NSSound.beep() }
-        let run = document.badgeRun(again: again)
-        guard again.isEmpty || run.count(.again) > 0 else { return sayNobodyIsLeft() }
-        SheetPrintFlow(window: self, run: run, sides: sides).showOptions()
+        guard let window, badgeDocument != nil, window.attachedSheet == nil else { return NSSound.beep() }
+        whenKeysAreReady { [weak self] in
+            guard let self, let document = badgeDocument else { return }
+            let run = document.badgeRun(again: again)
+            guard again.isEmpty || run.count(.again) > 0 else { return sayNobodyIsLeft() }
+            SheetPrintFlow(window: self, run: run, sides: sides).showOptions()
+        }
     }
 
     /// Everyone picked in Print History has been deleted since: nobody prints, rather than everybody else.
@@ -83,7 +91,7 @@ extension BadgeWindowController {
     /// printed after all: it was canceled, or the record chosen is being shown instead.
     func askAboutProblems(of records: [BadgeRecord], on sides: [SideKind], found problems: ProblemCheck) async -> ProblemAnswer {
         guard let window else { return .cancel }
-        if records.isEmpty { return await askAboutUnsignedCodes(problems.run.design.unsignedCodes(on: sides), on: window) }
+        if records.isEmpty { return await askAboutUnsignedCodes(problems.run.design.unsignedCodes(on: sides), on: window, for: .printing) }
         let left = problems.remaining(records), run = problems.run, printing = problems.printing
         if !left.isEmpty {
             do {
@@ -104,21 +112,21 @@ extension BadgeWindowController {
         return answer
     }
 
-    /// Asks before the design is printed by itself with a place left empty for a code that can't be signed.
-    private func askAboutUnsignedCodes(_ codes: [PrintAdvice], on window: NSWindow) async -> ProblemAnswer {
+    /// Asks before the design is printed or exported by itself with a place left empty for a code that can't be signed.
+    func askAboutUnsignedCodes(_ codes: [PrintAdvice], on window: NSWindow, for use: ProblemsSheet.Use) async -> ProblemAnswer {
         guard !codes.isEmpty else { return .goOn }
         await printWaitForSheets()
         guard isBadgeOpen, window.attachedSheet == nil else { return .cancel }
-        return await Self.unsignedQuestion(codes).beginSheetModal(for: window) == .alertFirstButtonReturn ? .cancel : .goOn
+        return await Self.unsignedQuestion(codes, for: use).beginSheetModal(for: window) == .alertFirstButtonReturn ? .cancel : .goOn
     }
 
-    static func unsignedQuestion(_ codes: [PrintAdvice]) -> NSAlert {
+    static func unsignedQuestion(_ codes: [PrintAdvice], for use: ProblemsSheet.Use = .printing) -> NSAlert {
         let alert = NSAlert()
         alert.alertStyle = .warning
         alert.messageText = codes.count == 1 ? "A code on this badge can’t be signed." : "\(codes.count.formatted()) codes on this badge can’t be signed."
         alert.informativeText = codes.map(\.message).joined(separator: "\n\n")
         alert.addButton(withTitle: "Cancel")
-        alert.addButton(withTitle: "Print Anyway")
+        alert.addButton(withTitle: use.goOn)
         return alert
     }
 

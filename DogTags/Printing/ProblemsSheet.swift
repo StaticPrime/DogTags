@@ -7,22 +7,37 @@ enum ProblemAnswer: Equatable {
     case goOn, show(PersonProblems), cancel
 }
 
-/// The badges that would print wrong, by person, shown before any card is used.
+/// The badges that would print wrong, by person, shown before any card is used; or that an export would leave a code out of.
 struct ProblemsSheet: View {
+    /// What the badges were going to be used for.
+    enum Use {
+        case printing, exporting
+
+        /// The button that goes on as things are.
+        var goOn: String { self == .printing ? "Print Anyway" : "Export Anyway" }
+    }
+
     let people: [PersonProblems]
     /// How many badges were going to print.
     let total: Int
+    let use: Use
     let answer: (ProblemAnswer) -> Void
     @State private var selection: RecordID?
 
-    init(people: [PersonProblems], total: Int, answer: @escaping (ProblemAnswer) -> Void) {
+    init(people: [PersonProblems], total: Int, for use: Use = .printing, answer: @escaping (ProblemAnswer) -> Void) {
         self.people = people
         self.total = total
+        self.use = use
         self.answer = answer
         _selection = State(initialValue: people.first?.id)
     }
 
-    static func heading(_ count: Int, of total: Int) -> String {
+    static func heading(_ count: Int, of total: Int, for use: Use = .printing) -> String {
+        if use == .exporting {
+            if total == 1 { return "This badge has a code that can’t be signed." }
+            return count == 1 ? "1 of these \(total.formatted()) badges has a code that can’t be signed."
+                : "\(count.formatted()) of these \(total.formatted()) badges have a code that can’t be signed."
+        }
         if total == 1 { return "This badge has something missing or won’t print right." }
         return count == 1 ? "1 of these \(total.formatted()) badges has something missing or won’t print right."
             : "\(count.formatted()) of these \(total.formatted()) badges have something missing or won’t print right."
@@ -31,8 +46,10 @@ struct ProblemsSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             VStack(alignment: .leading, spacing: 4) {
-                Text(Self.heading(people.count, of: total)).font(.headline).fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
-                Text("Show a record to put it right, or print them all as they are.").font(.callout).foregroundStyle(.secondary)
+                Text(Self.heading(people.count, of: total, for: use)).font(.headline).fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
+                Text(use == .printing ? "Show a record to put it right, or print them all as they are."
+                    : "Its place is left empty. Show a record to put it right, or export them all as they are.")
+                    .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             List(people, selection: $selection) { person in
                 VStack(alignment: .leading, spacing: 2) {
@@ -51,7 +68,7 @@ struct ProblemsSheet: View {
                     .help("Show this person’s badge and their details")
                 Spacer()
                 Button("Cancel", role: .cancel) { answer(.cancel) }.keyboardShortcut(.cancelAction)
-                Button("Print Anyway") { answer(.goOn) }
+                Button(use.goOn) { answer(.goOn) }
             }
         }
         .padding(20)
@@ -63,12 +80,12 @@ struct ProblemsSheet: View {
     }
 
     /// Asks on `window`, and answers once the sheet has gone.
-    static func ask(on window: NSWindow, people: [PersonProblems], total: Int) async -> ProblemAnswer {
+    static func ask(on window: NSWindow, people: [PersonProblems], total: Int, for use: Use = .printing) async -> ProblemAnswer {
         await withCheckedContinuation { continuation in
             var answer = ProblemAnswer.cancel
             // However the sheet closes, it answers once.
             PhotoSheet.present(on: window, title: "Problems", cleanUp: { continuation.resume(returning: answer) }) { close in
-                ProblemsSheet(people: people, total: total) {
+                ProblemsSheet(people: people, total: total, for: use) {
                     answer = $0
                     close()
                 }

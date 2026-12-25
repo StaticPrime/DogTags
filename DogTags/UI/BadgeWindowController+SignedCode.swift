@@ -2,8 +2,8 @@ import AppKit
 import DogTagsKit
 import SwiftUI
 
-// Insert ▸ Signed Code…, and what signed codes need of the badge's window: the keys at hand before one is drawn, printed or exported, and the
-// card drawn again when keys come or go.
+// Insert ▸ Signed Code…, and what signed codes need of the badge's window: the keys at hand before one is drawn, printed or exported, the
+// card drawn again when keys come or go, and a question before an export leaves a code out.
 
 extension BadgeWindowController {
     /// Checks the command's item; nil for items that aren't it.
@@ -107,9 +107,66 @@ extension BadgeWindowController {
         if orGoOn { alert.addButton(withTitle: "Go On Without Them") }
         return alert
     }
+
+    // MARK: Exporting
+
+    /// Asks before an export leaves out codes that can't be signed. Unless it answers to go on, nothing is to be written: it was canceled,
+    /// or someone's record is being shown instead.
+    func askAboutSignedCodes(in run: BadgeRun, of records: [BadgeRecord], on sides: [SideKind]) async -> ProblemAnswer {
+        guard let window, run.design.hasSignedCodes else { return .goOn }
+        if records.isEmpty { return await askAboutUnsignedCodes(run.design.unsignedCodes(on: sides), on: window, for: .exporting) }
+        await printWaitForSheets()
+        // Only the codes are looked at, which is far quicker than whole badges.
+        let codes = BadgeRun(design: run.design.withOnlySignedCodes, assets: run.assets, context: run.context), found: [RecordID: [RecordProblem]]
+        do {
+            found = try await OutputWork.run(records.count == 1 ? "Checking the badge…" : "Checking \(records.count.formatted()) badges…", total: records.count, on: window) {
+                try await ProblemCheck.find(in: codes, records: records, printing: .init(), progress: $0)
+            }
+        } catch {
+            return .cancel
+        }
+        let people = records.compactMap { record in
+            // Ones that print too fine are there, for a screen or a printer that can.
+            let problems = (found[record.id] ?? []).filter { if case .barcode = $0.kind { $0.matters(on: sides) } else { false } }
+            return problems.isEmpty ? nil : PersonProblems(id: record.id, problems: problems)
+        }
+        guard !people.isEmpty else { return .goOn }
+        await printWaitForSheets()
+        guard isBadgeOpen, window.attachedSheet == nil else { return .cancel }
+        let answer = await ProblemsSheet.ask(on: window, people: people, total: records.count, for: .exporting)
+        if case let .show(person) = answer { showProblems(of: person) }
+        await printWaitForSheets()
+        return answer
+    }
 }
 
 extension BadgeDesign {
     /// Whether any barcode on the card is to be signed.
     nonisolated var hasSignedCodes: Bool { sides.contains { self[$0].allLayers.contains { $0.barcode?.signing != nil } } }
+
+    /// Whether a code that's to be signed can't be, on the design by itself or for anybody in it.
+    nonisolated var leavesOutACode: Bool {
+        guard hasSignedCodes else { return false }
+        guard !data.records.isEmpty else { return !unsignedCodes().isEmpty }
+        let codes = withOnlySignedCodes, context = ValueContext()
+        return data.records.contains { codes.problems(for: $0, context: context).contains { if case .barcode = $0.kind { true } else { false } } }
+    }
+
+    /// The design with nothing on it but the codes to be signed, where they are.
+    nonisolated var withOnlySignedCodes: BadgeDesign {
+        func codes(_ layers: [Layer]) -> [Layer] {
+            layers.compactMap { layer in
+                guard case var .group(group) = layer.content else { return layer.barcode?.signing == nil ? nil : layer }
+                group.layers = codes(group.layers)
+                guard !group.layers.isEmpty else { return nil }
+                var layer = layer
+                layer.content = .group(group)
+                return layer
+            }
+        }
+        var design = self
+        design.stripe = nil
+        for side in design.sides { design[side].layers = codes(design[side].layers) }
+        return design
+    }
 }

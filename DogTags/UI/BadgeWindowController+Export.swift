@@ -9,6 +9,10 @@ extension BadgeWindowController {
     @objc func dtExportPDF(_ sender: Any?) {
         guard let window, window.attachedSheet == nil else { return }
         canvas.endTextEditing(commit: true)
+        whenKeysAreReady { [weak self] in self?.exportPDF(on: window) }
+    }
+
+    private func exportPDF(on window: NSWindow) {
         if let run = badgeDocument?.badgeRun(), run.hasRecords { return askWhatToExport(run, as: .pdf, on: window) }
         let design = controller.design, assets = controller.assets
         let panel = NSSavePanel()
@@ -19,9 +23,10 @@ extension BadgeWindowController {
         panel.beginSheetModal(for: window) { [weak self] response in
             guard response == .OK, let url = panel.url else { return }
             UserDefaults.standard.set(options.includesBleed, forKey: ExportDefaults.pdfBleedKey)
-            let data = BadgeExport.pdfData(of: options.sides.sides(of: design), in: design, assets: assets,
-                                           includesBleed: options.includesBleed)
-            self?.writeExport([(data, url)])
+            let sides = options.sides.sides(of: design), includesBleed = options.includesBleed
+            self?.ifCodesCanBeSigned(in: design, on: sides) {
+                self?.writeExport([(BadgeExport.pdfData(of: sides, in: design, assets: assets, includesBleed: includesBleed), url)])
+            }
         }
     }
 
@@ -30,6 +35,10 @@ extension BadgeWindowController {
     @objc func dtExportPNG(_ sender: Any?) {
         guard let window, window.attachedSheet == nil else { return }
         canvas.endTextEditing(commit: true)
+        whenKeysAreReady { [weak self] in self?.exportPNG(on: window) }
+    }
+
+    private func exportPNG(on window: NSWindow) {
         if let run = badgeDocument?.badgeRun(), run.hasRecords { return askWhatToExport(run, as: .png, on: window) }
         let design = controller.design, assets = controller.assets, current = controller.currentSide
         let options = PNGExportOptionsView(design: design, currentSide: current)
@@ -45,12 +54,27 @@ extension BadgeWindowController {
             UserDefaults.standard.set(options.dpi, forKey: ExportDefaults.pngResolutionKey)
             // The alert's sheet is still closing: the panel follows it.
             DispatchQueue.main.async {
-                if options.exportsBothSides {
-                    self?.exportPNGsToFolder(design: design, assets: assets, dpi: options.dpi)
-                } else {
-                    self?.exportPNG(of: current, design: design, assets: assets, dpi: options.dpi)
+                self?.ifCodesCanBeSigned(in: design, on: options.exportsBothSides ? design.sides : [current]) {
+                    if options.exportsBothSides {
+                        self?.exportPNGsToFolder(design: design, assets: assets, dpi: options.dpi)
+                    } else {
+                        self?.exportPNG(of: current, design: design, assets: assets, dpi: options.dpi)
+                    }
                 }
             }
+        }
+    }
+
+    /// Goes on with an export of the design alone: at once, unless a code on it can't be signed. That's asked about first.
+    private func ifCodesCanBeSigned(in design: BadgeDesign, on sides: [SideKind], _ goOn: @escaping () -> Void) {
+        let codes = design.hasSignedCodes ? design.unsignedCodes(on: sides) : []
+        guard !codes.isEmpty, let window else { return goOn() }
+        Task {
+            // The panel that asked where is still closing.
+            await Task.yield()
+            guard await askAboutUnsignedCodes(codes, on: window, for: .exporting) == .goOn else { return }
+            await printWaitForSheets()
+            goOn()
         }
     }
 
@@ -62,7 +86,7 @@ extension BadgeWindowController {
             guard response == .alertFirstButtonReturn else { return }
             options.remember()
             // The alert's sheet is still closing: the panel follows it.
-            DispatchQueue.main.async { self?.chooseWhereToExport(options) }
+            DispatchQueue.main.async { self?.checkCodesToExport(options) }
         }
     }
 
@@ -76,6 +100,15 @@ extension BadgeWindowController {
         alert.addButton(withTitle: "Export…")
         alert.addButton(withTitle: "Cancel")
         return alert
+    }
+
+    /// Asks about codes that can't be signed before anything is written.
+    private func checkCodesToExport(_ options: BadgeExportOptions) {
+        let exporter = options.exporter(baseName: BadgeExport.baseName(of: badgeDocument))
+        guard exporter.run.design.hasSignedCodes else { return chooseWhereToExport(options) }
+        Task {
+            if await askAboutSignedCodes(in: exporter.run, of: exporter.records, on: exporter.sides) == .goOn { chooseWhereToExport(options) }
+        }
     }
 
     private func chooseWhereToExport(_ options: BadgeExportOptions) {
