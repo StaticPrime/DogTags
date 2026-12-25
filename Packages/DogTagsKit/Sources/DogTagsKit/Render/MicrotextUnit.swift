@@ -218,6 +218,19 @@ struct MicrotextUnit {
             pieces[index].width = max(end - start, 0) + before + after
             for glyph in pieces[index].glyphs { glyphs[glyph].offset.x += before - start }
         }
+        keepSeparatorLast()
+    }
+
+    /// Puts what goes between repeats after all of the text, where it's read. Its letters or digits can land among the text's own when the two
+    /// are read in different directions, and then a line's last repeat would end with it and leave out some of the text.
+    private mutating func keepSeparatorLast() {
+        let text = pieces.filter { !$0.isSeparator }, separator = pieces.filter(\.isSeparator)
+        let ordered = isRightToLeft ? separator + text : text + separator
+        guard ordered.map(\.glyphs) != pieces.map(\.glyphs) else { return }
+        // Only letters that are still side by side are joined.
+        let next = Dictionary(uniqueKeysWithValues: zip(pieces, pieces.dropFirst()).map { ($0.glyphs, $1.glyphs) })
+        pieces = ordered
+        for index in pieces.indices where index + 1 == pieces.count || next[pieces[index].glyphs] != pieces[index + 1].glyphs { pieces[index].isJoined = false }
     }
 
     private mutating func measureInk() {

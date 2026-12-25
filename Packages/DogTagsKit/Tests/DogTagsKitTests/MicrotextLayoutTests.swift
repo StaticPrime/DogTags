@@ -241,6 +241,22 @@ import Testing
         #expect(joined > 20)
     }
 
+    /// What goes between repeats stays there when its letters or digits are read in the other direction to the text beside them. They came
+    /// among the text's own, and the last repeat on a line left out some of a name.
+    @Test func theSeparatorIsAfterTheText() throws {
+        for (string, separator) in [("محمد ABC", " / XYZ / "), ("דנה 7 Lee", " VALID "), ("Dana דנה", " 26 "), ("Dana דנה", " • "), ("عبد الرحمن", " • ")] {
+            let microtext = MicrotextContent(string: string, path: .wave, separator: separator), unit = try unit(microtext)
+            let reading = unit.isRightToLeft ? Array(unit.pieces.reversed()) : unit.pieces, letters = reading.count { !$0.isSeparator }
+            #expect(letters == string.count && reading.prefix(letters).allSatisfy { !$0.isSeparator }, "\(string)\(separator)")
+            // All of the text is there each time, the last too, with nothing after it.
+            let layout = layout(microtext, 80, 5), count = layout.placed.count { !unit.pieces[$0.piece].isSeparator }
+            #expect(layout.fit.repeats >= 2 && count == layout.fit.repeats * letters, "\(string)\(separator)")
+            #expect(layout.placed.count == layout.fit.repeats * reading.count - (reading.count - letters), "\(string)\(separator)")
+            // It takes as much room, and no piece is lost or drawn twice.
+            #expect(Set(unit.pieces.flatMap { Array($0.glyphs) }).count == unit.glyphs.count && unit.pieces.reduce(0) { $0 + $1.glyphs.count } == unit.glyphs.count)
+        }
+    }
+
     /// Joined letters meet on the baseline, round a bend as on a straight line.
     @Test func arabicLettersMeetOnACurve() throws {
         for path in [MicrotextPath.oval, .frame, .wave] {
