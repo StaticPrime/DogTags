@@ -36,6 +36,14 @@ final class BadgeDocumentController: NSDocumentController {
         return document
     }
 
+    /// A key's file, from the Finder, File ▸ Open or anywhere else, goes to the Signing Keys window: it isn't a badge.
+    override func openDocument(withContentsOf url: URL, display displayDocument: Bool, completionHandler: @escaping (NSDocument?, Bool, (any Error)?) -> Void) {
+        guard KeyFiles.isKey(url) else { return super.openDocument(withContentsOf: url, display: displayDocument, completionHandler: completionHandler) }
+        SigningKeysWindowController.open([url])
+        // No document, and nothing to say about it.
+        completionHandler(nil, false, CocoaError(.userCancelled))
+    }
+
     #if DEBUG
     /// Files the debug checks make in the app's temporary folder stay out of File ▸ Open Recent.
     override func noteNewRecentDocumentURL(_ url: URL) {

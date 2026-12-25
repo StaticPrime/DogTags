@@ -26,6 +26,21 @@
 			<key>NSDocumentClass</key>
 			<string>BadgeDocument</string>
 		</dict>
+		<dict>
+			<key>CFBundleTypeName</key>
+			<string>DogTags Signing Key</string>
+			<key>CFBundleTypeRole</key>
+			<string>Viewer</string>
+			<key>CFBundleTypeIconSystemGenerated</key>
+			<true/>
+			<key>LSHandlerRank</key>
+			<string>Owner</string>
+			<key>LSItemContentTypes</key>
+			<array>
+				<string>com.pugglesoft.dogtags.signing-key</string>
+				<string>com.pugglesoft.dogtags.signing-key-backup</string>
+			</array>
+		</dict>
 	</array>
 	<key>UTExportedTypeDeclarations</key>
 	<array>
@@ -45,6 +60,42 @@
 				<key>public.filename-extension</key>
 				<array>
 					<string>dogtags</string>
+				</array>
+			</dict>
+		</dict>
+		<dict>
+			<key>UTTypeIdentifier</key>
+			<string>com.pugglesoft.dogtags.signing-key</string>
+			<key>UTTypeDescription</key>
+			<string>DogTags Signing Key</string>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.data</string>
+				<string>public.content</string>
+			</array>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>public.filename-extension</key>
+				<array>
+					<string>dogtagskey</string>
+				</array>
+			</dict>
+		</dict>
+		<dict>
+			<key>UTTypeIdentifier</key>
+			<string>com.pugglesoft.dogtags.signing-key-backup</string>
+			<key>UTTypeDescription</key>
+			<string>DogTags Signing Key Backup</string>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.data</string>
+				<string>public.content</string>
+			</array>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>public.filename-extension</key>
+				<array>
+					<string>dogtagskeybackup</string>
 				</array>
 			</dict>
 		</dict>

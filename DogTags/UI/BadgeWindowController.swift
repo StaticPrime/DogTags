@@ -73,6 +73,7 @@ final class BadgeWindowController: NSWindowController, NSWindowDelegate, NSMenuI
         canvas.designDidUpdate(update)
         canvasController.designDidUpdate(update)
         toolbarDidUpdate(update)
+        readKeysIfNeeded()
     }
 
     // MARK: Menu items
