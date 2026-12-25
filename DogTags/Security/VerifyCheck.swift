@@ -380,6 +380,30 @@ enum VerifyCheck {
         check("and one that's gone", model.pictureProblem != nil)
         await model.check(file: folder)
         check("and a folder", model.pictureProblem != nil)
+        // The camera goes on looking until the picture is there. What it sees meanwhile has nothing to do with the picture.
+        for (kind, picture) in [("with no code", png(SyntheticPerson.picture())), ("that can't be read", Data("not a picture".utf8))] {
+            model.clear()
+            let reading = Task { await model.check(picture: picture) }
+            await Task.yield()
+            check("a picture \(kind) is being read", model.isReadingPicture && model.cameraState == .live)
+            bench.see([codes.genuine], frames: 3)
+            await reading.value
+            check("a badge seen while a picture \(kind) was read isn't its answer", model.shown == nil && model.pictureProblem != nil, "\(bench.verdicts) \(model.pictureProblem ?? "")")
+        }
+        bench.see([codes.genuine], frames: 5)
+        check("nor does one that's still held up take the place of what's wrong with the picture", model.shown == nil && model.pictureProblem != nil, "\(bench.verdicts)")
+        bench.see([], frames: 12)
+        bench.see([codes.genuine])
+        check("until it's held up again", bench.verdicts == [.genuine], "\(bench.verdicts)")
+        bench.now += VerifyModel.gone + 1
+        model.tick()
+        check("what was wrong with a picture is over once a badge is held up", model.shown == nil && model.pictureProblem == nil, model.pictureProblem ?? "")
+        // Nor is a code that's scanned meanwhile.
+        let blank = Task { await model.check(picture: png(SyntheticPerson.picture())) }
+        await Task.yield()
+        await model.check(typed: codes.genuine)
+        await blank.value
+        check("a code scanned while a picture is read takes over from it", bench.verdicts == [.genuine] && model.picture == nil && model.pictureProblem == nil, "\(bench.verdicts) \(model.pictureProblem ?? "")")
         await model.check(typed: codes.genuine)
         check("a scanner's code takes over from a picture", bench.verdicts == [.genuine] && model.picture == nil && model.pictureProblem == nil)
         // Two in a row: the later one counts.

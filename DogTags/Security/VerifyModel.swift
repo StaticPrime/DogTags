@@ -174,7 +174,7 @@ final class VerifyModel {
     func clear() {
         shown = nil
         sightings = [:]
-        if picture != nil { clearPicture() }
+        if picture != nil || pictureProblem != nil { clearPicture() }
     }
 
     /// Ages the answer: a code that's gone is soon the last one, and then nobody's.
@@ -207,7 +207,8 @@ final class VerifyModel {
 
     /// The codes seen lately: when each was last, and how often.
     @ObservationIgnored private var sightings: [String: (last: TimeInterval, count: Int)] = [:]
-    /// What the camera was seeing when a scanner's answer took over. It doesn't take over again until something else is held up.
+    /// What the camera was seeing when a scanner's answer took over, or while a picture was read. It doesn't take over again until something
+    /// else is held up.
     @ObservationIgnored private var ignored: Set<String> = []
 
     /// What was in a frame. A code counts once it's checked out, or been read twice the same: one that's read wrong for a moment isn't
@@ -216,10 +217,13 @@ final class VerifyModel {
         guard isOpen, picture == nil, cameraState.isOn, !isWaitingForKeys else { return }
         for text in texts { sightings[text] = (time, (sightings[text]?.count ?? 0) + 1) }
         sightings = sightings.filter { time - $0.value.last <= Self.blink }
+        // The next answer is the picture's. One beside it that's about a badge in view would pass for that.
+        if isReadingPicture { ignored.formUnion(sightings.keys) }
         ignored.formIntersection(sightings.keys)
         let current = sightings.filter { $0.value.count > 1 || judge($0.key).isAsSigned }.keys.filter { !ignored.contains($0) }
         guard !current.isEmpty else { return }
         lastSeen = time
+        pictureProblem = nil
         // In the order they had, so nothing jumps about.
         let before = shown?.source == .camera ? shown?.codes.map(\.text) ?? [] : []
         show(before.filter(current.contains) + current.filter { !before.contains($0) }.sorted(), from: .camera)
@@ -331,6 +335,7 @@ final class VerifyModel {
         isReadingPicture = true
         pictureProblem = nil
         shown = nil
+        ignored = Set(sightings.keys)
         let result: Result<(CGImage, [String]), any Error>
         do {
             result = .success(try await PictureWork.run {
@@ -382,7 +387,7 @@ final class VerifyModel {
         if capitals.hasPrefix(SignedCode.prefix), !text.hasPrefix(SignedCode.prefix) { text = capitals }
         await keys.load()
         guard isOpen else { return }
-        if picture != nil || pictureProblem != nil { clearPicture() }
+        if picture != nil || pictureProblem != nil || isReadingPicture { clearPicture() }
         ignored = Set(sightings.keys)
         lastSeen = clock()
         // Scanned again, it's read out again.
