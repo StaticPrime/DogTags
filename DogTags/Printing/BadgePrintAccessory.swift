@@ -233,7 +233,7 @@ final class BadgePrintAccessory: NSViewController, NSPrintPanelAccessorizing {
     static func note(for records: [BadgeRecord], on sides: [SideKind], in problems: ProblemCheck) -> String {
         guard !records.isEmpty else {
             return "Prints the card as it’s designed, with no one’s details."
-                + (problems.run.design.unsignedCodes(on: sides).isEmpty ? "" : " A code on it can’t be signed, so its place is left empty.")
+                + (problems.run.design.unsignedCodes(on: sides).isEmpty ? "" : " A signed code on it can’t be made, so its place is left empty.")
         }
         guard problems.isDone(records) else { return "Checking the badges…" }
         let count = problems.problems(of: records, on: sides).count

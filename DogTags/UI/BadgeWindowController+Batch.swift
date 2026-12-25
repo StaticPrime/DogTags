@@ -125,7 +125,7 @@ extension BadgeWindowController {
     static func unsignedQuestion(_ codes: [PrintAdvice], for use: ProblemsSheet.Use = .printing) -> NSAlert {
         let alert = NSAlert()
         alert.alertStyle = .warning
-        alert.messageText = codes.count == 1 ? "A code on this badge can’t be signed." : "\(codes.count.formatted()) codes on this badge can’t be signed."
+        alert.messageText = codes.count == 1 ? "A signed code on this badge can’t be made." : "\(codes.count.formatted()) signed codes on this badge can’t be made."
         alert.informativeText = codes.map(\.message).joined(separator: "\n\n")
         alert.addButton(withTitle: "Cancel")
         alert.addButton(withTitle: use.goOn)

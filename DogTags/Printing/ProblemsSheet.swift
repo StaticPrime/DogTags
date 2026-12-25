@@ -34,9 +34,9 @@ struct ProblemsSheet: View {
 
     static func heading(_ count: Int, of total: Int, for use: Use = .printing) -> String {
         if use == .exporting {
-            if total == 1 { return "This badge has a code that can’t be signed." }
-            return count == 1 ? "1 of these \(total.formatted()) badges has a code that can’t be signed."
-                : "\(count.formatted()) of these \(total.formatted()) badges have a code that can’t be signed."
+            if total == 1 { return "This badge has a signed code that can’t be made." }
+            return count == 1 ? "1 of these \(total.formatted()) badges has a signed code that can’t be made."
+                : "\(count.formatted()) of these \(total.formatted()) badges have a signed code that can’t be made."
         }
         if total == 1 { return "This badge has something missing or won’t print right." }
         return count == 1 ? "1 of these \(total.formatted()) badges has something missing or won’t print right."

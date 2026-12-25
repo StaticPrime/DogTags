@@ -789,7 +789,7 @@ enum KeysCheck {
             return (said, result)
         }
         let people = await ask(dated, dated.data.records, press: "Cancel")
-        check("an export says whose code can't be signed, and can be canceled", people.answer == .cancel && people.words.contains("1 of these 3 badges has a code that can’t be signed") && people.words.contains("Cal Reyes"),
+        check("an export says whose code can't be signed, and can be canceled", people.answer == .cancel && people.words.contains("1 of these 3 badges has a signed code that can’t be made") && people.words.contains("Cal Reyes"),
               people.words)
         check("or go on", await ask(dated, dated.data.records, press: "Export Anyway").answer == .goOn)
         check("for the people exported only", await bench.window.askAboutSignedCodes(in: run(dated), of: Array(dated.data.records.prefix(2)), on: [.front]) == .goOn)
@@ -800,11 +800,11 @@ enum KeysCheck {
         var alone = dated
         alone.data.records = []
         let design = await ask(alone, [], press: "Export Anyway")
-        check("the design alone is asked about, in an export's words", design.answer == .goOn && design.words.contains("A code on this badge can’t be signed"), design.words)
+        check("the design alone is asked about, in an export's words", design.answer == .goOn && design.words.contains("A signed code on this badge can’t be made"), design.words)
         check("printing's words stay printing's", BadgeWindowController.unsignedQuestion(alone.unsignedCodes()).buttons.map(\.title) == ["Cancel", "Print Anyway"]
               && ProblemsSheet.heading(2, of: 3).contains("won’t print right"))
-        check("the print panel says so too", BadgePrintAccessory.note(for: [], on: [.front], in: ProblemCheck(run: run(alone))).contains("can’t be signed")
-              && !BadgePrintAccessory.note(for: [], on: [.front], in: ProblemCheck(run: run(badge(people: 0)))).contains("can’t be signed"))
+        check("the print panel says so too", BadgePrintAccessory.note(for: [], on: [.front], in: ProblemCheck(run: run(alone))).contains("signed code on it can’t be made")
+              && !BadgePrintAccessory.note(for: [], on: [.front], in: ProblemCheck(run: run(badge(people: 0)))).contains("signed code on it can’t be made"))
 
         // What needs the keys waits for them.
         var done = 0
