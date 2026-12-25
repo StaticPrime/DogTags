@@ -33,6 +33,7 @@ struct InspectorView: View {
             #if DEBUG
             .onAppear {
                 InspectorDebugOptions.runIfRequested(controller)
+                InspectorArtPictures.runIfRequested(controller)
                 FieldsCheck.runIfRequested()
                 StripeCheck.runIfRequested()
             }

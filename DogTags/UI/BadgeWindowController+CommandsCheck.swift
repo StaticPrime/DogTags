@@ -349,6 +349,8 @@ extension BadgeWindowController {
         check(handler(for: #selector(copy(_:))) === self, "Copy comes to the window from the canvas")
         check(ruler.map { $0.clientView !== typing && $0.accessoryView == nil } ?? true, "the canvas keeps its own ruler")
 
+        securityRunCheck(check: check, step: step)
+
         // The toolbar
         let identifiers = window?.toolbar?.items.map(\.itemIdentifier.rawValue) ?? []
         check(identifiers.contains("InsertText") && identifiers.contains("InsertShape") && identifiers.contains("PrintBadges"),

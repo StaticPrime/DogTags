@@ -116,6 +116,7 @@ struct InspectorSelfCheck {
             Task {
                 await checkDataSections()
                 await checkPrinting()
+                await checkSecurity()
                 await checkRevertWhileTyping()
                 print("InspectorCheck: done")
                 fflush(stdout)
