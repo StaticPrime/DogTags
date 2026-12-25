@@ -12,8 +12,8 @@ import UniformTypeIdentifiers
 /// rulers, the text being typed and the menu bar's shortcuts the way the mouse and keyboard's do. Menu commands are sent
 /// from their menu items up the responder chain, as the menu sends them. Each step runs in its own turn of the run loop
 /// and ends with an empty application event, so each is its own undo step. The steps are in `+Canvas` (the card),
-/// `+Files` (pictures, saving, opening, output and templates), `+Records` (people) and `+Batch` (importing, and printing
-/// everyone).
+/// `+Files` (pictures, saving, opening, output and templates), `+Records` (people), `+Batch` (importing, and printing
+/// everyone) and `+Security` (what makes a badge hard to copy).
 ///
 /// Like a person using it, the test needs DogTags to be the active app. macOS doesn't make an app active over the one
 /// someone is using, so if another app keeps the keyboard for 10 seconds, the test stops with one failure.
@@ -103,6 +103,7 @@ enum SelfTest {
         addFileSteps(run)
         addRecordSteps(run)
         addBatchSteps(run)
+        addSecuritySteps(run)
         addCleanupSteps(run)
         DispatchQueue.main.asyncAfter(deadline: .now() + pause) { continueSteps(from: 0) }
     }
