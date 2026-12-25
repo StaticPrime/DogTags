@@ -117,7 +117,7 @@ enum RenderLayers {
         }
         guard let bounds = paintBounds(of: layer, pass: pass), !bounds.isEmpty else { return }
         if let shadow { setShadow(shadow, in: context) }
-        context.beginTransparencyLayer(in: bounds, auxiliaryInfo: nil)
+        context.beginTransparencyLayer(in: bounds, auxiliaryInfo: RenderPaint.layerInfo)
         context.saveGState()
         context.setBlendMode(.normal)
         drawContent(layer, as: part, pass: pass)

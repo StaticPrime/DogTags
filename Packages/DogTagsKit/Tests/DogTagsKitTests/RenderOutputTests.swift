@@ -87,6 +87,28 @@ import Testing
         }
     }
 
+    /// Layers that are faded, blended or shadowed as a whole are put together in the design's own colors. In a PDF's, pure blue came out lighter.
+    @Test func strongColorsAreTheSameInAPDF() throws {
+        let colors = [RGBAColor(red: 0, green: 0, blue: 1), RGBAColor(red: 1, green: 0, blue: 0), RGBAColor(red: 0, green: 1, blue: 0), RGBAColor(red: 0, green: 1, blue: 1)]
+        for color in colors {
+            func box(_ x: Double) -> Layer { RenderProbe.rectangle(color, CGRect(x: x, y: 10, width: 14, height: 30)) }
+            var shadowed = box(5)
+            shadowed.shadow = Shadow()
+            let design = RenderProbe.design([shadowed, RenderProbe.group([box(25)], opacity: 0.6), RenderProbe.group([box(45)], blendMode: .multiply), box(65)])
+            let bitmap = try #require(RenderProbe.render(design, dpi: 144)), data = CardRenderer.pdfData(of: [.front], in: design, assets: AssetStore())
+            let page = try #require(CGDataProvider(data: data as CFData).flatMap(CGPDFDocument.init)?.page(at: 1))
+            let context = try #require(CGContext(data: nil, width: bitmap.width, height: bitmap.height, bitsPerComponent: 8, bytesPerRow: 0,
+                                                 space: RenderPaint.sRGB, bitmapInfo: CardRenderer.bitmapInfo))
+            context.scaleBy(x: 2, y: 2)
+            context.drawPDFPage(page)
+            let pdf = try #require(context.makeImage().flatMap { RenderProbe.Bitmap($0, dpi: 144, bleed: 0) })
+            for x in [12.0, 32, 52, 72] {
+                let one = bitmap.at(x, 25), other = pdf.at(x, 25)
+                #expect(abs(one.red - other.red) <= 2 && abs(one.green - other.green) <= 2 && abs(one.blue - other.blue) <= 2, "\(x): \(other), not \(one)")
+            }
+        }
+    }
+
     /// See-through gradients with a stop as sharp as a cut: across, turned, and from the middle out.
     private var cutGradients: [Fill] {
         let blue = RGBAColor(red: 0.1, green: 0.2, blue: 0.8), clear = RGBAColor(red: 0.1, green: 0.2, blue: 0.8, alpha: 0)
