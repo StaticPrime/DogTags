@@ -94,6 +94,66 @@ import Testing
         #expect(side.layer(id: first.id)?.opacity == 1)
     }
 
+    /// What's in a group that isn't printed isn't either, whatever it was given itself, and it goes on being so.
+    @Test func ungroupingKeepsWhatPrintsEachLayer() {
+        func freed(_ own: PrintChannel, _ ownFallback: ChannelFallback = .leaveOut, from channel: PrintChannel, _ fallback: ChannelFallback = .leaveOut) -> Layer? {
+            var layer = F.box("A", 0, 0, 10, 10)
+            (layer.channel, layer.fallback) = (own, ownFallback)
+            var group = F.group("G", [layer, F.box("B", 20, 0, 5, 5)])
+            (group.channel, group.fallback) = (channel, fallback)
+            var side = CardSide(layers: [group])
+            side.ungroupLayers([group.id])
+            return side.layer(id: layer.id)
+        }
+        #expect(freed(.color, from: .previewOnly)?.channel == .previewOnly)
+        #expect(freed(.resinBlack, from: .previewOnly)?.channel == .previewOnly)
+        #expect(freed(.uv, from: .previewOnly)?.channel == .previewOnly)
+        #expect(freed(.resinBlack, from: .uv)?.channel == .resinBlack)
+        #expect(freed(.metallic, .printInColor, from: .color)?.fallback == .printInColor)
+        // On a printer that can't, a group's layers do what was chosen for the group.
+        let metallic = freed(.color, from: .metallic, .printInColor)
+        #expect(metallic?.channel == .metallic && metallic?.fallback == .printInColor)
+        let own = freed(.uv, from: .metallic, .printInColor)
+        #expect(own?.channel == .uv && own?.fallback == .leaveOut)
+    }
+
+    /// A layer only some people's badges have stays on theirs only.
+    @Test func ungroupingKeepsWhoALayerIsFor() {
+        let type = DataField(name: "Type"), level = DataField(name: "Level")
+        func rule(_ conditions: [(DataField, String)], _ match: VisibilityRule.Match = .all) -> VisibilityRule {
+            VisibilityRule(match: match, conditions: conditions.map { RuleCondition(field: $0.0.id, test: .equals, value: $0.1) })
+        }
+        let data = BadgeData(fields: [type, level], records: ["Visitor", "Staff"].flatMap { kind in
+            ["1", "2", "3"].map { BadgeRecord(values: [type.id: kind, level.id: $0]) }
+        })
+        /// Who a layer shows for, in a group and once it's taken apart.
+        func shown(_ own: VisibilityRule?, _ around: VisibilityRule?) -> (before: [Bool], after: [Bool]) {
+            var layer = F.box("A", 0, 0, 10, 10)
+            layer.rule = own
+            var group = F.group("G", [layer, F.box("B", 20, 0, 5, 5)])
+            group.rule = around
+            var design = BadgeDesign.blank()
+            design.data = data
+            design.front.layers = [group]
+            func shows(_ design: BadgeDesign) -> [Bool] {
+                data.records.map { record in
+                    let side = design.merged(with: record).front
+                    return side.layer(id: layer.id)?.isHidden == false && side.parent(of: layer.id)?.isHidden != true
+                }
+            }
+            let before = shows(design)
+            design.front.ungroupLayers([group.id])
+            return (before, shows(design))
+        }
+        let visitors = rule([(type, "Visitor")])
+        for (own, around) in [(nil, visitors), (visitors, nil), (rule([(level, "1")]), visitors), (rule([(level, "1")], .any), rule([(type, "Staff")], .any)), (visitors, visitors),
+                              (rule([(level, "2")]), rule([(type, "Staff"), (level, "2")])), (VisibilityRule(), visitors), (nil, nil)] as [(VisibilityRule?, VisibilityRule?)] {
+            let (before, after) = shown(own, around)
+            #expect(before == after)
+        }
+        #expect(shown(nil, visitors).after == [true, true, true, false, false, false])
+    }
+
     @Test func ungroupingAGroupAndOneInsideItTakesBothApart() {
         let a = F.box("A", 0, 0, 10, 10), b = F.box("B", 20, 5, 10, 10), c = F.box("C", 40, 0, 10, 10)
         let inner = F.group("Inner", [a, b], opacity: 0.5)

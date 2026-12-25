@@ -106,16 +106,34 @@ extension CardSide {
 }
 
 extension Layer {
-    /// The layer as it's left when `group`, the group it was in, is taken apart: looking as it did in the group. The
-    /// group's opacity multiplies into its own; a hidden or locked group leaves it hidden or locked; and where it had the
-    /// defaults, it takes the group's blend mode and print channel.
+    /// The layer as it's left when `group`, the group it was in, is taken apart: looking as it did in the group, on the same people's
+    /// badges, and printed with what it was. The group's opacity multiplies into its own; a hidden or locked group leaves it hidden or
+    /// locked; it shows when the group's rule is met too; and where it had the defaults, it takes the group's blend mode and print channel.
     public func leavingGroup(_ group: Layer) -> Layer {
         var layer = self
         layer.opacity *= group.opacity
         if group.isHidden { layer.isHidden = true }
         if group.isLocked { layer.isLocked = true }
         if layer.blendMode == .normal { layer.blendMode = group.blendMode }
-        if layer.channel == .color { layer.channel = group.channel }
+        // Nothing in a group that isn't printed was, whatever it was given itself.
+        if group.channel == .previewOnly || (layer.channel == .color && group.channel != .color) {
+            (layer.channel, layer.fallback) = (group.channel, group.fallback)
+        }
+        layer.rule = VisibilityRule.joining(layer.rule, group.rule)
         return layer
+    }
+}
+
+extension VisibilityRule {
+    /// The rule that's met when both of these are, for a layer that leaves a group. One rule can't say "this or that, and also this or
+    /// that": the layer's `own` is left as it is then.
+    static func joining(_ own: VisibilityRule?, _ group: VisibilityRule?) -> VisibilityRule? {
+        guard let group, !group.isEmpty else { return own }
+        guard let own, !own.isEmpty else { return group }
+        guard [own, group].allSatisfy({ !$0.hasUnknownParts && ($0.match == .all || $0.conditions.count == 1) }) else { return own }
+        let others = group.conditions.filter { condition in
+            !own.conditions.contains { $0.field == condition.field && $0.test == condition.test && $0.value == condition.value }
+        }
+        return others.isEmpty ? own : VisibilityRule(conditions: own.conditions + others)
     }
 }
