@@ -9,6 +9,24 @@ extension BadgeData {
     }
 }
 
+extension BadgeData {
+    /// A barcode as it's merged for a record: its value filled in, and if it's signed and expires, the person's day for that.
+    public func barcode(_ barcode: BarcodeContent, for record: BadgeRecord, context: ValueContext = ValueContext()) -> BarcodeContent {
+        barcode.merged(by: RecordReader(FieldIndex.index(for: fields), record: record, context: context, purpose: .machines))
+    }
+}
+
+extension BarcodeContent {
+    /// The barcode with a record's values in it. The reader is one for machines.
+    func merged(by reader: RecordReader) -> BarcodeContent {
+        var barcode = self
+        barcode.value = reader.merge(value)
+        // "" for someone without a day, or when the field is gone, so the code can't be mistaken for one that never expires.
+        if let expires = signing?.expires { barcode.signing?.expiry = reader.index.index(of: expires).flatMap(reader.day)?.stored ?? "" }
+        return barcode
+    }
+}
+
 /// How a barcode comes out for everyone: who it can't be made for, and whose has the finest bars.
 public struct BarcodeReport: Hashable, Sendable {
     /// One person's barcode.
@@ -24,7 +42,7 @@ public struct BarcodeReport: Hashable, Sendable {
 
     /// How many records were looked at.
     public private(set) var count = 0
-    /// How many have a value the barcode can't hold, and the first of them.
+    /// How many have a value the barcode can't hold, or that can't be signed when it's to be, and the first of them.
     public private(set) var failures = 0
     public private(set) var firstFailure: Finding?
     /// How many would print too fine to scan at the usual resolution (`BarcodeFineness.isTooFine`), and the finest of them.
@@ -33,19 +51,18 @@ public struct BarcodeReport: Hashable, Sendable {
 
     /// Looks at every record. For thousands it takes a moment, so it's for work off the main thread: it stops, and is nil, when
     /// `isCancelled` says so.
-    public init?(_ barcode: BarcodeContent, size: CGSize, data: BadgeData, context: ValueContext = ValueContext(), isCancelled: () -> Bool = { false }) {
+    public init?(_ barcode: BarcodeContent, size: CGSize, data: BadgeData, context: ValueContext = ValueContext(), keyring: SigningKeyring = .shared,
+                 isCancelled: () -> Bool = { false }) {
         let index = FieldIndex.index(for: data.fields)
-        /// Many people can share a value.
-        var known: [String: Result<BarcodeFineness, BarcodeError>] = [:]
-        var barcode = barcode
-        let template = barcode.value
+        /// Many people can share a value, and the day it expires.
+        var known: [BarcodeContent: Result<BarcodeFineness, BarcodeError>] = [:]
         for record in data.records {
             if isCancelled() { return nil }
             count += 1
-            let value = RecordReader(index, record: record, context: context, purpose: .machines).merge(template)
-            barcode.value = value
-            let outcome = known[value] ?? Result { try barcode.fineness(in: size, dotsPerInch: BarcodeFineness.usualResolution) }.mapError { $0 as? BarcodeError ?? .tooLong(barcode.symbology) }
-            known[value] = outcome
+            let barcode = barcode.merged(by: RecordReader(index, record: record, context: context, purpose: .machines))
+            let outcome = known[barcode] ?? Result { try barcode.fineness(in: size, dotsPerInch: BarcodeFineness.usualResolution, keyring: keyring) }
+                .mapError { $0 as? BarcodeError ?? .tooLong(barcode.symbology) }
+            known[barcode] = outcome
             func finding(_ reason: String, _ module: Double) -> Finding {
                 Finding(record: record.id, title: data.title(of: record, context: context), reason: reason, module: module)
             }

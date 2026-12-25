@@ -7,14 +7,29 @@ enum RenderBarcodes {
     /// Draws a barcode as a pass has it.
     static func draw(_ barcode: BarcodeContent, size: CGSize, pass: RenderPass, in context: CGContext) {
         draw(barcode, size: size, dotsPerMillimeter: pass.options.dotsPerInch.map { $0 / Units.millimetersPerInch },
-             showsProblems: pass.options.showsPlaceholders, fields: pass.fields, in: context)
+             showsProblems: pass.options.showsPlaceholders, fields: pass.fields, keyring: pass.options.keyring, in: context)
     }
 
-    /// Whether there's a code to draw: with a value that can't be encoded, not even its background is printed.
+    /// Whether there's a code to draw: with a value that can't be encoded or signed, not even its background is printed.
     static func canDraw(_ barcode: BarcodeContent, pass: RenderPass) -> Bool {
         if pass.options.showsPlaceholders { return true }
-        if case .success = RenderBarcodeCache.shared.code(barcode.value, symbology: barcode.symbology, correction: barcode.correction) { return true }
+        if case .success = printedCode(of: barcode, keyring: pass.options.keyring) { return true }
         return false
+    }
+
+    /// The code a barcode prints as, signed if it's to be.
+    private static func printedCode(of barcode: BarcodeContent, keyring: SigningKeyring) -> Result<RenderBarcode, BarcodeError> {
+        code(of: barcode) { try barcode.printedValue(with: keyring) }
+    }
+
+    /// The code for what a barcode holds. What it holds is found first, and when that can't be, neither can the code: the bare value of
+    /// one that's to be signed never gets as far as this.
+    private static func code(of barcode: BarcodeContent, holding value: () throws -> String) -> Result<RenderBarcode, BarcodeError> {
+        do {
+            return RenderBarcodeCache.shared.code(try value(), symbology: barcode.symbology, correction: barcode.correction)
+        } catch {
+            return .failure(error as? BarcodeError ?? .tooLong(barcode.symbology))
+        }
     }
 
     /// Draws a barcode in its own space, `size` in millimeters. With `dotsPerMillimeter` (the printer's), every module is a
@@ -24,12 +39,18 @@ enum RenderBarcodes {
     /// `fields` are the badge's. With them, only a token that names one gets a stand-in; other text in braces is part of the
     /// value, and drawn as it prints. Without them, any token does.
     static func draw(_ barcode: BarcodeContent, size: CGSize, dotsPerMillimeter: Double?, showsProblems: Bool, fields: FieldIndex? = nil,
-                     in context: CGContext) {
+                     keyring: SigningKeyring = .shared, in context: CGContext) {
         guard size.width > 0, size.height > 0, size.width.isFinite, size.height.isFinite else { return }
         // A design shown without a record still names its fields. A code of the right kind stands in for theirs.
         let isUnfilled = showsProblems && FieldTokens.tokens(in: barcode.value).contains { fields == nil || fields?.index(named: $0.name) != nil }
-        let value = isUnfilled ? BarcodeEncoder.sample(for: barcode.symbology) : barcode.value
-        switch RenderBarcodeCache.shared.code(value, symbology: barcode.symbology, correction: barcode.correction) {
+        let made = if isUnfilled {
+            code(of: barcode) { try barcode.standInValue(with: keyring) }
+        } else if showsProblems {
+            code(of: barcode) { try barcode.encodedValue(with: keyring) }
+        } else {
+            printedCode(of: barcode, keyring: keyring)
+        }
+        switch made {
         case let .success(code):
             draw(code, barcode: barcode, size: size, dotsPerMillimeter: dotsPerMillimeter, in: context)
         case let .failure(error):

@@ -30,7 +30,7 @@ extension BarcodeContent {
     /// with a symbol already made hardly any time.
     ///
     /// - Parameters:
-    ///   - symbol: What `BarcodeEncoder` makes of the value: a record's own, once it's merged.
+    ///   - symbol: What `BarcodeEncoder` makes of what it holds (see `encodedValue`): a record's own, once it's merged.
     ///   - scale: How much smaller than designed the card is printed (`SheetLayout.scale`).
     public func fineness(of symbol: BarcodeSymbol, in size: CGSize, dotsPerInch: Double, scale: Double = 1) -> BarcodeFineness {
         let none = BarcodeFineness(dotsPerModule: 0, moduleWidth: 0)
@@ -45,8 +45,8 @@ extension BarcodeContent {
         return BarcodeFineness(dotsPerModule: perModule, moduleWidth: layout.moduleWidth * scale)
     }
 
-    /// The same for the value as it is, which is encoded first. Throws a `BarcodeError` when it can't be.
-    public func fineness(in size: CGSize, dotsPerInch: Double, scale: Double = 1) throws -> BarcodeFineness {
-        fineness(of: try BarcodeEncoder.encode(value, as: symbology, correction: correction), in: size, dotsPerInch: dotsPerInch, scale: scale)
+    /// The same for the value as it is, which is signed, if it's to be, and encoded first. Throws a `BarcodeError` when it can't be.
+    public func fineness(in size: CGSize, dotsPerInch: Double, scale: Double = 1, keyring: SigningKeyring = .shared) throws -> BarcodeFineness {
+        fineness(of: try symbol(with: keyring), in: size, dotsPerInch: dotsPerInch, scale: scale)
     }
 }

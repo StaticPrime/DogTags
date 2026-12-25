@@ -3,7 +3,7 @@ import Foundation
 /// Something about a record that would print wrong.
 public struct RecordProblem: Hashable, Sendable {
     public enum Kind: Hashable, Sendable {
-        /// A barcode that can't be made of the record's value.
+        /// A barcode that can't be made of the record's value, or can't be signed, so its place is left empty.
         case barcode(BarcodeError)
         /// A barcode whose bars or squares would print too fine to scan (see `BarcodeFineness.isTooFine`).
         case barcodeTooFine
@@ -53,10 +53,10 @@ extension BadgeDesign {
     /// With the badge's `assets`, a person's picture that isn't among them (a damaged file's) is found too.
     ///
     /// With the printer's resolution in `dotsPerInch`, so are barcodes it would print too fine to scan; `scale` is how much
-    /// smaller than designed the card is printed (`SheetLayout.scale`).
+    /// smaller than designed the card is printed (`SheetLayout.scale`). Signed codes are made with the keys in `keyring`.
     public func problems(for record: BadgeRecord, on sides: [SideKind]? = nil, context: ValueContext = ValueContext(),
-                         assets: AssetStore? = nil, dotsPerInch: Double? = nil, scale: Double = 1) -> [RecordProblem] {
-        var finder = ProblemFinder(data: data, record: record, context: context, assets: assets, dotsPerInch: dotsPerInch, scale: scale)
+                         assets: AssetStore? = nil, dotsPerInch: Double? = nil, scale: Double = 1, keyring: SigningKeyring = .shared) -> [RecordProblem] {
+        var finder = ProblemFinder(data: data, record: record, context: context, assets: assets, dotsPerInch: dotsPerInch, scale: scale, keyring: keyring)
         for side in self.sides where sides?.contains(side) ?? true { finder.look(through: self[side], on: side) }
         if let stripe, sides?.isEmpty != true { finder.check(stripe, on: stripeSide) }
         return finder.problems
@@ -76,6 +76,7 @@ struct ProblemFinder {
     /// Nil when the printer isn't known.
     let dotsPerInch: Double?
     let scale: Double
+    let keyring: SigningKeyring
     var problems: [RecordProblem] = []
     /// The side's background, and the layers drawn on it so far, which can be behind a barcode.
     private var background = Fill.none
@@ -83,12 +84,14 @@ struct ProblemFinder {
     /// Worked out when there's a problem to name it in.
     private lazy var title = data.title(of: merger.record, context: context)
 
-    init(data: BadgeData, record: BadgeRecord, context: ValueContext, assets: AssetStore? = nil, dotsPerInch: Double? = nil, scale: Double = 1) {
+    init(data: BadgeData, record: BadgeRecord, context: ValueContext, assets: AssetStore? = nil, dotsPerInch: Double? = nil, scale: Double = 1,
+         keyring: SigningKeyring = .shared) {
         self.data = data
         self.context = context
         self.assets = assets
         self.dotsPerInch = dotsPerInch.flatMap { $0 > 0 && $0.isFinite ? $0 : nil }
         self.scale = scale > 0 && scale.isFinite ? scale : 1
+        self.keyring = keyring
         merger = RecordMerger(data, record: record, context: context)
     }
 
@@ -192,9 +195,9 @@ struct ProblemFinder {
     }
 
     private mutating func check(_ barcode: BarcodeContent, of layer: Layer, on side: SideKind, isBlended: Bool) {
-        let value = merger.code.merge(barcode.value)
+        let own = barcode.merged(by: merger.code)
         do {
-            let symbol = try BarcodeEncoder.encode(value, as: barcode.symbology, correction: barcode.correction)
+            let symbol = try own.symbol(with: keyring)
             if let dotsPerInch {
                 let size = CGSize(width: layer.placement.width, height: layer.placement.height)
                 if barcode.fineness(of: symbol, in: size, dotsPerInch: dotsPerInch, scale: scale).isTooFine {
@@ -210,13 +213,28 @@ struct ProblemFinder {
             checkTokens(in: barcode.value, includingEmpty: true, of: layer, on: side)
         } catch {
             checkTokens(in: barcode.value, includingEmpty: false, of: layer, on: side)
-            let error = error as? BarcodeError ?? .unsupportedCharacters(value.shortened(to: 40), barcode.symbology)
+            let error = error as? BarcodeError ?? .unsupportedCharacters(own.value.shortened(to: 40), barcode.symbology)
             let message = switch error {
             case .empty: "\(title)’s \(barcode.symbology.title) has no value."
+            case let .cannotSign(problem): unsigned(barcode, problem)
             default: "\(title)’s barcode can’t be made. \(error.localizedDescription)"
             }
             add(.barcode(error), message, layer, side)
         }
+    }
+
+    /// Why someone's code is left off their badge, and what to do about it.
+    private mutating func unsigned(_ barcode: BarcodeContent, _ problem: BarcodeError.SigningProblem) -> String {
+        var reason = BarcodeError.cannotSign(problem).localizedDescription, remedy = problem.remedy
+        if problem == .noExpiry, let expires = barcode.signing?.expires {
+            if let field = data.field(id: expires) {
+                reason = "There’s no date in \(field.name.shortened(to: 40)) for it to expire."
+            } else {
+                reason = "The field with the day it expires isn’t in the badge any more."
+                remedy = "Choose another for the barcode, or let the code be good forever."
+            }
+        }
+        return "\(title)’s \(barcode.symbology.title) can’t be signed, so it’s left off the badge. \(reason) \(remedy)"
     }
 
     /// The least difference in light between the bars and what's behind them that scanners are made to read: the symbol contrast

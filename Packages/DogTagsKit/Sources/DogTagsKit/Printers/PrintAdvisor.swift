@@ -5,15 +5,24 @@ extension BadgeDesign {
     /// What to know before printing the design on a printer, each thing once.
     ///
     /// Give it a badge merged with a record to leave out what that person's doesn't show. In a design that isn't, a layer with a rule
-    /// is looked at like any other: it shows for someone. A printer that isn't known gets only what's true of all of them.
-    public func advice(for profile: PrinterProfile, choices: PrinterChoices, sides: [SideKind]? = nil) -> [PrintAdvice] {
+    /// is looked at like any other: it shows for someone. A printer that isn't known gets only what's true of all of them. Signed codes are
+    /// made with the keys in `keyring`.
+    public func advice(for profile: PrinterProfile, choices: PrinterChoices, sides: [SideKind]? = nil, keyring: SigningKeyring = .shared) -> [PrintAdvice] {
         // Of a printer whose driver says nothing about sides, it isn't said that it can't turn cards over.
         advice(for: profile, plan: profile.plan(for: choices, sides: sides ?? self.sides),
-               turnsCards: profile.printsBothSides(with: choices) || !profile.knowsHowSidesPrint, sides: sides)
+               turnsCards: profile.printsBothSides(with: choices) || !profile.knowsHowSidesPrint, sides: sides, keyring: keyring)
     }
 
-    func advice(for profile: PrinterProfile, plan: CardPlan?, turnsCards: Bool, sides: [SideKind]? = nil) -> [PrintAdvice] {
-        PrintAdvisor(design: self, profile: profile, plan: plan, turnsCards: turnsCards, sides: self.sides.filter { sides?.contains($0) ?? true }).all
+    /// The codes that would be left empty on the design as it is, printed or exported on any printer, because they can't be signed; none
+    /// when all is well. For a badge with people in it, `problems(for:)` says it of each of them.
+    public func unsignedCodes(on sides: [SideKind]? = nil, keyring: SigningKeyring = .shared) -> [PrintAdvice] {
+        PrintAdvisor(design: self, profile: PrinterProfile(name: ""), plan: nil, turnsCards: true, sides: self.sides.filter { sides?.contains($0) ?? true },
+                     keyring: keyring).unsignedCodes
+    }
+
+    func advice(for profile: PrinterProfile, plan: CardPlan?, turnsCards: Bool, sides: [SideKind]? = nil, keyring: SigningKeyring = .shared) -> [PrintAdvice] {
+        PrintAdvisor(design: self, profile: profile, plan: plan, turnsCards: turnsCards, sides: self.sides.filter { sides?.contains($0) ?? true },
+                     keyring: keyring).all
     }
 }
 
@@ -25,6 +34,7 @@ struct PrintAdvisor {
     /// Whether the printer turns cards over by itself.
     let turnsCards: Bool
     let sides: [SideKind]
+    var keyring = SigningKeyring.shared
 
     /// A layer that isn't a group, as it's printed.
     private struct Part {
@@ -46,7 +56,7 @@ struct PrintAdvisor {
     var all: [PrintAdvice] {
         [cardSize, turning, stripe].compactMap(\.self) + sides.flatMap { side in
             let parts = parts(of: side), printed = parts.filter(\.isPrinted)
-            return special(parts, side) + ribbon(printed, side) + zones(printed, side) + [fine(printed, side), edge(printed, side), black(printed, side)].compactMap(\.self)
+            return special(parts, side) + ribbon(printed, side) + zones(printed, side) + unsigned(printed, side) + [fine(printed, side), edge(printed, side), black(printed, side)].compactMap(\.self)
         }
     }
 
@@ -209,6 +219,28 @@ struct PrintAdvisor {
     /// Whether a layer puts nothing on the card where it is: a white box.
     private static func isBare(_ layer: Layer) -> Bool { colors(of: layer)?.allSatisfy(RenderInk.isBare) ?? false }
 
+    // MARK: Signed codes
+
+    var unsignedCodes: [PrintAdvice] { sides.flatMap { side in unsigned(parts(of: side).filter(\.isPrinted), side) } }
+
+    /// The codes left empty because they can't be signed.
+    private func unsigned(_ parts: [Part], _ side: SideKind) -> [PrintAdvice] {
+        parts.compactMap { part in
+            guard let barcode = part.layer.barcode, barcode.signing != nil else { return nil }
+            do {
+                _ = try barcode.printedValue(with: keyring)
+                return nil
+            } catch BarcodeError.cannotSign(let problem) {
+                var reason = "\(BarcodeError.cannotSign(problem).localizedDescription) \(problem.remedy)"
+                if problem == .noExpiry, barcode.signing?.expiry == nil { reason = "The day it expires comes from a person’s record, and the design by itself has none." }
+                return PrintAdvice(side: side, layer: part.layer.id, kind: .cannotSign,
+                                   message: "\(Self.name(part.layer)) can’t be signed, so its place is left empty. \(reason)")
+            } catch {
+                return nil
+            }
+        }
+    }
+
     // MARK: Fineness
 
     /// The smallest type that prints clearly, in dots to its em, and in points however fine the dots are.
@@ -232,7 +264,8 @@ struct PrintAdvisor {
             case let .barcode(barcode):
                 // One that takes its value from a record is looked at with each person's (`BadgeDesign.problems`).
                 guard FieldTokens.tokens(in: barcode.value).isEmpty else { return false }
-                return (try? barcode.fineness(in: CGSize(width: layer.placement.width, height: layer.placement.height), dotsPerInch: dots))?.isTooFine ?? false
+                let size = CGSize(width: layer.placement.width, height: layer.placement.height)
+                return (try? barcode.fineness(in: size, dotsPerInch: dots, keyring: keyring))?.isTooFine ?? false
             // PLACEHOLDER (patterns worker, microtext worker): lines too thin and type too small for the printer's dots.
             case .image, .placeholder, .pattern, .microtext, .group:
                 return false

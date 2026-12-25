@@ -10,18 +10,18 @@ extension BarcodeContent {
     static let usualModule = 0.4
 
     /// How wide the narrowest bar (or one square) is when the code for `value` fills a frame, in millimeters. The value is the
-    /// record's own, with nothing left to fill in. Throws when it can't be encoded.
-    public func moduleWidth(for value: String, in size: CGSize) throws -> Double {
+    /// record's own, with nothing left to fill in, and is signed here if the barcode is. Throws when it can't be encoded.
+    public func moduleWidth(for value: String, in size: CGSize, keyring: SigningKeyring = .shared) throws -> Double {
         // Not through the cache the canvas draws from, which thousands of records' codes would push the card's own out of.
-        let symbol = try BarcodeEncoder.encode(value, as: symbology, correction: correction)
+        let symbol = try holding(value).symbol(with: keyring)
         return RenderBarcodeLayout(symbol, size: size, showsText: showsText, includesQuietZone: includesQuietZone, captionWidths: [], dots: nil).moduleWidth
     }
 
     /// A good size for a new barcode of `value`, no larger than `space`, in millimeters. A value that can't be encoded is sized
-    /// as its kind's sample.
-    public func usualSize(for value: String, within space: CGSize) -> CGSize {
-        guard let symbol = (try? BarcodeEncoder.encode(value, as: symbology, correction: correction))
-            ?? (try? BarcodeEncoder.encode(BarcodeEncoder.sample(for: symbology), as: symbology, correction: correction)) else {
+    /// as its kind's sample, and one to be signed with a key that isn't here has the room a signature takes.
+    public func usualSize(for value: String, within space: CGSize, keyring: SigningKeyring = .shared) -> CGSize {
+        guard let symbol = (try? holding(value).symbol(with: keyring))
+            ?? (try? BarcodeEncoder.encode(sampleOfItsLength(for: value), as: symbology, correction: correction)) else {
             return CGSize(width: min(20, space.width), height: min(20, space.height))
         }
         let zone = includesQuietZone ? symbol.quietZone : .init(all: 0)
@@ -37,6 +37,23 @@ extension BarcodeContent {
         let module = max(Self.usualModule, min(16 / max(columns, rows), 1))
         let fit = min(1, space.width / (columns * module), space.height / (rows * module))
         return CGSize(width: (columns * module * fit * 2).rounded(.down) / 2, height: (rows * module * fit * 2).rounded(.down) / 2)
+    }
+}
+
+private extension BarcodeContent {
+    func holding(_ value: String) -> BarcodeContent {
+        var barcode = self
+        barcode.value = value
+        return barcode
+    }
+
+    /// Something to go by where the value itself can't be encoded.
+    func sampleOfItsLength(for value: String) -> String {
+        let sample = BarcodeEncoder.sample(for: symbology)
+        guard signing != nil, symbology.canBeSigned else { return sample }
+        let isUsual = !value.isEmpty && value.utf8.count <= SignedCode.longestValue
+        return SignedCode.text([UInt8](repeating: 0x5A, count: SignedCode.headerLength) + Array((isUsual ? value : sample).utf8),
+                               signature: [UInt8](repeating: 0x5A, count: SignedCode.signatureLength))
     }
 }
 

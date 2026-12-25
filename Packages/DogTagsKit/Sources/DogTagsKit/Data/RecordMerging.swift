@@ -128,10 +128,8 @@ struct RecordMerger {
         case var .text(content):
             content.string = text.merge(content.string)
             layer.content = .text(content)
-        case var .barcode(content):
-            content.value = code.merge(content.value)
-            if let expires = content.signing?.expires { content.signing?.expiry = code.index.index(of: expires).flatMap(code.day)?.stored ?? "" }
-            layer.content = .barcode(content)
+        case let .barcode(content):
+            layer.content = .barcode(content.merged(by: code))
         case var .pattern(content):
             if content.kind.hasWords { content.string = text.merge(content.string) }
             layer.content = .pattern(content)

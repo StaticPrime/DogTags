@@ -21,6 +21,8 @@ public struct PrintAdvice: Hashable, Identifiable, Sendable {
         case needsTurning
         /// The stripe has data and nothing here can write it with this printer.
         case stripeNotWritten
+        /// A barcode that's to be signed and can't be, so its place is left empty.
+        case cannotSign
     }
 
     public var side: SideKind?
