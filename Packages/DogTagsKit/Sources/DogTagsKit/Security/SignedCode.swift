@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 // Signed barcodes: a code holds its value and a signature made with a private key that only the badge's maker has. Anyone with the public
@@ -10,6 +11,9 @@ public struct SigningKeyID: Hashable, Codable, Sendable, RawRepresentable, Custo
 
     public init(rawValue: String) { self.rawValue = rawValue }
 
+    /// The id of a key, from its public half.
+    public init(publicKey: Data) { self.init(bytes: SHA256.hash(data: publicKey).prefix(Self.length)) }
+
     public init(from decoder: Decoder) throws { rawValue = try decoder.singleValueContainer().decode(String.self) }
 
     public func encode(to encoder: Encoder) throws {
@@ -20,6 +24,30 @@ public struct SigningKeyID: Hashable, Codable, Sendable, RawRepresentable, Custo
     /// In groups of four, to read aloud and compare: "3F2A 91C0 …".
     public var description: String {
         stride(from: 0, to: rawValue.count, by: 4).map { String(rawValue.dropFirst($0).prefix(4)) }.joined(separator: " ")
+    }
+
+    // MARK: Bytes
+
+    /// How many bytes it is in a code.
+    static let length = 8
+
+    init(bytes: some Sequence<UInt8>) {
+        let digits = Array("0123456789abcdef".utf8)
+        rawValue = String(decoding: bytes.flatMap { [digits[Int($0 >> 4)], digits[Int($0 & 15)]] }, as: UTF8.self)
+    }
+
+    /// Nil for one that isn't written as ids are, as a damaged file's may not be.
+    var bytes: [UInt8]? {
+        guard rawValue.utf8.count == Self.length * 2 else { return nil }
+        let digits = rawValue.utf8.compactMap { digit -> UInt8? in
+            switch digit {
+            case UInt8(ascii: "0")...UInt8(ascii: "9"): digit - UInt8(ascii: "0")
+            case UInt8(ascii: "a")...UInt8(ascii: "f"): digit - UInt8(ascii: "a") + 10
+            default: nil
+            }
+        }
+        guard digits.count == Self.length * 2 else { return nil }
+        return stride(from: 0, to: digits.count, by: 2).map { digits[$0] << 4 | digits[$0 + 1] }
     }
 }
 
@@ -72,6 +100,81 @@ public struct SignedCode: Hashable, Sendable {
         self.expiry = expiry
     }
 }
+
+// MARK: Writing and reading
+
+extension SignedCode {
+    /// The longest text that's read as a signed code, in characters. None is made longer, so every one that's printed can be checked.
+    public static let longestText = 4096
+    /// The most bytes of UTF-8 a value can be for its text to come to no more than that.
+    public static let longestValue = (longestText - prefix.utf8.count) / 3 * 2 - headerLength - signatureLength
+
+    /// The first and last days a code can expire, as records keep them.
+    public static let firstExpiry = CivilDate(daysSince1970: dayZero + 1)?.stored ?? "", lastExpiry = CivilDate(daysSince1970: dayZero + 0xFFFF)?.stored ?? ""
+
+    static let headerLength = SigningKeyID.length + 2, signatureLength = 64
+    /// January 1, 2000, which days are counted from.
+    private static let dayZero = 10_957
+    /// What's signed starts with this, so nothing signed with the key for any other use can pass for a code.
+    private static let purpose = Array("DogTags signed code 1\n".utf8)
+
+    /// All of a code's bytes but its signature.
+    func unsignedBytes() throws -> [UInt8] {
+        guard !value.isEmpty else { throw BarcodeError.empty }
+        // QR codes hold the most of any kind.
+        guard value.utf8.count <= Self.longestValue else { throw BarcodeError.tooLong(.qr) }
+        guard let id = key.bytes else { throw BarcodeError.cannotSign(.noKey("")) }
+        var days = 0
+        if let expiry {
+            guard let day = CivilDate(stored: expiry) else { throw BarcodeError.cannotSign(.noExpiry) }
+            days = day.daysSince1970 - Self.dayZero
+            guard (1...0xFFFF).contains(days) else { throw BarcodeError.cannotSign(.expiryOutOfRange(expiry)) }
+        }
+        return id + [UInt8(days >> 8), UInt8(days & 0xFF)] + Array(value.utf8)
+    }
+
+    /// What's signed, for a code's bytes without their signature.
+    static func message(for unsigned: some Sequence<UInt8>) -> Data { Data(purpose + unsigned) }
+
+    static func text(_ unsigned: [UInt8], signature: some Sequence<UInt8>) -> String {
+        prefix + String(decoding: Base45.encode(unsigned + signature), as: UTF8.self)
+    }
+
+    /// What a scanned text is, before its signature is checked.
+    enum Reading {
+        case signed(SignedCode, message: Data, signature: Data)
+        case unreadable
+        /// The text, without any space around it.
+        case notSigned(String)
+    }
+
+    static func read(_ scanned: String) -> Reading {
+        // Base 45 has a space in it, but no text ends in one: a last character is never worth more than 32, and a space is 36.
+        let text = scanned.trimmed
+        guard let version = version(of: text) else { return .notSigned(text) }
+        guard version == prefix, text.utf8.count <= longestText, let bytes = Base45.decode(text.utf8.dropFirst(prefix.utf8.count)),
+              bytes.count > headerLength + signatureLength else { return .unreadable }
+        let unsigned = bytes.dropLast(signatureLength), written = unsigned.dropFirst(headerLength)
+        let value = String(decoding: written, as: UTF8.self)
+        // Anything in it that isn't UTF-8 would have been replaced.
+        guard value.utf8.elementsEqual(written) else { return .unreadable }
+        let days = Int(bytes[SigningKeyID.length]) << 8 | Int(bytes[SigningKeyID.length + 1])
+        let code = SignedCode(key: SigningKeyID(bytes: bytes.prefix(SigningKeyID.length)), value: value,
+                              expiry: days == 0 ? nil : CivilDate(daysSince1970: dayZero + days)?.stored)
+        return .signed(code, message: message(for: unsigned), signature: Data(bytes.suffix(signatureLength)))
+    }
+
+    /// What a text starts with when it's a signed code of this version or another: "DT1:", "DT12:".
+    private static func version(of text: String) -> String? {
+        let start = text.utf8.prefix(6)
+        guard start.starts(with: "DT".utf8), let colon = start.firstIndex(of: UInt8(ascii: ":")) else { return nil }
+        let number = start[..<colon].dropFirst(2)
+        guard !number.isEmpty, number.allSatisfy({ (UInt8(ascii: "0")...UInt8(ascii: "9")).contains($0) }) else { return nil }
+        return String(decoding: start[...colon], as: UTF8.self)
+    }
+}
+
+// MARK: Checking
 
 /// What checking a scanned code found.
 public enum CodeCheck: Hashable, Sendable {

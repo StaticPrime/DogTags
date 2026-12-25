@@ -80,6 +80,17 @@ public enum BarcodeError: Error, LocalizedError, Hashable, Sendable {
         case kind(Symbology)
         /// The day it's to expire isn't a date.
         case noExpiry
+        /// The day it's to expire, as records keep it, is one that a signed code has no room for.
+        case expiryOutOfRange(String)
+
+        /// What to do about it, as a sentence.
+        public var remedy: String {
+            switch self {
+            case .noKey: "Restore the key from its backup in File ▸ Signing Keys, or choose another for the barcode."
+            case .kind: "Make it a QR Code, or don’t sign it."
+            case .noExpiry, .expiryOutOfRange: "Put the date right, or let the code be good forever."
+            }
+        }
     }
 
     public var errorDescription: String? {
@@ -89,9 +100,13 @@ public enum BarcodeError: Error, LocalizedError, Hashable, Sendable {
         case let .wrongLength(expected, symbology): "\(symbology.title) needs \(expected)."
         case let .wrongCheckDigit(expected, symbology): "The check digit is wrong: \(symbology.title) expects \(expected)."
         case let .tooLong(symbology): "The value is too long for \(symbology.title)."
-        case let .cannotSign(.noKey(name)): name.isEmpty ? "The key it’s signed with isn’t on this Mac." : "The key “\(name)” that signs it isn’t on this Mac."
-        case let .cannotSign(.kind(symbology)): "\(symbology.title) can’t hold a signature."
+        // True as well of a Mac that has the key's public half, and can check codes with it.
+        case let .cannotSign(.noKey(name)):
+            name.trimmed.isEmpty ? "This Mac can’t sign with the key it’s set to use." : "This Mac can’t sign with the key “\(name.shortened(to: 40))”."
+        case let .cannotSign(.kind(symbology)): "\(symbology.title) has no room for a signature."
         case .cannotSign(.noExpiry): "There’s no date for it to expire."
+        case let .cannotSign(.expiryOutOfRange(day)):
+            "It can’t expire on \(day): a signed code’s last day is from \(SignedCode.firstExpiry) to \(SignedCode.lastExpiry)."
         }
     }
 
