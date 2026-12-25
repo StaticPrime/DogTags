@@ -38,8 +38,8 @@ enum RenderPaint {
     /// Fills `path` with `fill`. Gradients run across `frame`: a linear one in its direction from edge to edge, a
     /// radial one from its center out to the frame's farthest corner, stretched to the frame's proportions. Both carry
     /// their end colors on past the frame, into the bleed say.
-    /// A hologram's colors run across it too, and move with the light.
-    static func fill(_ fill: Fill, path: CGPath, frame: CGRect, light: RenderLight = .room, in context: CGContext) {
+    /// A hologram's colors run across it too, and move with the light. `isScreen` says the context is a window's or a bitmap's.
+    static func fill(_ fill: Fill, path: CGPath, frame: CGRect, light: RenderLight = .room, isScreen: Bool = false, in context: CGContext) {
         switch fill {
         case .none:
             return
@@ -51,7 +51,7 @@ enum RenderPaint {
             context.saveGState()
             context.addPath(path)
             context.clip()
-            drawGradient(fill, gradient: gradient, frame: frame, in: context)
+            drawGradient(fill, gradient: gradient, frame: frame, isScreen: isScreen, in: context)
             context.restoreGState()
         case let .iridescent(iridescence):
             context.saveGState()
@@ -62,11 +62,11 @@ enum RenderPaint {
         }
     }
 
-    /// Paints `gradient` over the whole clip, laid out across `frame`.
-    static func drawGradient(_ fill: Fill, gradient: Gradient, frame: CGRect, in context: CGContext) {
+    /// Paints `gradient` over the whole clip, laid out across `frame`. `isScreen` says the context is a window's or a bitmap's.
+    static func drawGradient(_ fill: Fill, gradient: Gradient, frame: CGRect, isScreen: Bool = false, in context: CGContext) {
         // A PDF's gradients have no alpha of their own: Core Graphics leaves it out, and a color that fades to nothing would come out black. So
-        // anywhere but in a bitmap, a see-through one is painted opaque through a small picture of its alpha.
-        if context.data == nil, gradient.stops.contains(where: { !RenderInk.isOpaque($0.color.alpha) }) {
+        // in anything that may be one, a see-through gradient is painted opaque through a small picture of its alpha.
+        if !isScreen, context.data == nil, gradient.stops.contains(where: { !RenderInk.isOpaque($0.color.alpha) }) {
             context.saveGState()
             defer { context.restoreGState() }
             if clipToAlpha(of: fill, gradient: gradient, frame: frame, in: context) {
@@ -77,20 +77,58 @@ enum RenderPaint {
         drawStops(fill, gradient: gradient, frame: frame, in: context)
     }
 
+    /// What a picture of a gradient's alpha is made from.
+    private struct AlphaMask: Hashable {
+        var isRadial: Bool
+        /// Each stop's place and alpha, in the gradient's order.
+        var stops: [[Double]]
+        var angle: Double
+        var center: [Double]
+        var frame: CGRect
+        var area: CGRect
+        var width: Int
+        var height: Int
+    }
+
+    /// The pictures of alpha drawn lately. The pages of a PDF that are drawn through the same picture share one copy of it.
+    private static let alphaMasks = RecentCache<AlphaMask, CGImage>(costLimit: 32 * 1024 * 1024, countLimit: 128)
+
     /// Clips to how solid `gradient` is from place to place.
     ///
     /// - Returns: Whether it could.
     private static func clipToAlpha(of fill: Fill, gradient: Gradient, frame: CGRect, in context: CGContext) -> Bool {
-        let area = context.boundingBoxOfClipPath, isEven = Set(gradient.stops.map(\.color.alpha)).count == 1, size = isEven ? 1 : 256
-        guard !area.isInfinite, area.width > 0, area.height > 0,
-              let mask = CGContext(data: nil, width: size, height: size, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceGray(),
-                                   bitmapInfo: CGImageAlphaInfo.none.rawValue) else { return false }
-        mask.scaleBy(x: CGFloat(size) / area.width, y: CGFloat(size) / area.height)
-        mask.translateBy(x: -area.minX, y: -area.minY)
-        drawStops(fill, gradient: gradient.recolored { RGBAColor(white: 1, alpha: $0.alpha) }, frame: frame, in: mask)
-        guard let image = mask.makeImage() else { return false }
+        let clip = context.boundingBoxOfClipPath, isRadial = if case .radialGradient = fill { true } else { false }
+        guard !clip.isInfinite, clip.width > 0, clip.height > 0 else { return false }
+        // A linear gradient only changes along its direction, so its picture is a thin strip laid that way, and can be fine enough for a
+        // sharp stop. It reaches past the clip: if they ended together, soft edges would be covered twice and come out paler.
+        let turn = CGAffineTransform(rotationAngle: isRadial ? 0 : radians(gradient.angle))
+        let area = clip.insetBy(dx: -0.5 - clip.width / 32, dy: -0.5 - clip.height / 32).applying(turn.inverted())
+        let isEven = Set(gradient.stops.map(\.color.alpha)).count == 1, across = isRadial ? (hasSharpAlpha(gradient) ? 2048 : 256) : 4096
+        let key = AlphaMask(isRadial: isRadial, stops: gradient.stops.map { [$0.location, $0.color.alpha] }, angle: gradient.angle,
+                            center: [gradient.centerX, gradient.centerY], frame: frame, area: area, width: isEven ? 1 : across, height: isEven || !isRadial ? 1 : across)
+        guard let image = alphaMasks[key] ?? alphaMask(key, of: fill, gradient: gradient, turn: turn) else { return false }
+        context.concatenate(turn)
         context.clip(to: area, mask: image)
+        context.concatenate(turn.inverted())
         return true
+    }
+
+    private static func alphaMask(_ key: AlphaMask, of fill: Fill, gradient: Gradient, turn: CGAffineTransform) -> CGImage? {
+        guard let mask = CGContext(data: nil, width: key.width, height: key.height, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceGray(),
+                                   bitmapInfo: CGImageAlphaInfo.none.rawValue) else { return nil }
+        mask.scaleBy(x: CGFloat(key.width) / key.area.width, y: CGFloat(key.height) / key.area.height)
+        mask.translateBy(x: -key.area.minX, y: -key.area.minY)
+        mask.concatenate(turn.inverted())
+        drawStops(fill, gradient: gradient.recolored { RGBAColor(white: 1, alpha: $0.alpha) }, frame: key.frame, in: mask)
+        guard let image = mask.makeImage() else { return nil }
+        alphaMasks.keep(image, for: key, cost: image.bytesPerRow * image.height)
+        return image
+    }
+
+    /// Whether the gradient's alpha changes within a small part of its length.
+    private static func hasSharpAlpha(_ gradient: Gradient) -> Bool {
+        let stops = gradient.stops.sorted { $0.location < $1.location }
+        return zip(stops, stops.dropFirst()).contains { $1.location - $0.location < 0.1 && $0.color.alpha != $1.color.alpha }
     }
 
     private static func drawStops(_ fill: Fill, gradient: Gradient, frame: CGRect, in context: CGContext) {
@@ -124,11 +162,13 @@ enum RenderPaint {
     /// Where a linear gradient at `angle` degrees (0 left to right, 90 top to bottom, y running down) starts and ends,
     /// so its ends touch the frame's farthest corners.
     static func linearEnds(angle: Double, frame: CGRect) -> (start: CGPoint, end: CGPoint) {
-        let radians = (angle.isFinite ? angle : 90) * .pi / 180
+        let radians = radians(angle)
         let dx = cos(radians), dy = sin(radians)
         let half = (abs(dx) * frame.width + abs(dy) * frame.height) / 2
         return (CGPoint(x: frame.midX - dx * half, y: frame.midY - dy * half), CGPoint(x: frame.midX + dx * half, y: frame.midY + dy * half))
     }
+
+    private static func radians(_ angle: Double) -> Double { (angle.isFinite ? angle : 90) * .pi / 180 }
 
     /// The gradient's stops in order, or nil when there are fewer than two.
     static func cgGradient(_ gradient: Gradient) -> CGGradient? {

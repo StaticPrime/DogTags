@@ -77,22 +77,22 @@ enum RenderShapes {
     // MARK: Drawing
 
     /// Draws a shape layer's content in its own space: the fill, then the stroke over it. A line is only stroked;
-    /// without a stroke it's drawn 1 point wide in its fill.
-    static func draw(_ shape: ShapeContent, size: CGSize, light: RenderLight = .room, in context: CGContext) {
+    /// without a stroke it's drawn 1 point wide in its fill. `isScreen` says the context is a window's or a bitmap's.
+    static func draw(_ shape: ShapeContent, size: CGSize, light: RenderLight = .room, isScreen: Bool = false, in context: CGContext) {
         let path = path(for: shape, size: size)
         if shape.kind == .line {
-            drawLine(shape, path: path, size: size, light: light, in: context)
+            drawLine(shape, path: path, size: size, light: light, isScreen: isScreen, in: context)
             return
         }
         guard size.width > 0, size.height > 0 else { return }
         let frame = CGRect(origin: .zero, size: size)
-        RenderPaint.fill(shape.fill, path: path, frame: frame, light: light, in: context)
+        RenderPaint.fill(shape.fill, path: path, frame: frame, light: light, isScreen: isScreen, in: context)
         if let stroke = shape.stroke {
             RenderPaint.stroke(stroke, path: path, in: context, join: shape.kind == .ellipse ? .round : .miter)
         }
     }
 
-    private static func drawLine(_ shape: ShapeContent, path: CGPath, size: CGSize, light: RenderLight, in context: CGContext) {
+    private static func drawLine(_ shape: ShapeContent, path: CGPath, size: CGSize, light: RenderLight, isScreen: Bool, in context: CGContext) {
         guard size.width > 0 else { return }
         if let stroke = shape.stroke {
             RenderPaint.stroke(stroke, path: path, in: context)
@@ -114,7 +114,7 @@ enum RenderShapes {
             let frame = size.height > 0 ? CGRect(origin: .zero, size: size) : outline
             // Well past the line, which is clipped to already: clipped twice, its soft edges would come out paler.
             let around = outline.insetBy(dx: -1, dy: -1)
-            RenderPaint.fill(shape.fill, path: CGPath(rect: around, transform: nil), frame: frame, light: light, in: context)
+            RenderPaint.fill(shape.fill, path: CGPath(rect: around, transform: nil), frame: frame, light: light, isScreen: isScreen, in: context)
             context.restoreGState()
         }
     }

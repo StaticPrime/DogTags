@@ -87,6 +87,67 @@ import Testing
         }
     }
 
+    /// See-through gradients with a stop as sharp as a cut: across, turned, and from the middle out.
+    private var cutGradients: [Fill] {
+        let blue = RGBAColor(red: 0.1, green: 0.2, blue: 0.8), clear = RGBAColor(red: 0.1, green: 0.2, blue: 0.8, alpha: 0)
+        let stops = [(blue, 0.0), (blue, 0.5), (clear, 0.5), (clear, 1.0)].map { GradientStop(color: $0.0, location: $0.1) }
+        return [.linearGradient(Gradient(stops: stops, angle: 0)), .linearGradient(Gradient(stops: stops, angle: 37)), .radialGradient(Gradient(stops: stops))]
+    }
+
+    /// A PDF paints a see-through gradient through a picture of its alpha, which mustn't be so coarse that a sharp stop is a blur.
+    @Test func aSharpStopIsSharpInAPDF() throws {
+        for (index, fill) in cutGradients.enumerated() {
+            let design = RenderProbe.design([], background: fill)
+            let bitmap = try #require(RenderProbe.render(design, dpi: 720)), data = CardRenderer.pdfData(of: [.front], in: design, assets: AssetStore())
+            let page = try #require(CGDataProvider(data: data as CFData).flatMap(CGPDFDocument.init)?.page(at: 1))
+            let context = try #require(CGContext(data: nil, width: bitmap.width, height: bitmap.height, bitsPerComponent: 8, bytesPerRow: 0,
+                                                 space: RenderPaint.sRGB, bitmapInfo: CardRenderer.bitmapInfo))
+            context.scaleBy(x: 10, y: 10)
+            context.drawPDFPage(page)
+            let pdf = try #require(context.makeImage().flatMap { RenderProbe.Bitmap($0, dpi: 720, bleed: 0) })
+            // On a line across the middle, the pixels that are neither one side of the stop nor the other. There were 20 or so at each stop.
+            let between = stride(from: 5.0, to: 80, by: 25.4 / 720).map { pdf.at($0, 27).alpha }.count { $0 > 12 && $0 < 243 }
+            #expect(between <= 8, "fill \(index)")
+        }
+    }
+
+    /// The pages of a PDF share what a see-through gradient is painted through.
+    @Test func pagesWithTheSameGradientShareItsPicture() throws {
+        let blue = RGBAColor(red: 0.1, green: 0.2, blue: 0.8), smooth = Gradient(from: blue, to: RGBAColor(white: 1, alpha: 0), angle: 30)
+        for (index, fill) in (cutGradients + [.linearGradient(smooth), .radialGradient(smooth)]).enumerated() {
+            var design = RenderProbe.design([], background: fill)
+            let one = CardRenderer.pdfData(of: [.front], in: design, assets: AssetStore()).count
+            design.back = design.front
+            let two = CardRenderer.pdfData(of: [.front, .back], in: design, assets: AssetStore()).count
+            #expect(two - one < one / 3, "fill \(index): \(one) bytes, and \(two) with two pages")
+        }
+    }
+
+    /// A window's context has no pixels to read, as a PDF's has none, but it draws see-through gradients by itself.
+    @Test func aWindowDrawsSeeThroughGradientsAsABitmapDoes() throws {
+        let blue = RGBAColor(red: 0.1, green: 0.2, blue: 0.8), clear = RGBAColor(white: 1, alpha: 0)
+        for (index, fill) in (cutGradients + [.linearGradient(Gradient(from: blue, to: clear, angle: 10))]).enumerated() {
+            var turned = Layer(name: "Shape", content: .shape(ShapeContent(kind: .ellipse, fill: fill)), placement: Placement(x: 12, y: 10, width: 50, height: 30))
+            turned.placement.rotation = 20
+            let line = Layer(name: "Line", content: .shape(ShapeContent(kind: .line, fill: fill)), placement: Placement(x: 5, y: 5, width: 60, height: 30))
+            let design = RenderProbe.design([turned, line], background: fill)
+            let bitmap = try #require(CardRenderer.image(of: .front, in: design, assets: AssetStore(), dpi: RenderProbe.dpi, options: .screen))
+            let (width, height) = (bitmap.width, bitmap.height)
+            let context = try #require(CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0, space: RenderPaint.sRGB,
+                                                 bitmapInfo: CardRenderer.bitmapInfo))
+            let window = try #require(CGLayer(context, size: CGSize(width: width, height: height), auxiliaryInfo: nil)), drawing = try #require(window.context)
+            #expect(drawing.data == nil)
+            drawing.translateBy(x: 0, y: CGFloat(height))
+            drawing.scaleBy(x: CGFloat(width) / design.size.width, y: -CGFloat(height) / design.size.height)
+            CardRenderer.draw(.front, of: design, assets: AssetStore(), in: drawing, options: .screen)
+            context.draw(window, at: .zero)
+            let one = RenderProbe.Bitmap(bitmap, dpi: RenderProbe.dpi, bleed: 0), two = try #require(context.makeImage().flatMap { RenderProbe.Bitmap($0, dpi: RenderProbe.dpi, bleed: 0) })
+            var wrong = 0
+            for x in 0..<width { for y in 0..<height where one?.pixel(x, y).isClose(to: two.pixel(x, y), tolerance: 2) != true { wrong += 1 } }
+            #expect(wrong == 0, "fill \(index)")
+        }
+    }
+
     @Test func pngDataRoundTripsAtItsResolution() throws {
         let data = try #require(CardRenderer.pngData(of: .front, in: doubleSided(), assets: AssetStore(), dpi: 300))
         let source = try #require(CGImageSourceCreateWithData(data as CFData, nil))

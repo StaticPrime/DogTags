@@ -21,7 +21,8 @@ enum RenderPatterns {
         let figure = PatternCache.shared.figure(PatternFigure.Source(pattern, shape: shape, dots: dots), pattern: pattern)
         guard case let .solid(color) = pattern.ink else {
             figure.clip(context)
-            RenderPaint.fill(pattern.ink, path: CGPath(rect: frame, transform: nil), frame: frame, light: options.light, in: context)
+            RenderPaint.fill(pattern.ink, path: CGPath(rect: frame, transform: nil), frame: frame, light: options.light,
+                             isScreen: options.screenSizedPictures, in: context)
             return
         }
         // Lines are no darker where they cross, so see-through ones are drawn whole first.
@@ -51,7 +52,7 @@ enum RenderPatterns {
         if let mark = figure.dots, mark.finePitch * raster.scale < 1.9 {
             context.setAlpha(mark.tint)
             context.beginTransparencyLayer(in: frame, auxiliaryInfo: nil)
-            RenderPaint.fill(pattern.ink, path: whole, frame: frame, light: options.light, in: context)
+            RenderPaint.fill(pattern.ink, path: whole, frame: frame, light: options.light, isScreen: options.screenSizedPictures, in: context)
             context.endTransparencyLayer()
             return
         }
@@ -67,7 +68,7 @@ enum RenderPatterns {
         func fill(_ pixels: CGRect, _ device: CGAffineTransform, in context: CGContext) {
             context.clip(to: pixels, mask: mask)
             context.concatenate(device)
-            RenderPaint.fill(pattern.ink, path: whole, frame: frame, light: options.light, in: context)
+            RenderPaint.fill(pattern.ink, path: whole, frame: frame, light: options.light, isScreen: options.screenSizedPictures, in: context)
         }
         var key = raster.key(for: source)
         key.ink = pattern.ink

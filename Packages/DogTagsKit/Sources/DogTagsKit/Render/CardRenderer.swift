@@ -109,7 +109,8 @@ public enum CardRenderer {
         }
         if options.drawsBackground, let background = panel.map({ $0.background(card.background) }) ?? card.background {
             // A gradient runs across the card itself and carries on into the bleed.
-            RenderPaint.fill(background, path: CGPath(rect: reach, transform: nil), frame: design.bounds, light: options.light, in: context)
+            RenderPaint.fill(background, path: CGPath(rect: reach, transform: nil), frame: design.bounds, light: options.light,
+                             isScreen: options.screenSizedPictures, in: context)
         }
         var pass = RenderPass(context: context, assets: assets, options: options, fields: FieldIndex.index(for: design.data.fields), panel: panel)
         pass.unseen = unseen

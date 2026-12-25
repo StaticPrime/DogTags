@@ -141,7 +141,7 @@ enum RenderLayers {
         }
         switch layer.content {
         case let .shape(shape):
-            RenderShapes.draw(shape, size: size, light: pass.options.light, in: context)
+            RenderShapes.draw(shape, size: size, light: pass.options.light, isScreen: pass.options.screenSizedPictures, in: context)
         case let .text(text):
             RenderText.draw(text, size: size, in: context)
         case let .image(image):
