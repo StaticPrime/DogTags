@@ -36,6 +36,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         RecordsCheck.runIfRequested()
         DoctorCheck.runIfRequested()
         AboutWindowController.showIfRequested()
+        AcceptableUseWindowController.showIfRequested()
         #endif
     }
 
@@ -58,4 +59,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// File ▸ Printer Doctor, with or without a badge open.
     @objc func showPrinterDoctor(_ sender: Any?) { PrinterDoctorWindowController.show() }
+
+    // MARK: The Help menu
+
+    /// Help ▸ Acceptable Use, with or without a badge open.
+    @objc func showAcceptableUse(_ sender: Any?) { AcceptableUseWindowController.show() }
 }

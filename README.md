@@ -297,6 +297,17 @@ Tools/                    make-icons.swift, make-installer.sh, release.sh and ch
 
 Bug reports, ideas and pull requests are welcome. Before your first pull request is merged, you sign the [PuggleSoft Contributor License Agreement](CLA.md) by posting one comment, and a bot walks you through it. See [CONTRIBUTING.md](CONTRIBUTING.md). [LICENSING.md](LICENSING.md) lists where DogTags' code comes from.
 
+## Acceptable use
+
+DogTags is for making your own badges. Help ▸ Acceptable Use says the same as this.
+
+- Make badges you have the right to make: for your own workplace, school, club or event, or for one that asked you to.
+- Don't make government IDs, or anything that could pass for one: passports, driver's licenses, national identity cards, or police and military identification. Making or having false identification is a crime in most places. DogTags has no templates, seals or emblems for it, and won't.
+- Don't use the name, logo or badge of an organization that hasn't agreed to it.
+- Look after people's details. A badge file holds the names, photos and numbers of real people: keep only what the badge needs, and be careful where you send the file.
+
+This is what we ask of the people who use DogTags. It adds nothing to the license.
+
 ## License
 
 Copyright © 2026 PuggleSoft.
