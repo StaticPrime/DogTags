@@ -545,6 +545,37 @@ enum KeysCheck {
         _ = await press("Add Key", in: sheet)
         check("and the next one is still asked about", await wait(until: { keys.keys.map(\.name) == ["Next Door"] && keys.signers.isEmpty }))
         check("the one added is chosen", await wait(until: { controller.model.chosen?.id == bench.key.id }))
+
+        // Somebody else's key, by the name of the one that's here.
+        let other = Support.bench("next  door"), falseFriend = folder.appendingPathComponent("Same Name.dogtagskey"), password = "paper lamp river stone"
+        try? KeyFile.data(for: other.key).write(to: falseFriend)
+        await FieldsCheck.wait { window.attachedSheet == nil }
+        controller.add([falseFriend])
+        sheet = await Self.sheet(on: window, saying: "This isn’t the key called “next door” that’s on this Mac already.")
+        check("a key with the name of another is said to be another, with both numbers", words(sheet).contains("That one’s number is \(bench.key.id)") && words(sheet).contains(other.key.id.description), words(sheet))
+        check("to be compared with whoever makes the badges, and nobody else", words(sheet).contains("compare the number above with whoever makes the badges") && !words(sheet).contains("whoever sent it"))
+        if let sheet { FieldsCheck.press("\r", 36, in: sheet) }
+        try? await Task.sleep(for: .milliseconds(200))
+        check("Return doesn't add that either", keys.keys.count == 1 && window.attachedSheet != nil)
+        _ = await press("Cancel", in: sheet)
+        await FieldsCheck.wait { window.attachedSheet == nil }
+        try? KeyFile.backup(of: other.key.id, in: other.keyring, password: password).write(to: falseFriend)
+        controller.add([falseFriend])
+        sheet = await Self.sheet(on: window, saying: "This isn’t the key called “next door”")
+        await type(password, of: sheet)
+        if let sheet { FieldsCheck.press("\r", 36, in: sheet) }
+        try? await Task.sleep(for: .milliseconds(1500))
+        check("nor a backup with its password typed", keys.keys.count == 1 && window.attachedSheet != nil)
+        _ = await press("Add Key", in: sheet)
+        check("it can be added all the same", await wait(until: { keys.key(other.key.id)?.canSign == true && keys.keys.count == 2 }))
+        await FieldsCheck.wait { window.attachedSheet == nil }
+        let unread = KeyTrouble(id: SigningKeyID(rawValue: "0123456789abcdef"), name: "Next Door", error: .damaged), (few, fewStore) = Self.keys()
+        fewStore.setTroubles([unread])
+        await few.load()
+        check("a key that couldn't be read has its name too", AddKeyModel(keys: few, file: .publicKey(bench.key)).namesakes == [unread.id])
+        check("a key isn't its own namesake, and other names aren't", AddKeyModel(keys: keys, file: .publicKey(bench.key)).namesakes == [other.key.id]
+              && AddKeyModel(keys: keys, file: .publicKey(Support.bench("Next Door 2").key)).namesakeWarning == nil)
+        check("several are counted", AddKeyModel(keys: keys, file: .publicKey(Support.bench("NEXT DOOR").key)).namesakeWarning?.contains("any of the 2 keys called “NEXT DOOR”") == true)
         window.close()
 
         // From the Finder: through the document controller, as a double-click comes.

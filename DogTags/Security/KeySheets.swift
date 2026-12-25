@@ -374,6 +374,8 @@ final class AddKeyModel {
     let file: KeyFile
     /// The key as it will be called here.
     let key: SigningKey
+    /// The numbers of other keys on this Mac that go by the same name, whether or not they could be read.
+    let namesakes: [SigningKeyID]
     var password = ""
     private(set) var isBusy = false
     private(set) var problem: String?
@@ -382,7 +384,19 @@ final class AddKeyModel {
     init(keys: SigningKeys, file: KeyFile) {
         self.keys = keys
         self.file = file
-        key = SigningKeys.tidy(file.key)
+        let key = SigningKeys.tidy(file.key)
+        self.key = key
+        namesakes = (keys.keys.map { ($0.id, $0.name) } + keys.troubles.map { ($0.id, $0.name) })
+            .filter { $0.0 != key.id && $0.1.compare(key.name, options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive]) == .orderedSame }.map(\.0)
+    }
+
+    /// What there is to say when another key has this one's name: anybody can give a key any name, and Verify Badge says who signed by it.
+    var namesakeWarning: String? {
+        guard let first = namesakes.first else { return nil }
+        let others = namesakes.count == 1 ? "This isn’t the key called “\(key.name)” that’s on this Mac already. That one’s number is \(first)."
+            : "This isn’t any of the \(namesakes.count.formatted()) keys called “\(key.name)” that are on this Mac already."
+        return others + " Anybody can give a key that name. Before you add this one, compare the number above with whoever makes the badges, by phone or face to face, "
+            + "even if somebody else sent you the file. If any of it differs, don’t add the key."
     }
 
     var isBackup: Bool { if case .backup = file { true } else { false } }
@@ -419,6 +433,9 @@ struct AddKeySheet: View {
                 Text("The key’s number").font(.callout).foregroundStyle(.secondary)
                 KeyNumber(id: model.key.id).font(.system(.title2, design: .monospaced))
             }
+            if let warning = model.namesakeWarning {
+                Label(warning, systemImage: "exclamationmark.triangle").fontWeight(.medium).fixedSize(horizontal: false, vertical: true)
+            }
             if model.isBackup {
                 Text("This is a backup of a whole key. With it, this Mac can sign badges as whoever made it.").fixedSize(horizontal: false, vertical: true)
                 HStack(alignment: .firstTextBaseline) {
@@ -426,18 +443,20 @@ struct AddKeySheet: View {
                     SecureField("Password", text: $model.password).labelsHidden().focused($isTyping).disabled(model.isBusy)
                 }
             } else {
-                Text("The file says nothing about who made it. Before you add it, compare this number with whoever sent it, by phone or face to face. If any of it differs, don’t add the key.")
-                    .fixedSize(horizontal: false, vertical: true)
+                if model.namesakes.isEmpty {
+                    Text("The file says nothing about who made it. Before you add it, compare this number with whoever sent it, by phone or face to face. If any of it differs, don’t add the key.")
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 Text("Codes signed with this key will then show as genuine. It can’t sign any.").font(.callout).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
             if let problem = model.problem { PhotoProblemText(message: problem) }
             KeySheetButtons(isBusy: model.isBusy, busyWords: model.isBackup ? "Unlocking the key…" : "Keeping the key…") {
                 Button("Cancel", action: close).keyboardShortcut(.cancelAction).disabled(model.isBusy)
-                if model.isBackup {
+                if model.isBackup, model.namesakes.isEmpty {
                     addButton.keyboardShortcut(.defaultAction)
                 } else {
-                    // Return doesn't add it: the number is there to be compared.
+                    // Return doesn't add it: the number is there to be compared. Nor a backup that has another key's name.
                     addButton
                 }
             }

@@ -7,7 +7,7 @@ enum KeysSnapshots {
     private typealias Support = SecurityCheckSupport
 
     private enum Screen: String, CaseIterable {
-        case loading, refused, empty, list, target, new, made, rename, backup, addPublic, addBackup, delete, small
+        case loading, refused, empty, list, target, new, made, rename, backup, addPublic, addBackup, addNamesake, addNamesakeBackup, delete, small
         case inspector, inspectorMissing, choose, export, exportAlone
     }
 
@@ -74,9 +74,9 @@ enum KeysSnapshots {
         case .backup:
             await sheet { if let key = keys.keys.first { await sheets.backUp(key.id, on: window) } }
             type("Front Desk 2026")
-        case .addPublic, .addBackup:
-            let bench = Support.bench("Riverside Community Center"), folder = Support.folder("DTKeysSnapshots"), file = folder.appendingPathComponent("Key.dogtagskey")
-            try? (screen == .addPublic ? KeyFile.data(for: bench.key) : KeyFile.backup(of: bench.key.id, in: bench.keyring, password: "paper lamp river stone")).write(to: file)
+        case .addPublic, .addBackup, .addNamesake, .addNamesakeBackup:
+            let bench = Support.bench([.addPublic, .addBackup].contains(screen) ? "Riverside Community Center" : "Front Desk"), folder = Support.folder("DTKeysSnapshots"), file = folder.appendingPathComponent("Key.dogtagskey")
+            try? ([.addPublic, .addNamesake].contains(screen) ? KeyFile.data(for: bench.key) : KeyFile.backup(of: bench.key.id, in: bench.keyring, password: "paper lamp river stone")).write(to: file)
             await sheet { await sheets.add([file], on: window) }
             if screen == .addBackup {
                 type("paper lamp")
