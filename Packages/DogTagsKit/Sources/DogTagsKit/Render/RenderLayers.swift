@@ -60,6 +60,8 @@ enum RenderLayers {
         if layer.group != nil {
             pass.covers = pass.covers && RenderInk.isOpaque(layer.opacity) && layer.blendMode == .normal
             pass.channel = own
+            // Nothing in a group that isn't printed is metal.
+            if layer.channel == .previewOnly { pass.metal = nil }
             if let panel = pass.panel, !panel.isColor { layer.simplifyForInk() }
             draw(layer, as: .asItLooks, pass: pass)
             return

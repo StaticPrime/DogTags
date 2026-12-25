@@ -112,6 +112,8 @@ enum RenderCoverage {
         options.light = .room
         options.clipsToCard = false
         options.drawsBackground = false
+        // A layer for the panel that's in a group that isn't printed has no ink.
+        options.includesPreviewOnly = false
         return region.coverage { bitmap in
             CardRenderer.draw(side, of: design, assets: assets, in: bitmap, options: options, panel: panel, outline: CGPath(rect: design.bounds, transform: nil),
                               reach: design.bounds)

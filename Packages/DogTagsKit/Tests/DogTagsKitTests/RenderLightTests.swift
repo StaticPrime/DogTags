@@ -103,6 +103,22 @@ struct RenderLightTests {
         }
     }
 
+    /// What's in a group that isn't printed has no ink of any panel, so nothing in it glows or shines, whatever else is on the card.
+    @Test func whatIsNotPrintedDoesNotCatchTheLight() throws {
+        for (channel, lights) in [(PrintChannel.uv, [RenderLight.blackLight]), (.metallic, Self.tilts), (.overlayMask, Self.tilts)] {
+            let unprinted = Self.group([P.box(Self.dark, Self.frame, channel)], .previewOnly)
+            for light in lights {
+                let places = try (0...2).map { count in
+                    let printed = (0..<count).map { P.box(.black, CGRect(x: 60 + Double($0) * 12, y: 40, width: 8, height: 8), channel) }
+                    return try Self.seen(RenderProbe.design([unprinted] + printed, background: .solid(RGBAColor(white: 0.5))), light).at(35, 25)
+                }
+                #expect(places.allSatisfy { $0 == places[0] }, "\(channel) \(light)")
+                // Metal is as it looks in the room; the others can't be seen.
+                if channel == .metallic { #expect(places[0].isClose(to: RenderPixel(26, 41, 77), tolerance: 3), "\(channel) \(places[0])") }
+            }
+        }
+    }
+
     /// The room is dark, but the card can still be made out: violet, the paper a little lighter than the ink on it.
     @Test func theRestIsNearlyDark() throws {
         let words = RenderProbe.design([P.box(.black, CGRect(x: 10, y: 10, width: 20, height: 20), .color), P.gradient(from: .black, to: .white, CGRect(x: 40, y: 10, width: 40, height: 20), .color)])
