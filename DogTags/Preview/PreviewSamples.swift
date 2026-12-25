@@ -61,14 +61,51 @@ final class PreviewSamples: PreviewPrinterSource {
     }
 }
 
+/// Layers that answer to the light, for the previews' check and pictures.
+enum LitSamples {
+    static func hologram(at frame: CGRect) -> Layer {
+        Layer(name: "Hologram", content: .shape(ShapeContent(kind: .roundedRectangle, fill: .iridescent(Iridescence()))),
+              placement: Placement(x: frame.minX, y: frame.minY, width: frame.width, height: frame.height))
+    }
+
+    static func words(_ words: String, at frame: CGRect, on channel: PrintChannel) -> Layer {
+        Layer(name: words, content: .text(TextContent(string: words, font: .bold.withSize(12))),
+              placement: Placement(x: frame.minX, y: frame.minY, width: frame.width, height: frame.height), channel: channel)
+    }
+
+    /// The badge with a hologram, words on the UV panel and words in the clear coat, on its front.
+    static func lit(_ design: BadgeDesign) -> BadgeDesign {
+        var design = design
+        design.front.layers += [hologram(at: CGRect(x: 46, y: 44, width: 18, height: 7)), words("UV WORDS", at: CGRect(x: 5, y: 47, width: 34, height: 6), on: .uv),
+                                words("CLEAR COAT", at: CGRect(x: 33, y: 34, width: 40, height: 6), on: .overlayMask)]
+        return design
+    }
+}
+
 extension CanvasViewController {
     /// Sets the preview as printed up to be pictured: `-DTPreview` with the printers there are (`PreviewSamples.named`,
     /// or `registry` for this Mac's own),
     /// `-DTPreviewPanel resinBlack` for one panel, `-DTPreviewDetails YES` with its details open, `-DTPreviewKeys YES`
     /// with the keyboard on the panel.
+    ///
+    /// `-DTPreview blackLight` or `tilted` is the card in that light, `-DTTilt "0.6 -0.4"` tilts it that far across and down,
+    /// `-DTPreviewLit YES` gives it layers that answer to the light, and `-DTPreviewKeys YES` puts the keyboard on its control.
     func previewForPictureIfRequested() {
         let defaults = UserDefaults.standard
         guard let name = defaults.string(forKey: "DTPreview") else { return }
+        if let mode = PreviewMode(rawValue: name), mode == .blackLight || mode == .tilted {
+            if defaults.bool(forKey: "DTPreviewLit") { controller.perform("Add Layers") { $0 = LitSamples.lit($0) } }
+            setPreview(mode)
+            let tilt = (defaults.string(forKey: "DTTilt") ?? "").split(separator: " ").compactMap { Double($0) }
+            if tilt.count == 2 {
+                canvas.light.reducesMotion = { true }
+                canvas.light.tilt(to: CGVector(dx: tilt[0], dy: tilt[1]))
+                canvas.light.reducesMotion = { false }
+                canvas.needsDisplay = true
+            }
+            if defaults.bool(forKey: "DTPreviewKeys"), let first = floatingButtons.first { view.window?.makeFirstResponder(first) }
+            return
+        }
         if name != "registry" { canvas.preview.source = PreviewSamples.named(name) }
         setPreviewOn(true)
         if let panel = defaults.string(forKey: "DTPreviewPanel").flatMap(Panel.init(rawValue:)) { canvas.preview.show(panel) }

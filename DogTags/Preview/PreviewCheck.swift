@@ -2,7 +2,7 @@
 import AppKit
 import DogTagsKit
 
-// The steps of `-DTCanvasCheck` for View ▸ Preview as Printed, on badges and printers of its own: what the canvas shows is read
+// The steps of `-DTCanvasCheck` for View ▸ Preview as Printed (the other previews' are in `LightCheck`), on badges and printers of its own: what the canvas shows is read
 // back from the canvas's own pixels. Nothing is printed, no printer is asked for, and no preference is touched.
 
 /// What the card looks like, small enough to compare: half a millimeter to the pixel.
@@ -170,7 +170,7 @@ extension CanvasInteractionCheck {
         await check.pause(0.5)
         let left = Set(unsavedBadges().keys).subtracting(unsaved.keys)
         check.expect(left.isEmpty, "no unsaved badge is left behind", "\(left)")
-        failures = check.failures + again.failures
+        failures = check.failures + again.failures + (await runLightChecks())
         print(String(format: "DTCanvasCheck: note the preview's checks took %.1f s", ProcessInfo.processInfo.systemUptime - started))
         return failures
     }
@@ -192,7 +192,7 @@ extension CanvasInteractionCheck {
     }
 
     /// The item of the menu bar with this action, and for Show Panel, this panel.
-    private func menuItem(_ action: Selector, panel: String? = nil) -> NSMenuItem? {
+    func menuItem(_ action: Selector, panel: String? = nil) -> NSMenuItem? {
         func find(_ menu: NSMenu?) -> NSMenuItem? {
             for item in menu?.items ?? [] {
                 if item.action == action, item.representedObject as? String == panel { return item }
@@ -203,7 +203,7 @@ extension CanvasInteractionCheck {
         return find(NSApp.mainMenu)
     }
 
-    private func state(of item: NSMenuItem?, in window: BadgeWindowController) -> (isEnabled: Bool, isOn: Bool) {
+    func state(of item: NSMenuItem?, in window: BadgeWindowController) -> (isEnabled: Bool, isOn: Bool) {
         guard let item else { return (false, false) }
         let isEnabled = window.validateMenuItem(item)
         return (isEnabled, item.state == .on)

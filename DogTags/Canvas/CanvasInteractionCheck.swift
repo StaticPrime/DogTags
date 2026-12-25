@@ -10,7 +10,8 @@ import DogTagsKit
 ///
 /// `-DTCanvasPose several` (several selected, one of them locked, and a hover outline), `drag` (a move snapped to the
 /// guide, mid-drag) or `inside` (a layer selected inside a group) sets the sample badge up to be pictured instead.
-/// `-DTCanvasPerf YES` times dragging a layer over a side with 150 more on it.
+/// `-DTCanvasPerf YES` times dragging a layer over a side with 150 more on it. `-DTLightCheck YES` runs only the steps for the
+/// previews under a black light and tilting, which `-DTCanvasCheck` ends with.
 extension CardCanvasView {
     /// Set once the first window's canvas has scheduled the check, so windows the check opens don't run it again.
     private static var interactionCheckScheduled = false
@@ -18,13 +19,21 @@ extension CardCanvasView {
     func scheduleInteractionCheckIfRequested() {
         let defaults = UserDefaults.standard
         let checks = defaults.bool(forKey: "DTCanvasCheck"), pose = defaults.string(forKey: "DTCanvasPose")
-        let performance = defaults.bool(forKey: "DTCanvasPerf")
-        guard checks || pose != nil || performance, !Self.interactionCheckScheduled else { return }
+        let performance = defaults.bool(forKey: "DTCanvasPerf"), light = defaults.bool(forKey: "DTLightCheck")
+        guard checks || pose != nil || performance || light, !Self.interactionCheckScheduled else { return }
         Self.interactionCheckScheduled = true
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.4) { [weak self] in
             guard let self else { return }
             if checks { runInteractionCheck() }
             if let pose { CanvasInteractionCheck(canvas: self).pose(pose) }
+            if light {
+                Task {
+                    let check = CanvasInteractionCheck(canvas: self)
+                    check.failures = await CanvasInteractionCheck.runLightChecks()
+                    check.finish()
+                    CanvasInteractionCheck.quitUnlessSnapshotting(failures: check.failures)
+                }
+            }
             if performance {
                 let check = CanvasInteractionCheck(canvas: self)
                 Task {
