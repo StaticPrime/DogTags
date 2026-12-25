@@ -556,6 +556,7 @@ enum VerifyCheck {
         ControlDriver.control("Add Key", in: window.attachedSheet?.contentView)?.press()
         check("and then the code is genuine", await wait(until: { bench.verdicts == [.genuine] && said().contains("V-7") }), said())
         await FieldsCheck.wait { window.attachedSheet == nil }
+        if isFront, NSApp.isActive { check("and the camera back on once the sheet has gone", await wait(until: { model.cameraState == .live }), "\(model.cameraState), key \(window.isKeyWindow)") }
 
         controller.pickPicture()
         check("a chosen picture is checked", await wait(until: { bench.verdicts == [.forged] && said().contains("Not Genuine") && said().contains("The code claims") }), said())

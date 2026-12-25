@@ -100,6 +100,9 @@ final class VerifyWindowController: NSWindowController, NSWindowDelegate {
         scanField.needsDisplay = true
     }
 
+    /// The window can be the key one again before its sheet has quite gone.
+    func windowDidEndSheet(_ notification: Notification) { updateInFront() }
+
     func windowDidMiniaturize(_ notification: Notification) { updateInFront() }
     func windowDidDeminiaturize(_ notification: Notification) { updateInFront() }
     func windowDidChangeOcclusionState(_ notification: Notification) { updateInFront() }
