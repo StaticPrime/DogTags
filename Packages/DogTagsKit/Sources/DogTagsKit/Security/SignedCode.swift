@@ -23,7 +23,9 @@ public struct SigningKeyID: Hashable, Codable, Sendable, RawRepresentable, Custo
 
     /// In groups of four, to read aloud and compare: "3F2A 91C0 …".
     public var description: String {
-        stride(from: 0, to: rawValue.count, by: 4).map { String(rawValue.dropFirst($0).prefix(4)) }.joined(separator: " ")
+        // A damaged file's can be any length.
+        let digits = Array(rawValue.prefix(32))
+        return stride(from: 0, to: digits.count, by: 4).map { String(digits[$0..<min($0 + 4, digits.count)]) }.joined(separator: " ")
     }
 
     // MARK: Bytes

@@ -57,6 +57,13 @@ public enum KeyFile: Hashable, Sendable {
     /// Reads a file of either sort. Throws a `KeyFileError`.
     public init(_ data: Data) throws { try self.init(data, rounds: KeyLock.rounds) }
 
+    /// Reads a file on disk, and no more of it than a key's can be.
+    public init(contentsOf url: URL) throws {
+        let file = try FileHandle(forReadingFrom: url)
+        defer { try? file.close() }
+        try self.init(file.read(upToCount: Self.largestSize + 1) ?? Data())
+    }
+
     init(_ data: Data, rounds: ClosedRange<Int>) throws {
         guard data.count <= Self.largestSize, let kind = try? JSONDecoder().decode(Kind.self, from: data) else { throw KeyFileError.notAKeyFile }
         guard let format = KeyFileContents.Format(rawValue: kind.format) else { throw KeyFileError.notAKeyFile }

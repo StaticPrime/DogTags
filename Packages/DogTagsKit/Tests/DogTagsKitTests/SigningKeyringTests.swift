@@ -26,8 +26,9 @@ struct SigningKeyringTests {
         #expect(key.id == SigningSamples.id && key.publicKey == SigningSamples.publicKey && key.id.description == "21fe 31df a154 a261")
         #expect(SigningSamples.id.bytes == [0x21, 0xFE, 0x31, 0xDF, 0xA1, 0x54, 0xA2, 0x61])
         for id in ["", "21fe31dfa154a26", "21fe31dfa154a2611", "21FE31DFA154A261", "21fe31dfa154a26g", "éééééééé", String(repeating: "0", count: 100_000)] {
-            #expect(SigningKeyID(rawValue: id).bytes == nil)
+            #expect(SigningKeyID(rawValue: id).bytes == nil && SigningKeyID(rawValue: id).description.count < 50)
         }
+        #expect(SigningKeyID(rawValue: "").description == "" && SigningKeyID(rawValue: "21fe3").description == "21fe 3")
     }
 
     @Test func aPublicKeyOnlyChecks() throws {
@@ -70,6 +71,7 @@ struct SigningKeyringTests {
         for key in SigningKeyring.anyones {
             for sign in [0, 0x80] as [UInt8] {
                 let key = Data(key.dropLast() + [key[31] | sign])
+                // The other two are the same points written another way, which macOS reads as something else.
                 if let taken = try? Curve25519.Signing.PublicKey(rawRepresentation: key), sign == 0, key[31] & 0x7F != 0x7F || key[0] == 0xEC { #expect(isForged(taken)) }
                 #expect(throws: SigningKeyError.notAKey) { try SigningKeyring().add(publicKey: key, name: "Anyone's") }
             }

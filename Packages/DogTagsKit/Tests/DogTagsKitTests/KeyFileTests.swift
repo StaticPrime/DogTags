@@ -184,6 +184,23 @@ struct KeyFileTests {
         #expect(named.key.name.hasPrefix("Front Desk xxx") && named.key.name.count <= 100)
     }
 
+    @Test func filesAreReadFromDisk() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("KeyFileTests-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let key = try #require(try SigningSamples.keyring().keys.first), url = folder.appendingPathComponent("Front Desk.\(KeyFile.publicExtension)")
+        try KeyFile.data(for: key).write(to: url)
+        #expect(try KeyFile(contentsOf: url).key.id == key.id)
+        // One that says it's 100 GB, and takes no room on the disk.
+        let enormous = folder.appendingPathComponent("Enormous.\(KeyFile.backupExtension)")
+        try Data().write(to: enormous)
+        let handle = try FileHandle(forWritingTo: enormous)
+        try handle.truncate(atOffset: 100 << 30)
+        try handle.close()
+        #expect(throws: KeyFileError.notAKeyFile) { try KeyFile(contentsOf: enormous) }
+        #expect(throws: CocoaError.self) { try KeyFile(contentsOf: folder.appendingPathComponent("Nowhere")) }
+    }
+
     @Test func randomDamageIsNeverTakenForAKey() throws {
         let keyring = try SigningSamples.keyring(), backup = try backup(keyring), file = try KeyFile.data(for: try #require(keyring.keys.first))
         var random = SeededRandom(2027), opened = 0
