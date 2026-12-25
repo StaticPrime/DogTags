@@ -86,6 +86,21 @@ public enum PatternKind: String, Codable, CaseIterable, Sendable {
     /// Whether it's made of words, or has one in it.
     public var hasWords: Bool { self == .words || self == .copyMark }
 
+    // Which settings change it. The others are kept, for when it's made another kind.
+
+    /// Whether `repeats` does: how many waves, petals or loops there are.
+    public var usesRepeats: Bool { usesDepth }
+    /// Whether `depth` does.
+    public var usesDepth: Bool { !hasWords }
+    /// Whether `angle` does. A ribbon runs along its frame and a border around it, whatever the angle.
+    public var usesAngle: Bool { self != .ribbon && self != .frame }
+    /// Whether `spacing` does: every kind's lines, rows of words or dots are that far apart.
+    public var usesSpacing: Bool { true }
+    /// Whether `seed` does.
+    public var usesSeed: Bool { !hasWords }
+    /// Whether `lineWidth` does. For a copy mark it's how wide its coarse dots are; small words are filled and have no lines.
+    public var usesLineWidth: Bool { self != .words }
+
     var usualLineWidth: Double { self == .copyMark ? 0.5 : 0.25 }
     var usualSpacing: Double { self == .words ? 4 : self == .copyMark ? 0.5 : 0.8 }
     var usualRepeats: Int {
