@@ -9,8 +9,8 @@ import Foundation
 ///   black ones on a red band that's all ink can still be read.
 /// - A dark fill is solid ink and a light one a pattern of dots, as few as it's light. So are a picture's shades and a
 ///   gradient's, but a picture that's all but black and white, a logo or a signature, is cut clean between the two.
-/// - A faded layer is a pattern of dots too. Letters and bars at least half there are solid, and so is all of a group that's at
-///   least half there and has some in it (`RenderPanel.solid`).
+/// - A faded layer is a pattern of dots too. Letters, bars and fine lines at least half there are solid, and so is all of a
+///   group that's at least half there and has some in it (`RenderPanel.solid`).
 /// - Bars and what's behind them are never both ink or both bare, so they still scan: the darker of the two is ink.
 /// - There's no shadow: a soft one would be loose dots.
 ///
@@ -31,6 +31,14 @@ enum RenderInk {
 
     /// From 0 for white to 1 for black, as it looks.
     static func darkness(_ color: RGBAColor) -> Double { 1 - (0.2126 * color.red + 0.7152 * color.green + 0.0722 * color.blue) }
+
+    /// Whether a layer is made of things too fine to be broken up into dots: letters, bars or thin lines.
+    static func isFine(_ layer: Layer) -> Bool {
+        switch layer.content {
+        case .text, .barcode, .pattern, .microtext: true
+        case .shape, .image, .placeholder, .group: false
+        }
+    }
 
     // MARK: Colors
 
@@ -107,7 +115,7 @@ enum RenderInk {
     }
 
     /// The length of one of the context's dots, in millimeters.
-    private static func dot(in context: CGContext) -> Double {
+    static func dot(in context: CGContext) -> Double {
         let transform = context.ctm
         let scale = abs(transform.a * transform.d - transform.b * transform.c).squareRoot()
         return scale.isFinite && scale > 0 ? 1 / scale : 0
@@ -253,7 +261,7 @@ enum RenderInk {
     /// Whether letters or lines of a color are ink where they go: on the bare card, unless they're white. Ink and bare card are all
     /// there is to tell them from any ink behind them, so there the darker of the two is ink. What's to be read (`isRead`) is never
     /// lost in solid ink: black letters on a red band that came out black are bare.
-    private static func isInk(_ color: RGBAColor, over mask: InkMask, pass: RenderPass, isRead: Bool = false) -> Bool {
+    static func isInk(_ color: RGBAColor, over mask: InkMask, pass: RenderPass, isRead: Bool = false) -> Bool {
         guard pass.panel?.isResin == true, !isPaper(color) else { return !isPaper(color) }
         // Beside them and not under them, where the same letters may be already, from a layer that's there twice.
         let own = darkness(color), behind = mask.darknessAround(in: pass.context)
@@ -402,8 +410,8 @@ enum RenderInk {
 
     /// Paints the dots that `draw` covers enough of in one shade, and no others. A dot's `coverage` is told by how opaque it's
     /// drawn, which is as good as drawing it many times finer.
-    private static func paintHard(_ bounds: CGRect, coverage: Double, shade: (InkMask) -> RGBAColor, in context: CGContext,
-                                  draw: (CGContext) -> Void) {
+    static func paintHard(_ bounds: CGRect, coverage: Double, shade: (InkMask) -> RGBAColor, in context: CGContext,
+                          draw: (CGContext) -> Void) {
         guard let device = dots(of: bounds, in: context), let mask = InkMask(device, coverage: coverage, transform: context.ctm, draw: draw),
               let image = mask.image else { return }
         context.saveGState()

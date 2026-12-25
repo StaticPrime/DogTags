@@ -1,0 +1,170 @@
+import CoreGraphics
+import Foundation
+
+/// A pattern worked out for a frame of one size, ready to draw.
+final class PatternFigure: @unchecked Sendable {
+    /// What a pattern is made from: two alike are the same figure.
+    struct Source: Hashable {
+        var shape: PatternShape
+        /// Bytes and not a string: strings are equal when they only look the same.
+        var string: [UInt8]
+        /// For a copy mark, the printer's dots.
+        var dots: RenderDots?
+
+        init(_ pattern: PatternContent, shape: PatternShape, dots: RenderDots?) {
+            self.shape = shape
+            string = pattern.kind.hasWords ? Array(pattern.string.utf8.prefix(PatternWord.longest * 4)) : []
+            self.dots = pattern.kind == .copyMark ? dots : nil
+        }
+    }
+
+    /// Lines to stroke, each by itself, and the box around each without its thickness.
+    let lines: [CGPath]
+    let boxes: [CGRect]
+    /// How thick they are, in millimeters.
+    let lineWidth: Double
+    let words: PatternRows?
+    let dots: PatternDots?
+    /// About how much it takes to draw and to keep.
+    let cost: Int
+
+    init(_ source: Source, pattern: PatternContent) {
+        let shape = source.shape
+        lineWidth = shape.lineWidth
+        let word = pattern.kind.hasWords ? PatternWord(pattern) : nil
+        switch pattern.kind {
+        case .words:
+            words = word.map(shape.rows)
+            cost = words.map { $0.middles.count * 2 + $0.pieces } ?? 1
+            (lines, boxes, dots) = ([], [], nil)
+        case .copyMark:
+            // With no word it's a tint of fine dots.
+            dots = shape.copyMark(of: word ?? PatternWord(outline: CGMutablePath(), width: 0, capHeight: 0, pieces: 0), dots: source.dots)
+            cost = dots.map { $0.coarse.count + $0.fine.count } ?? 1
+            (lines, boxes, words) = ([], [], nil)
+        case .fineLines, .rosette, .ribbon, .frame, .rays:
+            let frame = CGRect(x: 0, y: 0, width: shape.width, height: shape.height).insetBy(dx: -shape.lineWidth, dy: -shape.lineWidth)
+            var lines: [CGPath] = [], boxes: [CGRect] = [], cost = 1
+            for curve in shape.curves {
+                let path = curve.path, box = path.boundingBox
+                // A line that swings into the frame can start and end outside it, but one that's never in it isn't drawn.
+                guard box.insetBy(dx: -shape.lineWidth, dy: -shape.lineWidth).intersects(frame) else { continue }
+                lines.append(path)
+                boxes.append(box)
+                cost += curve.points.count
+            }
+            (self.lines, self.boxes, self.cost, words, dots) = (lines, boxes, cost, nil, nil)
+        }
+    }
+
+    // MARK: Drawing
+
+    /// Paints it in the context's own colors, set for both strokes and fills.
+    ///
+    /// - Parameters:
+    ///   - lineWidth: How thick its lines are, in millimeters; as thick as they are for nil.
+    ///   - part: The part of the frame that's wanted.
+    func paint(lineWidth: Double? = nil, part: CGRect = .infinite, in context: CGContext) {
+        if !lines.isEmpty {
+            let width = lineWidth ?? self.lineWidth, reach = width / 2
+            context.setLineWidth(width)
+            // Lines end on others, or at a point where two meet.
+            context.setLineCap(.round)
+            context.setLineJoin(.round)
+            // One at a time: all in one path take far longer, for Core Graphics to work out where they cross.
+            for (line, box) in zip(lines, boxes) where box.insetBy(dx: -reach, dy: -reach).intersects(part) {
+                context.addPath(line)
+                context.strokePath()
+            }
+        }
+        if let words {
+            // A few at a time, for the same reason.
+            for start in stride(from: 0, to: words.middles.count, by: 32) {
+                context.addPath(words.path(at: words.middles[start..<min(start + 32, words.middles.count)].filter { words.box(at: $0).intersects(part) }))
+                context.fillPath()
+            }
+        }
+        if let dots {
+            context.fill(part.isInfinite ? dots.coarse : dots.coarse.filter(part.intersects))
+            context.fill(part.isInfinite ? dots.fine : dots.fine.filter(part.intersects))
+        }
+    }
+
+    /// Keeps what's drawn from now on to where it paints.
+    func clip(_ context: CGContext) {
+        if let dots {
+            context.clip(to: dots.coarse + dots.fine)
+            return
+        }
+        context.beginPath()
+        if let words { context.addPath(words.path(at: words.middles)) }
+        for line in lines { context.addPath(line.copy(strokingWithWidth: lineWidth, lineCap: .round, lineJoin: .round, miterLimit: 10)) }
+        // An empty path would leave everything in.
+        if context.isPathEmpty { context.clip(to: .zero) } else { context.clip() }
+    }
+}
+
+/// Patterns already worked out, and how they look at the size they're drawn, so the canvas can draw the card again on every mouse move.
+/// Safe to use from any thread.
+final class PatternCache: @unchecked Sendable {
+    static let shared = PatternCache()
+
+    /// A pattern as pixels: how much of each it covers, or with an `ink`, how it looks painted with that.
+    struct PictureKey: Hashable {
+        var source: PatternFigure.Source
+        var ink: Fill?
+        var light = RenderLight.room
+        /// From millimeters to the picture's own dots.
+        var a, b, c, d, x, y: Double
+        var width, height: Int
+    }
+
+    private let lock = NSLock()
+    private var figures: [PatternFigure.Source: PatternFigure] = [:]
+    private var figureCost = 0
+    private var pictures: [PictureKey: CGImage] = [:]
+    private var pictureBytes = 0
+    let costLimit: Int
+    let byteLimit: Int
+
+    /// - Parameters:
+    ///   - costLimit: Points in all, about 100 bytes each: a few hundred ordinary patterns, or a few of the finest.
+    ///   - byteLimit: Room for a card that fills a large screen, and then some.
+    init(costLimit: Int = 600_000, byteLimit: Int = 128 << 20) { (self.costLimit, self.byteLimit) = (costLimit, byteLimit) }
+
+    /// What's kept, for tests: how many of each, and how much that is.
+    var contents: (figures: Int, cost: Int, pictures: Int, bytes: Int) { lock.withLock { (figures.count, figureCost, pictures.count, pictureBytes) } }
+
+    func figure(_ source: PatternFigure.Source, pattern: PatternContent) -> PatternFigure {
+        if let known = lock.withLock({ figures[source] }) { return known }
+        // Made outside the lock, so a slow one holds nothing else up. Two threads can make the same one, to no harm.
+        let made = PatternFigure(source, pattern: pattern)
+        lock.withLock {
+            guard made.cost <= costLimit, figures[source] == nil else { return }
+            if figureCost + made.cost > costLimit {
+                figures.removeAll()
+                figureCost = 0
+            }
+            figures[source] = made
+            // Even the least takes some room.
+            figureCost += made.cost + 100
+        }
+        return made
+    }
+
+    func picture(_ key: PictureKey, make: () -> CGImage?) -> CGImage? {
+        if let known = lock.withLock({ pictures[key] }) { return known }
+        guard let made = make() else { return nil }
+        let bytes = made.bytesPerRow * made.height + 1000
+        lock.withLock {
+            guard bytes <= byteLimit, pictures[key] == nil else { return }
+            if pictureBytes + bytes > byteLimit {
+                pictures.removeAll()
+                pictureBytes = 0
+            }
+            pictures[key] = made
+            pictureBytes += bytes
+        }
+        return made
+    }
+}

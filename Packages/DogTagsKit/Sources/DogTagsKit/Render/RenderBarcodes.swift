@@ -123,7 +123,7 @@ enum RenderBarcodes {
 
 /// Where the printer's dots fall in a layer's own space: their edges are at `x + n * width` across and `y + n * height` down,
 /// in millimeters.
-struct RenderDots: Equatable {
+struct RenderDots: Hashable {
     var x: Double
     var y: Double
     var width: Double
