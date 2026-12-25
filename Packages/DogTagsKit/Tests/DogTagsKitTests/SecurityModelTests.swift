@@ -92,6 +92,21 @@ struct SecurityModelTests {
         #expect(Self.key.description == "3f2a 91c0 5d7e 8b46")
     }
 
+    /// A code that's to expire doesn't come out good forever because what says when can't be read.
+    @Test func aLastDayThatCantBeReadIsNotPassedOver() throws {
+        func read(_ expires: String) throws -> CodeSigning? {
+            try JSONDecoder().decode(BarcodeContent.self, from: Data(#"{"symbology":"qr","value":"A","signing":{"key":"3f2a91c05d7e8b46","keyName":"Front Desk"\#(expires)}}"#.utf8)).signing
+        }
+        for expires in [#"{"field":"\#(Self.expires.id)","after":30}"#, #""soon""#, #""""#, "7", "[]"] {
+            #expect(throws: (any Error).self, "\(expires)") { try read(#","expires":\#(expires)"#) }
+        }
+        #expect(try read(#","expires":"\#(Self.expires.id)""#)?.expires == Self.expires.id)
+        for never in [#","expires":null"#, ""] {
+            let signing = try #require(try read(never))
+            #expect(signing.expires == nil)
+        }
+    }
+
     // MARK: Merging
 
     @Test func wordsNameFieldsWhereverTheyAre() {

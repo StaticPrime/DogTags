@@ -75,7 +75,9 @@ extension CodeSigning: Codable {
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        self.init(key: try container.decode(SigningKeyID.self, forKey: .key), keyName: container.decode(.keyName, or: ""), expires: container.decode(.expires, or: nil))
+        // A field for the last day that can't be read isn't passed over: the codes would be good forever.
+        self.init(key: try container.decode(SigningKeyID.self, forKey: .key), keyName: container.decode(.keyName, or: ""),
+                  expires: try container.decodeIfPresent(FieldID.self, forKey: .expires))
     }
 }
 
