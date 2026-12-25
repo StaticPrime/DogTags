@@ -237,12 +237,15 @@ final class RenderTextCache: @unchecked Sendable {
     static let shared = RenderTextCache()
 
     private struct LayoutKey: Hashable {
+        /// The words byte by byte: text that counts as the same can be written with other forms of a letter, which look different.
+        var bytes: [UInt8]
         var text: TextContent
         var fontSize: Double
         var width: Double
     }
 
     private struct FitKey: Hashable {
+        var bytes: [UInt8]
         var text: TextContent
         var width: Double
         var height: Double
@@ -256,7 +259,7 @@ final class RenderTextCache: @unchecked Sendable {
     /// The text laid out at `fontSize` in a box `width` points wide.
     func layout(_ text: TextContent, fontSize: Double, width: Double) -> RenderTextLayout {
         FontRequests.shared.one {
-            let key = LayoutKey(text: text, fontSize: fontSize, width: width)
+            let key = LayoutKey(bytes: Array(text.string.utf8), text: text, fontSize: fontSize, width: width)
             if let known = layouts[key] { return known }
             if layouts.count >= limit { layouts.removeAll(keepingCapacity: true) }
             let layout = RenderTextLayout(text, fontSize: fontSize, width: width)
@@ -271,7 +274,7 @@ final class RenderTextCache: @unchecked Sendable {
         let size = text.font.size.isFinite && text.font.size > 0 ? text.font.size : FontSpec.default.size
         guard text.fit == .shrinkToFit, !text.displayString.isEmpty, width > 0 else { return size }
         return FontRequests.shared.one {
-            let key = FitKey(text: text, width: width, height: height)
+            let key = FitKey(bytes: Array(text.string.utf8), text: text, width: width, height: height)
             if let known = fittedSizes[key] { return known }
             if fittedSizes.count >= limit { fittedSizes.removeAll(keepingCapacity: true) }
             let fitted = Self.search(text, size: size, width: width, height: height)

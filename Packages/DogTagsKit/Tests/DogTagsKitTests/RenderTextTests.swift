@@ -229,4 +229,31 @@ import Testing
         #expect(CTFontCopyPostScriptName(FontRequests.shared.font(.bold, size: 9)) as String == "HelveticaNeue-Bold")
         #expect(CTFontGetSize(FontRequests.shared.font(.bold, size: 9)) == 9)
     }
+
+    /// Some names are written with another form of a letter, which counts as the same text but isn't drawn the same: one person's mustn't be
+    /// drawn as the last one's was.
+    @Test func anotherFormOfALetterIsDrawnAsItself() throws {
+        let forms = ["\u{795E}\u{8C37}", "\u{FA19}\u{8C37}"], font = FontSpec(name: "HiraginoSans-W6", family: "Hiragino Sans", size: 24)
+        #expect(forms[0] == forms[1])
+        for fit in TextFit.allCases {
+            let drawn = try forms.map { form in
+                let layer = Layer(name: "Name", content: .text(TextContent(string: form, font: font, fit: fit)), placement: Placement(x: 10, y: 10, width: 40, height: 14))
+                return try #require(RenderProbe.render(RenderProbe.design([layer])))
+            }
+            #expect(isDifferent(drawn[0], drawn[1]), "\(fit)")
+        }
+        let small = try forms.map { form in
+            var microtext = MicrotextContent(string: form)
+            microtext.font = font.withSize(8)
+            let layer = Layer(name: "Name", content: .microtext(microtext), placement: Placement(x: 10, y: 10, width: 40, height: 14))
+            return try #require(RenderProbe.render(RenderProbe.design([layer]), dpi: 600))
+        }
+        #expect(isDifferent(small[0], small[1]))
+    }
+
+    /// Looking at the corner the names begin in.
+    private func isDifferent(_ one: RenderProbe.Bitmap, _ other: RenderProbe.Bitmap) -> Bool {
+        let places = stride(from: 10.0, to: 28, by: 25.4 / one.dpi)
+        return places.contains { x in places.contains { !one.at(x, $0).isClose(to: other.at(x, $0), tolerance: 40) } }
+    }
 }

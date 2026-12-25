@@ -9,6 +9,8 @@ enum RenderMicrotext {
     private struct LayoutKey: Hashable {
         /// Whatever its color.
         var microtext: MicrotextContent
+        /// Its words byte by byte: text that counts as the same can be written with other forms of a letter, which look different.
+        var bytes: [[UInt8]]
         var width: Double
         var height: Double
     }
@@ -19,7 +21,7 @@ enum RenderMicrotext {
     static func layout(_ microtext: MicrotextContent, size: CGSize) -> MicrotextLayout {
         var plain = microtext
         plain.color = .black
-        let key = LayoutKey(microtext: plain, width: Double(size.width), height: Double(size.height))
+        let key = LayoutKey(microtext: plain, bytes: [Array(plain.string.utf8), Array(plain.separator.utf8)], width: Double(size.width), height: Double(size.height))
         if let known = layouts[key] { return known }
         let layout = FontRequests.shared.one { MicrotextLayout(plain, size: size) }
         layouts.keep(layout, for: key, cost: layout.cost)
