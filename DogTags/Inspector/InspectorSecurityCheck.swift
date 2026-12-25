@@ -15,7 +15,11 @@ extension InspectorSelfCheck {
         func endEvent() async {
             if let event = NSEvent.otherEvent(with: .applicationDefined, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil,
                                               subtype: 0, data1: 0, data2: 0) { NSApp.postEvent(event, atStart: false) }
-            try? await Task.sleep(for: .milliseconds(80))
+            // On a busy Mac that can take longer than usual, and what's done next would join the step.
+            for _ in 0..<40 {
+                try? await Task.sleep(for: .milliseconds(80))
+                if undo.groupingLevel == 0 { break }
+            }
         }
         func pause() async { try? await Task.sleep(for: .milliseconds(400)) }
         func layer(_ id: LayerID) -> Layer? { controller.side.layer(id: id) }
