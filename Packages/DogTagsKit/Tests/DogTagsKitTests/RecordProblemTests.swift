@@ -70,6 +70,29 @@ import Testing
         #expect(!RenderMicrotext.isCut(MicrotextContent(string: "A", font: FontSpec.bold.withSize(.nan)), size: CGSize(width: 5, height: 5)))
     }
 
+    /// Short text is cut too where the frame is so low that two sides of a path don't fit in it, whatever its letters need: the quick answer once
+    /// said it all fit.
+    @Test func microtextIsCutInAFrameThatsTooLow() {
+        let faces = [FontSpec.bold.withSize(3), FontSpec(name: "Zapfino", family: "Zapfino", size: 3), FontSpec(name: "Georgia", family: "Georgia", size: 6)]
+        var cut = 0
+        for font in faces {
+            for path in MicrotextPath.allCases {
+                for string in ["Ana Silva", "Jygg", "\u{FDFD}"] {
+                    for height in stride(from: 0.5, to: 8, by: 0.3) {
+                        for width in [4.0, 40] {
+                            var microtext = MicrotextContent(string: string, path: path, font: font)
+                            microtext.waves = 9
+                            let isCut = MicrotextLayout(microtext, size: CGSize(width: width, height: height)).fit.isCut
+                            #expect(RenderMicrotext.isCut(microtext, size: CGSize(width: width, height: height)) == isCut, "\(font.name) \(string) \(path) \(width) × \(height)")
+                            if isCut { cut += 1 }
+                        }
+                    }
+                }
+            }
+        }
+        #expect(cut > 300)
+    }
+
     @Test func layersThatDontPrintArePassedOver() {
         let name = DataField(name: "Name"), data = RecordSamples.data([name], [[""]])
         let never = VisibilityRule(conditions: [RuleCondition(field: name.id, test: .isNotEmpty)])

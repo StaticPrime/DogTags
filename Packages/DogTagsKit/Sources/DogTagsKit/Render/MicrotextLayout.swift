@@ -75,6 +75,14 @@ final class MicrotextLayout: @unchecked Sendable {
     /// What it takes to keep.
     var cost: Int { placed.count + 100 }
 
+    /// What `fit` says of whether the text is cut, without putting the letters in their places.
+    static func isCut(_ microtext: MicrotextContent, size: CGSize) -> Bool {
+        let width = Double(size.width) * Units.pointsPerMillimeter, height = Double(size.height) * Units.pointsPerMillimeter
+        guard width.isFinite, height.isFinite, width > 0, height > 0, let unit = MicrotextUnit(microtext) else { return false }
+        let setting = Setting(unit: unit, width: width, height: height)
+        return unit.isShortened || (microtext.path == .lines ? setting.linesAreCut(spacing: microtext.lineSpacing) : setting.pathIsCut(microtext))
+    }
+
     private static func strips(of placed: [Placed], in unit: MicrotextUnit) -> [Strip] {
         var strips: [Strip] = [], last = [Int?](repeating: nil, count: unit.fonts.count)
         for place in placed {
@@ -271,16 +279,7 @@ private struct Setting {
     /// Fills the frame with lines. Text that's longer than one goes on in the next; shorter text starts further along in each, so its
     /// repeats don't stand in columns.
     mutating func fillLines(spacing: Double) {
-        let spacing = spacing.isFinite ? max(spacing, 0.4) : 1.1, half = unit.capHeight / 2
-        let step = max((line.above + line.below + unit.leading) * spacing, 0.01)
-        var middle = line.above, count = 0
-        if line.above + line.below <= height + 0.01 {
-            count = Int(min((height + 0.01 - line.above - line.below) / step, Double(Self.mostRows - 1))) + 1
-        } else if ink.above + ink.below <= height + 0.01 {
-            // Room for the letters if not for all of their line: a strip with a single one.
-            middle = (height + ink.above - ink.below) / 2
-            count = 1
-        }
+        let (middle, step, count) = lines(spacing: spacing), half = unit.capHeight / 2
         let flows = whole > width, starts = flows ? [] : self.starts
         var next = 0, shown = 0
         for row in 0..<count {
@@ -294,6 +293,31 @@ private struct Setting {
         // Shorter text is whole in the first line, whatever the others begin with.
         isCut = flows ? shown < textCount : rows.isEmpty
         if repeats == 0, !isCut { repeats = 1 }
+    }
+
+    /// How many lines there's room for, how far apart, and where the middle of the first one's capitals is.
+    private func lines(spacing: Double) -> (middle: Double, step: Double, count: Int) {
+        let step = max((line.above + line.below + unit.leading) * (spacing.isFinite ? max(spacing, 0.4) : 1.1), 0.01)
+        if line.above + line.below <= height + 0.01 {
+            return (line.above, step, Int(min((height + 0.01 - line.above - line.below) / step, Double(Self.mostRows - 1))) + 1)
+        }
+        // Room for the letters if not for all of their line: a strip with a single one.
+        if ink.above + ink.below <= height + 0.01 { return ((height + ink.above - ink.below) / 2, step, 1) }
+        return (line.above, step, 0)
+    }
+
+    /// Whether `fillLines` would leave some of the text out.
+    func linesAreCut(spacing: Double) -> Bool {
+        let count = lines(spacing: spacing).count
+        // Text that fits in one line is whole in the first.
+        guard whole > width else { return count == 0 }
+        var next = 0, shown = 0
+        for _ in 0..<count where shown < textCount {
+            guard let line = lineOfText(from: next, most: MicrotextLayout.mostPieces - shown) else { break }
+            shown += line.end - next
+            next = line.end
+        }
+        return shown < textCount
     }
 
     /// Where a line can begin, and how far into the text that is.
@@ -310,21 +334,26 @@ private struct Setting {
         starts.min { abs($0.along - along) < abs($1.along - along) }?.place ?? 0
     }
 
-    /// Sets a line of the text from a place on, spaced to reach both edges, and says where the next one goes on. Nil when there's no room
-    /// for any of it.
-    private mutating func fillLine(from first: Int, baseline: Double) -> Int? {
+    /// The text of the line that goes on from a place: where it starts and ends, and how long it is. Nil when there's no room for any of it.
+    private func lineOfText(from first: Int, most: Int) -> (start: Int, end: Int, length: Double)? {
         var start = first
         // A line doesn't begin with a space, or end with one.
         while piece(start).isSpace { start += 1 }
         var place = start, length = 0.0, end = start, endLength = 0.0
-        while place - start < MicrotextLayout.mostPieces - placed.count, length + piece(place).width <= width + 1e-6 {
+        while place - start < most, length + piece(place).width <= width + 1e-6 {
             length += piece(place).width
             place += 1
             if !piece(place - 1).isSpace, mayPart(after: place - 1) { (end, endLength) = (place, length) }
         }
         // Joined letters that don't fit are parted after all, rather than leaving the line empty.
         if end == start { (end, endLength) = (place, length) }
-        guard end > start else { return nil }
+        return end > start ? (start, end, endLength) : nil
+    }
+
+    /// Sets a line of the text from a place on, spaced to reach both edges, and says where the next one goes on. Nil when there's no room
+    /// for any of it.
+    private mutating func fillLine(from first: Int, baseline: Double) -> Int? {
+        guard let (start, end, endLength) = lineOfText(from: first, most: MicrotextLayout.mostPieces - placed.count) else { return nil }
         let gaps = (start..<end - 1).count { mayPart(after: $0) }, extra = gaps > 0 ? min((width - endLength) / Double(gaps), unit.size * 0.3) : 0
         var pen = 0.0
         for place in start..<end {
@@ -341,16 +370,9 @@ private struct Setting {
     /// Runs along a path. The text goes round a closed one a whole number of times, its letters spaced a little so its end meets its
     /// beginning, and an open one ends with a whole one too.
     mutating func follow(_ microtext: MicrotextContent) {
-        guard var track = track(for: microtext) else {
+        guard let track = trimmedTrack(for: microtext) else {
             isCut = true
             return
-        }
-        if !track.isClosed {
-            // Turned at the ends, letters would reach out past the frame.
-            var arc = 0
-            let (first, last) = (track.place(at: 0, from: &arc).angle, track.place(at: track.length, from: &arc).angle)
-            func reach(_ angle: Double) -> Double { min(max(ink.above, ink.below) * abs(tan(angle)), track.length / 4) }
-            track = track.trimmed(start: reach(first), end: reach(last))
         }
         self.track = track
         let run = run(along: track)
@@ -365,6 +387,23 @@ private struct Setting {
             guard index + 1 < places.count else { break }
             pen += own + (mayPart(after: min(place, places[index + 1])) ? run.extra : 0)
         }
+    }
+
+    /// Whether `follow` would leave some of the text out.
+    func pathIsCut(_ microtext: MicrotextContent) -> Bool {
+        guard let track = trimmedTrack(for: microtext) else { return true }
+        return run(along: track).isCut
+    }
+
+    /// The line the text runs along; nil when the frame has no room for it.
+    private func trimmedTrack(for microtext: MicrotextContent) -> MicrotextTrack? {
+        guard let track = track(for: microtext) else { return nil }
+        guard !track.isClosed else { return track }
+        // Turned at the ends, letters would reach out past the frame.
+        var arc = 0
+        let (first, last) = (track.place(at: 0, from: &arc).angle, track.place(at: track.length, from: &arc).angle)
+        func reach(_ angle: Double) -> Double { min(max(ink.above, ink.below) * abs(tan(angle)), track.length / 4) }
+        return track.trimmed(start: reach(first), end: reach(last))
     }
 
     /// Where the middle of the capitals runs; nil when the frame has no room for it.

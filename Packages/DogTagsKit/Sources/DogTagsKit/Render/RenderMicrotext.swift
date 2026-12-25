@@ -27,14 +27,9 @@ enum RenderMicrotext {
     }
 
     /// Whether text is longer than there's room for, worked out for thousands of people without keeping any of their layouts: those would
-    /// push the card's own out of what's kept. Text that would go twice into the shortest its line can be, however wide its letters, needs no layout.
+    /// push the card's own out of what's kept.
     static func isCut(_ microtext: MicrotextContent, size: CGSize) -> Bool {
-        let text = microtext.string.trimmed, type = microtext.font.size / Units.pointsPerMillimeter
-        guard !text.isEmpty, type > 0, type.isFinite, size.width > 0, size.height > 0, size.width.isFinite, size.height.isFinite else { return false }
-        let widest = Double(text.unicodeScalars.count + microtext.separator.unicodeScalars.count) * type * 1.2
-        let line = microtext.path == .wave || microtext.path == .lines ? size.width : max(size.width, size.height)
-        if type * 1.5 < min(size.width, size.height), widest * 2 < line { return false }
-        return FontRequests.shared.one { MicrotextLayout(microtext, size: size).fit.isCut }
+        FontRequests.shared.one { MicrotextLayout.isCut(microtext, size: size) }
     }
 
     /// Draws microtext as it looks.
