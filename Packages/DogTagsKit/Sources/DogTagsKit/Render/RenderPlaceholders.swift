@@ -7,11 +7,21 @@ enum RenderPlaceholders {
     static func draw(_ placeholder: PlaceholderContent, size: CGSize, in context: CGContext) {
         guard size.width > 0, size.height > 0 else { return }
         let frame = CGRect(origin: .zero, size: size)
-        let ink = RenderPaint.color(RGBAColor(white: 0.62)), paper = RenderPaint.color(RGBAColor(white: 0.9))
+        // Toned as each person's picture will be.
+        let toning = RenderLooks.Toning(placeholder.look)
+        func color(_ white: Double) -> CGColor { RenderPaint.color(toning?.color(RGBAColor(white: white)) ?? RGBAColor(white: white)) }
+        let ink = color(0.62), paper = color(0.9)
         context.saveGState()
         defer { context.restoreGState() }
         context.addPath(outline(placeholder, frame: frame))
         context.clip()
+        // Faded as a whole: the figure over what's behind it, and then the two of them together.
+        let isFaded = RenderLooks.isFaded(placeholder.look)
+        if isFaded {
+            RenderLooks.fadeEdges(of: frame, by: placeholder.look, mask: placeholder.mask, cornerRadius: placeholder.maskCornerRadius, in: context)
+            context.beginTransparencyLayer(in: frame, auxiliaryInfo: nil)
+        }
+        defer { if isFaded { context.endTransparencyLayer() } }
         switch placeholder.kind {
         case .photo:
             context.setFillColor(paper)

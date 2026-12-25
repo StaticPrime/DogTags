@@ -340,12 +340,32 @@ enum RenderInk {
         case .cover:
             paintHard(frame, coverage: half, shade: { _ in .white }, in: context, draw: drawPicture)
         case .ink(isHard: true):
-            guard let device = dots(of: frame, in: context), let picture = bitmap(of: device, like: context) else { return }
-            picture.setShouldAntialias(false)
-            drawPicture(in: picture)
-            PanelPixels.sharpenIfTwoTone(picture)
-            guard let made = picture.makeImage() else { return }
+            guard let device = dots(of: frame, in: context) else { return }
+            // Its edges fade once it's ink and paper, so that what's cut clean between the two still fades, in a pattern of dots.
+            var sharp = image
+            sharp.look.edgeFade = 0
+            func picture(_ image: ImageContent, isKept: (CGContext) -> Bool) -> CGImage? {
+                guard let picture = bitmap(of: device, like: context) else { return nil }
+                picture.setShouldAntialias(false)
+                RenderImages.draw(image, size: size, assets: pass.assets, screenSized: pass.options.screenSizedPictures, in: picture)
+                return isKept(picture) ? picture.makeImage() : nil
+            }
+            var made: CGImage?
+            if image.look.tone == .tinted, darkness(image.look.tint) * image.look.tint.alpha >= half {
+                // A signature in a dark color is solid ink, as letters in it are, though nothing in it is near black.
+                var gray = sharp
+                gray.look.tone = .gray
+                made = picture(gray) { PanelPixels.sharpenIfTwoTone($0) }
+            }
+            made = made ?? picture(sharp) {
+                PanelPixels.sharpenIfTwoTone($0)
+                return true
+            }
+            guard let made else { return }
+            context.saveGState()
+            RenderImages.fadeEdges(of: image, size: size, assets: pass.assets, in: context)
             draw(made, onDots: device, in: context)
+            context.restoreGState()
         }
     }
 

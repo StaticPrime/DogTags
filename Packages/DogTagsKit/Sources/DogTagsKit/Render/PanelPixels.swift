@@ -74,9 +74,9 @@ enum PanelPixels {
     private static let mostBetween = 0.12
 
     /// Cuts a picture that's all but black and white (a logo, a signature) clean between the two: the shades along its edges
-    /// would only make them ragged. One with real shades of gray is left alone.
-    static func sharpenIfTwoTone(_ context: CGContext) {
-        guard let dots = DotBuffer(context) else { return }
+    /// would only make them ragged. One with real shades of gray is left alone. Says whether it was cut.
+    @discardableResult static func sharpenIfTwoTone(_ context: CGContext) -> Bool {
+        guard let dots = DotBuffer(context) else { return false }
         var between = 0, dark = 0, covered = 0
         for y in 0..<dots.height {
             let row = dots.row(y)
@@ -87,7 +87,7 @@ enum PanelPixels {
             }
         }
         // Thin strokes are nearly all edge, but there's little of them on what they're drawn on.
-        guard dark > 0, Double(between) <= Double(max(covered, dots.count / 2)) * mostBetween, between < dark * 2 else { return }
+        guard dark > 0, Double(between) <= Double(max(covered, dots.count / 2)) * mostBetween, between < dark * 2 else { return false }
         for y in 0..<dots.height {
             let row = dots.row(y)
             for x in 0..<dots.width {
@@ -96,6 +96,7 @@ enum PanelPixels {
                 row[x] = alpha < 128 ? 0 : luma(row[x]) * 2 >= alpha ? 0xFFFF_FFFF : 0xFF00_0000
             }
         }
+        return true
     }
 
     /// Makes each dot of a drawing one that's all there, in shades of gray, or not there at all, by how much of it is covered.

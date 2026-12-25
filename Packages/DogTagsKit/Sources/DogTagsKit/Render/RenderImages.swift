@@ -69,7 +69,15 @@ final class RenderImageCache: @unchecked Sendable {
 
     private let sources = NSCache<NSString, RenderPictureSource>()
     private let images = NSCache<NSString, ImageBox>()
+    /// For each picture at each size, the toned copies of it that are in `images`, the last one drawn at the end.
+    private var tonedCopies: [NSString: [NSString]] = [:]
+    private let tonedLock = NSLock()
 
+    /// The most toned copies kept of a picture at one size: a card's few ghost images have one each, and what a slider passes on its
+    /// way goes at once.
+    static let tonedCopyLimit = 4
+    /// The most pictures whose toned copies are counted.
+    private static let tonedPictureLimit = 512
     /// The largest bitmap made of a picture, on its long edge: far more than any card printer needs.
     static let largestBitmap = 8192
     /// The most bytes of picture files kept read: plenty for the pictures of every badge that's open, without keeping
@@ -117,6 +125,39 @@ final class RenderImageCache: @unchecked Sendable {
         return image
     }
 
+    /// The same bitmap with a look's toning.
+    func bitmap(_ asset: AssetID, source: RenderPictureSource, longEdge: Int, toning: RenderLooks.Toning) -> CGImage? {
+        let picture = "\(asset.rawValue)@\(longEdge)" as NSString, key = "\(picture) \(toning.name)" as NSString
+        let known = images.object(forKey: key)?.image
+        guard let image = known ?? bitmap(asset, source: source, longEdge: longEdge).flatMap(toning.image) else { return nil }
+        if known == nil { images.setObject(ImageBox(image), forKey: key, cost: image.bytesPerRow * image.height) }
+        for old in noteToned(key, of: picture) { images.removeObject(forKey: old) }
+        return image
+    }
+
+    /// Notes that a toned copy was drawn, and says which ones are too many now.
+    private func noteToned(_ key: NSString, of picture: NSString) -> [NSString] {
+        tonedLock.withLock {
+            var copies = tonedCopies[picture] ?? []
+            guard copies.last != key else { return [] }
+            copies.removeAll { $0 == key }
+            copies.append(key)
+            var old: [NSString] = []
+            if tonedCopies[picture] == nil, tonedCopies.count >= Self.tonedPictureLimit {
+                old = tonedCopies.values.flatMap(\.self)
+                tonedCopies.removeAll()
+            }
+            if copies.count > Self.tonedCopyLimit { old.append(copies.removeFirst()) }
+            tonedCopies[picture] = copies
+            return old
+        }
+    }
+
+    /// How many toned copies there are of a picture at one size.
+    func tonedCopyCount(of asset: AssetID, longEdge: Int) -> Int {
+        tonedLock.withLock { tonedCopies["\(asset.rawValue)@\(longEdge)" as NSString]?.count ?? 0 }
+    }
+
     private func rasterize(_ page: CGPDFPage, size: CGSize, longEdge: Int) -> CGImage? {
         let scale = Double(longEdge) / max(size.width, size.height)
         let width = max(1, Int((size.width * scale).rounded())), height = max(1, Int((size.height * scale).rounded()))
@@ -137,7 +178,7 @@ enum RenderImages {
     /// the part of the picture its crop keeps, filling, fitting or stretched to the frame, cut to its mask. A picture
     /// that's missing or can't be read draws a placeholder instead. Bitmaps are drawn from copies sized for the
     /// destination: its pixels when `screenSized`, otherwise a print resolution, and PDFs stay vectors unless
-    /// `screenSized`.
+    /// `screenSized` or toned by the picture's look.
     static func draw(_ image: ImageContent, size: CGSize, assets: AssetStore, screenSized: Bool, in context: CGContext) {
         let frame = CGRect(origin: .zero, size: size)
         guard size.width > 0, size.height > 0 else { return }
@@ -152,12 +193,19 @@ enum RenderImages {
         defer { context.restoreGState() }
         context.addPath(maskPath(image, in: placed.visible) ?? CGPath(rect: placed.visible, transform: nil))
         context.clip()
-        if case let .pdf(_, page) = source.kind, !screenSized {
+        fadeEdges(of: image, shownIn: placed.visible, in: context)
+        let toning = RenderLooks.Toning(image.look)
+        if case let .pdf(_, page) = source.kind, !screenSized, toning == nil {
             drawPage(page, displayedSize: source.size, in: placed.full, context: context, flipped: true)
             return
         }
         let longEdge = bitmapSize(for: placed.full, source: source, screenSized: screenSized, context: context)
-        guard let bitmap = RenderImageCache.shared.bitmap(image.asset, source: source, longEdge: longEdge) else {
+        let bitmap = if let toning {
+            RenderImageCache.shared.bitmap(image.asset, source: source, longEdge: longEdge, toning: toning)
+        } else {
+            RenderImageCache.shared.bitmap(image.asset, source: source, longEdge: longEdge)
+        }
+        guard let bitmap else {
             drawPlaceholder(in: frame, mask: maskPath(image, in: frame), context: context)
             return
         }
@@ -167,10 +215,22 @@ enum RenderImages {
         context.draw(bitmap, in: CGRect(origin: .zero, size: placed.full.size))
     }
 
+    /// Fades what's drawn from here on as the picture's look does at its edges.
+    static func fadeEdges(of image: ImageContent, size: CGSize, assets: AssetStore, in context: CGContext) {
+        guard RenderLooks.isFaded(image.look), size.width > 0, size.height > 0 else { return }
+        let source = RenderImageCache.shared.source(image.asset, in: assets)
+        guard source.isReadable else { return }
+        fadeEdges(of: image, shownIn: placement(of: image, pictureSize: source.size, frame: CGRect(origin: .zero, size: size)).visible, in: context)
+    }
+
+    private static func fadeEdges(of image: ImageContent, shownIn rect: CGRect, in context: CGContext) {
+        RenderLooks.fadeEdges(of: rect, by: image.look, mask: image.mask, cornerRadius: image.maskCornerRadius, in: context)
+    }
+
     /// Whether the layer draws with a single paint (one bitmap), so opacity and blending can go on the paint itself.
     static func paintsOnce(_ image: ImageContent, assets: AssetStore, screenSized: Bool) -> Bool {
         let source = RenderImageCache.shared.source(image.asset, in: assets)
-        return source.isReadable && (screenSized || !source.isPDF)
+        return source.isReadable && (screenSized || !source.isPDF || RenderLooks.Toning(image.look) != nil)
     }
 
     /// Where the whole picture goes (`full`, much of it cut away by a crop) and the part of the frame it shows in.
