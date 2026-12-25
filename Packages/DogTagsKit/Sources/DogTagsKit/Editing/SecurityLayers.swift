@@ -28,10 +28,10 @@ public struct SecurityLayers {
     // MARK: Patterns
 
     /// A pattern. Fine lines, rays, words, a copy mark and a frame fill the card, over its background and under everything else. A ribbon runs across it, and
-    /// a rosette goes where there's room.
+    /// a rosette goes where there's room. One that a panel of color would hide most of goes over the panel.
     public func pattern(_ kind: PatternKind) -> Addition {
-        let id = UUID(), behind = behind
-        var pattern = PatternContent(kind: kind, seed: Self.seed(id)), frame: CGRect
+        let id = UUID(), frame: CGRect
+        var pattern = PatternContent(kind: kind, seed: Self.seed(id))
         switch kind {
         case .fineLines, .rays, .words, .copyMark: frame = writable.bleeding
         case .frame: frame = writable.area.insetBy(dx: edge, dy: edge)
@@ -45,28 +45,27 @@ public struct SecurityLayers {
             frame = isBare ? Self.centered(CGSize(width: short * 0.74, height: short * 0.74), in: writable.area)
                 : spot(CGSize(width: short * 0.5, height: short * 0.5), smallest: 0.4).frame
         }
-        pattern.ink = .solid(ink(over: frame, below: behind, isHeavy: kind == .words))
-        return Addition(layer: Layer(id: id, name: kind.title, content: .pattern(pattern), placement: Placement(frame: frame)), index: behind)
+        let parts = kind == .frame ? Self.border(of: frame, width: Self.braid(in: frame)) : [frame], index = place(for: parts)
+        // Words are solid letters, and a braid is close to solid: under words to be read they're fainter.
+        let weight: InkWeight = kind == .words ? .faint : ![.fineLines, .rays, .copyMark].contains(kind) && isUnderWords(parts) ? .light : .usual
+        pattern.ink = .solid(ink(over: parts, below: index, weight))
+        return Addition(layer: Layer(id: id, name: kind.title, content: .pattern(pattern), placement: Placement(frame: frame)), index: index)
     }
 
     // MARK: Microtext
 
-    /// Microtext around the card, inside its safe area: each person's name, when the badge has a field for it.
+    /// Microtext: each person's name, when the badge has a field for it. It runs around the card, inside its safe area. When that would cross something to be read,
+    /// a zone or a stretch where its color can't be seen, it runs around the photo instead, or else in a line across the card where there's room for one.
     public func microtext() -> Addition {
-        let inset = design.margins.safe, area = writable.area
-        let frame = area.insetBy(dx: min(inset, area.width * 0.3), dy: min(inset, area.height * 0.3))
-        var microtext = MicrotextContent(string: design.data.nameWords ?? Self.plainWords, cornerRadius: max(design.stock.cornerRadius - inset, 1.5))
+        let radius = max(design.stock.cornerRadius - design.margins.safe, 1.5), count = design[side].layers.count
+        var microtext = MicrotextContent(string: design.data.nameWords ?? Self.plainWords, cornerRadius: radius)
+        let route = route(for: microtext)
+        microtext.path = route.path
+        microtext.cornerRadius = route.cornerRadius ?? radius
         // On the black panel, card printers print letters sharp. White ones can only be left out of what's round them.
-        // Where its letters go counts, and not what's inside.
-        let line = max(Units.millimeters(fromPoints: microtext.font.size) * 1.5, 1), strips = [
-            CGRect(x: frame.minX, y: frame.minY, width: frame.width, height: line), CGRect(x: frame.minX, y: frame.maxY - line, width: frame.width, height: line),
-            CGRect(x: frame.minX, y: frame.minY, width: line, height: frame.height), CGRect(x: frame.maxX - line, y: frame.minY, width: line, height: frame.height)
-        ]
-        let light = zip(lightness(of: strips, below: design[side].layers.count), strips).reduce(0) { $0 + $1.0 * max($1.1.width, $1.1.height) }
-        let isDark = light < 0.45 * strips.reduce(0) { $0 + max($1.width, $1.height) }
-        if isDark { microtext.color = .white }
-        return Addition(layer: Layer(name: "Microtext", content: .microtext(microtext), placement: Placement(frame: frame), channel: isDark ? .color : .resinBlack),
-                        index: design[side].layers.count)
+        if route.isDark { microtext.color = .white }
+        return Addition(layer: Layer(name: "Microtext", content: .microtext(microtext), placement: Placement(frame: route.frame), channel: route.isDark ? .color : .resinBlack),
+                        index: count)
     }
 
     static let plainWords = "AUTHENTIC BADGE"
@@ -155,6 +154,44 @@ public struct SecurityLayers {
         return index
     }
 
+    /// Where a pattern in these parts of the card goes among the side's layers: over the background, and over panels that would hide most of it. Never over anything
+    /// to be read there.
+    private func place(for parts: [CGRect]) -> Int {
+        let layers = design[side].layers, first = behind
+        var last = first
+        while last < layers.count, !obstacles(of: layers[last]).contains(where: { one in one.isSeen && parts.contains { one.box.intersects($0) } }) { last += 1 }
+        guard last > first else { return first }
+        let bare = Tones(design, side, assets: assets), most = seen(parts, at: last, on: bare)
+        guard most > 0 else { return first }
+        // The further up it goes, the more of it shows: the lowest place where enough does.
+        let enough = min(0.35, most * 0.9)
+        var low = first, high = last
+        while low < high {
+            let middle = (low + high) / 2
+            if seen(parts, at: middle, on: bare) >= enough { high = middle } else { low = middle + 1 }
+        }
+        return low
+    }
+
+    /// How much of something in these parts of the card shows, from 0 to 1, when it's put in a place among the side's layers.
+    private func seen(_ parts: [CGRect], at index: Int, on bare: Tones?) -> Double {
+        guard let bare else { return 0 }
+        var marked = design
+        let mark = RGBAColor(red: 1, green: 0, blue: 1)
+        marked[side].layers.insert(contentsOf: parts.map { Layer(name: "", content: .shape(ShapeContent(kind: .rectangle, fill: .solid(mark))), placement: Placement(frame: $0)) }, at: index)
+        guard let tones = Tones(marked, side, assets: assets) else { return 0 }
+        var shown = 0.0, count = 0.0
+        for part in parts {
+            tones.forEach(in: part.intersection(design.bounds)) { place in
+                let most = bare.distance(at: place, from: mark)
+                guard most > 0.05 else { return }
+                shown += min(tones.distance(at: place, from: bare) / most, 1)
+                count += 1
+            }
+        }
+        return count > 0 ? shown / count : 0
+    }
+
     private func isBackground(_ layer: Layer) -> Bool {
         let least: Double
         switch layer.content {
@@ -174,37 +211,79 @@ public struct SecurityLayers {
     private struct Obstacle {
         var box: CGRect
         var weight = 1.0
+        /// A panel of color, which something can be on as long as it isn't over its edge.
+        var isPanel = false
+        var isPattern = false
+
+        /// Something to be read, or seen whole: words, a barcode, a picture, a zone.
+        static let seen = 4.0
+        /// Where a longer name would reach. Going half over a panel's edge is worse.
+        static let room = 0.7
+
+        /// Whether a line of small letters across it would spoil it.
+        var isSeen: Bool { weight != 1 }
+
+        /// How much of a frame it's a pity to put there.
+        func shared(with frame: CGRect, gap: Double = 0) -> Double {
+            if isPanel, box.contains(frame) { return 0 }
+            let shared = box.insetBy(dx: -gap, dy: -gap).intersection(frame)
+            return shared.isNull ? 0 : shared.width * shared.height * weight
+        }
     }
 
     /// What's on the side, less its background, and the zones.
     private var taken: [Obstacle] {
         let behind = Set(design[side].layers.prefix(behind).map(\.id))
-        let layers = shown.filter { layer in
-            // Lines round the card leave its middle free.
-            !behind.contains(layer.id) && layer.pattern?.kind != .frame && layer.microtext.map { $0.path == .lines } ?? true
-        }
-        let zones = design[side].zones.compactMap { ZoneGeometry.rect(for: $0, in: design, side: side) }.map { Obstacle(box: $0, weight: 4) }
-        return (zones + layers.prefix(300).compactMap(obstacle)).filter { $0.box.width.isFinite && $0.box.height.isFinite && $0.box.intersects(design.bounds) }
+        let zones = design[side].zones.compactMap { ZoneGeometry.rect(for: $0, in: design, side: side) }.map { Obstacle(box: $0, weight: Obstacle.seen) }
+        return (zones + shown.lazy.filter { !behind.contains($0.id) }.prefix(300).flatMap(obstacles)).filter(isOnCard)
     }
 
-    private func obstacle(_ layer: Layer) -> Obstacle? {
-        let placement = layer.placement
+    private func isOnCard(_ obstacle: Obstacle) -> Bool { obstacle.box.width.isFinite && obstacle.box.height.isFinite && obstacle.box.intersects(design.bounds) }
+
+    private func obstacles(of layer: Layer) -> [Obstacle] {
+        let placement = layer.placement, box = placement.boundingBox
+        guard !layer.isHidden, layer.opacity > 0 else { return [] }
+        // Lines round the card, or round a photo, leave the middle free.
+        func around(_ marks: [CGRect], weight: Double, isPattern: Bool = false) -> [Obstacle] {
+            guard [box.minX, box.minY, box.width, box.height].allSatisfy(\.isFinite) else { return [] }
+            return marks.map { Obstacle(box: $0.applying(placement.transform), weight: weight, isPattern: isPattern) }
+        }
+        let own = CGRect(origin: .zero, size: placement.frame.size)
         switch layer.content {
-        case .shape, .pattern, .image: return Obstacle(box: placement.boundingBox)
-        case .barcode, .placeholder, .microtext, .group: return Obstacle(box: placement.boundingBox, weight: 4)
+        case .shape:
+            let shared = box.intersection(design.bounds)
+            return [Obstacle(box: box, isPanel: !shared.isNull && shared.width * shared.height >= 0.45 * design.size.width * design.size.height)]
+        case let .pattern(pattern): return pattern.kind == .frame ? around(Self.border(of: own, width: Self.braid(in: own)), weight: 1, isPattern: true) : [Obstacle(box: box, isPattern: true)]
+        case .barcode, .placeholder, .image: return [Obstacle(box: box, weight: Obstacle.seen)]
+        case let .microtext(microtext):
+            switch microtext.path {
+            case .lines, .wave: return [Obstacle(box: box, weight: Obstacle.seen)]
+            case .frame: return around(Self.border(of: own, width: Self.line(of: microtext)), weight: Obstacle.seen)
+            case .oval: return around(Self.marks(around: own, isOval: true, width: Self.line(of: microtext)), weight: Obstacle.seen)
+            }
+        case let .group(group): return group.layers.prefix(300).flatMap(obstacles)
         case let .text(text):
-            guard [placement.x, placement.y, placement.width, placement.height, placement.rotation].allSatisfy(\.isFinite) else { return nil }
+            guard [placement.x, placement.y, placement.width, placement.height, placement.rotation].allSatisfy(\.isFinite) else { return [] }
             // Its lines, and not all of its frame, which can be mostly empty.
             let lines = CardRenderer.textLayout(of: text, width: placement.width, height: placement.height).bounds
-            guard !lines.isNull, !lines.isEmpty else { return nil }
-            var box = lines
-            if !FieldTokens.tokens(in: text.string).isEmpty {
-                // Somebody's name is half as long again.
-                let frame = CGRect(x: 0, y: lines.minY, width: placement.width, height: lines.height), more = lines.width * 0.5
-                box = CGRect(x: lines.minX - more, y: lines.minY, width: lines.width + more * 2, height: lines.height).intersection(frame).union(lines)
-            }
-            return Obstacle(box: box.applying(placement.transform), weight: 4)
+            guard !lines.isNull, !lines.isEmpty else { return [] }
+            guard !FieldTokens.tokens(in: text.string).isEmpty else { return [Obstacle(box: lines.applying(placement.transform), weight: Obstacle.seen)] }
+            // Somebody's name is half as long again, and somebody else's is as long as there's room for.
+            let frame = CGRect(x: 0, y: lines.minY, width: placement.width, height: lines.height), more = lines.width * 0.5
+            let box = CGRect(x: lines.minX - more, y: lines.minY, width: lines.width + more * 2, height: lines.height).intersection(frame).union(lines)
+            return [Obstacle(box: box.applying(placement.transform), weight: Obstacle.seen), Obstacle(box: frame.applying(placement.transform), weight: Obstacle.room)]
         }
+    }
+
+    /// How wide the braid is that a pattern draws around the inside of a frame.
+    private static func braid(in frame: CGRect) -> Double { min(min(frame.width, frame.height) * 0.124, 14) }
+
+    /// The four sides of a frame, so wide, inside it.
+    private static func border(of frame: CGRect, width: Double) -> [CGRect] {
+        let width = min(max(width, 0), frame.width / 2, frame.height / 2)
+        return [CGRect(x: frame.minX, y: frame.minY, width: frame.width, height: width), CGRect(x: frame.minX, y: frame.maxY - width, width: frame.width, height: width),
+                CGRect(x: frame.minX, y: frame.minY + width, width: width, height: frame.height - width * 2),
+                CGRect(x: frame.maxX - width, y: frame.minY + width, width: width, height: frame.height - width * 2)]
     }
 
     private var isBare: Bool { taken.isEmpty }
@@ -219,12 +298,7 @@ public struct SecurityLayers {
         let fitting = min(area.width / size.width, area.height / size.height, 1)
         // Room between it and what's there.
         let gap = shortEdge * 0.02
-        func covered(_ frame: CGRect) -> Double {
-            taken.reduce(0) { total, obstacle in
-                let shared = obstacle.box.insetBy(dx: -gap, dy: -gap).intersection(frame)
-                return shared.isNull ? total : total + shared.width * shared.height * obstacle.weight
-            }
-        }
+        func covered(_ frame: CGRect) -> Double { taken.reduce(0) { $0 + $1.shared(with: frame, gap: gap) } }
         var least: (frame: CGRect, scale: Double, covered: Double)?
         for step in 0...4 {
             let scale = fitting * (1 - (1 - smallest) * Double(step) / 4), own = CGSize(width: size.width * scale, height: size.height * scale)
@@ -256,10 +330,7 @@ public struct SecurityLayers {
             let height = shortEdge * part, room = max(whole.height - inset * 2 - height, 0), steps = 60
             for step in 0...steps {
                 let frame = CGRect(x: area.minX, y: whole.maxY - inset - height - room * Double(step) / Double(steps), width: area.width, height: height)
-                let covered = taken.reduce(0.0) { total, obstacle in
-                    let shared = obstacle.box.intersection(frame)
-                    return shared.isNull ? total : total + shared.width * shared.height * obstacle.weight
-                } / (frame.width * frame.height)
+                let covered = taken.reduce(0) { $0 + $1.shared(with: frame) } / (frame.width * frame.height)
                 if covered == 0 { return frame }
                 if least.map({ covered < $0.covered - 0.001 }) ?? true { least = (frame, covered) }
             }
@@ -269,6 +340,112 @@ public struct SecurityLayers {
 
     private static func centered(_ size: CGSize, in area: CGRect) -> CGRect {
         CGRect(x: area.midX - size.width / 2, y: area.midY - size.height / 2, width: size.width, height: size.height)
+    }
+
+    // MARK: Routes for microtext
+
+    /// A way for microtext to run, and how it does there.
+    private struct Route {
+        var path: MicrotextPath
+        var frame: CGRect
+        var cornerRadius: Double?
+        /// What its letters are on.
+        var marks: [CGRect]
+        /// The box of the picture it runs around, whose corners an oval goes through.
+        var inside: CGRect?
+        /// Whether black letters can't be seen on more of it than white ones.
+        var isDark = false
+        /// How much of it is over something else, and how much can't be seen, in parts of its length.
+        var crossed = 0.0
+        var unseen = 0.0
+    }
+
+    /// How much room a line of microtext takes, up and down.
+    private static func line(of microtext: MicrotextContent) -> Double { max(Units.millimeters(fromPoints: microtext.font.size) * 1.25, 1) }
+
+    private func route(for microtext: MicrotextContent) -> Route {
+        let taken = taken, tones = Tones(design, side, assets: assets), line = Self.line(of: microtext)
+        let area = writable.area, safe = area.insetBy(dx: min(design.margins.safe, area.width * 0.3), dy: min(design.margins.safe, area.height * 0.3))
+        func judged(_ route: Route, keepsOffPatterns: Bool = false) -> Route {
+            var route = route, dark = 0.0, light = 0.0, crossed = 0
+            for mark in route.marks {
+                // A line of its own also keeps off the edges of shapes, and off patterns if it can.
+                if taken.contains(where: {
+                    $0.box.intersects(mark) && ($0.isSeen ? $0.box != route.inside : route.path == .lines && (!$0.box.contains(mark) || keepsOffPatterns && $0.isPattern))
+                }) { crossed += 1 }
+                let parts = tones?.parts(of: mark, darkerThan: 0.45, lighterThan: 0.55) ?? (dark: 0, light: 1)
+                dark += parts.dark
+                light += parts.light
+            }
+            route.isDark = dark > light
+            let count = Double(max(route.marks.count, 1))
+            (route.crossed, route.unseen) = (Double(crossed) / count, min(dark, light) / count)
+            return route
+        }
+        func isGood(_ route: Route) -> Bool {
+            guard route.crossed == 0, route.unseen <= 0.05 else { return false }
+            var own = microtext
+            own.path = route.path
+            let fit = CardRenderer.microtextFit(of: own, width: route.frame.width, height: route.frame.height)
+            return fit.letters > 0 && !fit.isCut
+        }
+        var best = judged(Route(path: .frame, frame: safe, marks: Self.marks(around: safe, isOval: false, width: line)))
+        if isGood(best) { return best }
+        func isChosen(_ route: Route, keepsOffPatterns: Bool = false) -> Bool {
+            let route = judged(route, keepsOffPatterns: keepsOffPatterns)
+            if isGood(route) { best = route; return true }
+            if route.crossed + route.unseen < best.crossed + best.unseen - 0.01 { best = route }
+            return false
+        }
+        // Around the card under a slot in its top edge.
+        for zone in design[side].zones where zone.kind == .slotPunch {
+            guard let slot = ZoneGeometry.rect(for: zone, in: design, side: side), slot.maxY + 0.6 > safe.minY, slot.maxY < safe.midY else { continue }
+            let under = CGRect(x: safe.minX, y: slot.maxY + 0.6, width: safe.width, height: safe.maxY - slot.maxY - 0.6)
+            if isChosen(Route(path: .frame, frame: under, marks: Self.marks(around: under, isOval: false, width: line))) { return best }
+        }
+        // Around the photo.
+        let photos = design[side].allLayers.lazy.filter { !$0.isHidden && $0.placeholder?.kind == .photo && $0.look?.isPlain == true && $0.placement.rotation == 0 }
+        for photo in photos.prefix(4) {
+            let gap = line + 0.6, frame = photo.placement.frame.insetBy(dx: -gap, dy: -gap), isOval = photo.placeholder?.mask == .ellipse
+            guard area.insetBy(dx: 1, dy: 1).contains(frame) else { continue }
+            let radius = photo.placeholder?.mask == .roundedRectangle ? (photo.placeholder?.maskCornerRadius ?? 0) + gap : 1.5
+            if isChosen(Route(path: isOval ? .oval : .frame, frame: frame, cornerRadius: radius, marks: Self.marks(around: frame, isOval: isOval, width: line),
+                              inside: photo.placement.boundingBox)) { return best }
+        }
+        // In a line across, as low as it can go and as long as it can be.
+        let room = max(safe.height - line, 0), rows = 160
+        for (part, places, keepsOffPatterns) in [(1.0, [0.0], true), (1, [0], false), (0.6, [0, 1, 0.5], true), (0.4, [0, 1, 0.5], true), (0.4, [0, 1, 0.5], false)] {
+            let width = safe.width * part
+            for row in 0...rows {
+                for place in places {
+                    let frame = CGRect(x: safe.minX + (safe.width - width) * place, y: safe.maxY - line - room * Double(row) / Double(rows), width: width, height: line)
+                    if isChosen(Route(path: .lines, frame: frame, marks: Self.marks(along: frame.insetBy(dx: 0, dy: -0.35))), keepsOffPatterns: keepsOffPatterns) { return best }
+                }
+            }
+        }
+        return best
+    }
+
+    /// A line cut into pieces about as long as they're high, and not very many.
+    private static func marks(along line: CGRect) -> [CGRect] {
+        let isDown = line.height > line.width, length = max(line.width, line.height), across = min(line.width, line.height)
+        guard length > 0, across > 0, length.isFinite else { return [] }
+        let count = Int(min(max((length / across).rounded(.up), 1), 60)), step = length / Double(count)
+        return (0..<count).map { place in
+            isDown ? CGRect(x: line.minX, y: line.minY + step * Double(place), width: across, height: step)
+                : CGRect(x: line.minX + step * Double(place), y: line.minY, width: step, height: across)
+        }
+    }
+
+    /// What a line inside the edge of a frame, or of the oval that fills it, is on.
+    private static func marks(around frame: CGRect, isOval: Bool, width: Double) -> [CGRect] {
+        guard isOval else { return border(of: frame, width: width).flatMap(marks) }
+        let across = frame.width / 2 - width / 2, down = frame.height / 2 - width / 2, count = 72
+        guard across > 0, down > 0 else { return [frame] }
+        return (0..<count).map { place in
+            let turn = Double(place) / Double(count) * 2 * Double.pi
+            return CGRect(x: frame.midX + cos(turn) * across - width / 2, y: frame.midY + sin(turn) * down - width / 2, width: width, height: width)
+        }
     }
 
     // MARK: Colors
@@ -326,11 +503,28 @@ public struct SecurityLayers {
         return best?.color
     }
 
+    /// How much a pattern stands out.
+    private enum InkWeight { case usual, light, faint }
+
     /// The badge's color made light or dark enough to see and still read words over.
-    private func ink(over frame: CGRect, below index: Int, isHeavy: Bool) -> RGBAColor {
-        let paper = lightness(of: frame, below: index), usual = PatternContent(kind: .fineLines).ink.representativeColor ?? .black
-        let wanted = paper > 0.6 ? paper - (isHeavy ? 0.28 : 0.46) : min(paper + (isHeavy ? 0.2 : 0.34), 0.95)
-        return Self.color(accent ?? usual, lightness: wanted)
+    private func ink(over parts: [CGRect], below index: Int, _ weight: InkWeight) -> RGBAColor {
+        let areas = parts.map { $0.width * $0.height }, whole = areas.reduce(0, +)
+        let paper = whole > 0 ? zip(lightness(of: parts, below: index), areas).reduce(0) { $0 + $1.0 * $1.1 } / whole : 1
+        let usual = PatternContent(kind: .fineLines).ink.representativeColor ?? .black
+        let darker: Double, lighter: Double
+        switch weight {
+        case .usual: (darker, lighter) = (0.46, 0.34)
+        case .light: (darker, lighter) = (0.3, 0.24)
+        case .faint: (darker, lighter) = (0.15, 0.12)
+        }
+        return Self.color(accent ?? usual, lightness: paper > 0.6 ? paper - darker : min(paper + lighter, 0.95))
+    }
+
+    /// Whether there are words to be read over some of these parts of the card.
+    private func isUnderWords(_ parts: [CGRect]) -> Bool {
+        let whole = parts.reduce(0) { $0 + $1.width * $1.height }
+        let words = shown.lazy.filter { $0.text != nil }.prefix(300).flatMap(obstacles).filter(isOnCard)
+        return words.contains { word in parts.reduce(0) { $0 + word.shared(with: $1) / word.weight } > whole * 0.005 }
     }
 
     /// What a ghost image's darks are: the badge's color, dark.

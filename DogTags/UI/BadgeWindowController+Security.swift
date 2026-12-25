@@ -5,13 +5,13 @@ import DogTagsKit
 // works out where each goes and what it's drawn in; each is one undo step, and selected.
 
 extension BadgeWindowController {
-    /// A pattern of lines, words or dots, over the card's background and under the rest. The sender carries the `PatternKind` raw value.
+    /// A pattern of lines, words or dots, over the card's background and under what's read. The sender carries the `PatternKind` raw value.
     @objc func dtInsertPattern(_ sender: Any?) {
         guard let kind = commandsValue(of: sender).flatMap(PatternKind.init(rawValue:)) else { return }
         securityInsert("Insert \(kind.title)") { $0.pattern(kind) }
     }
 
-    /// Tiny type around the card, inside its safe area.
+    /// Tiny type around the card, around the photo or in a line across, wherever it's clear of what's there.
     @objc func dtInsertMicrotext(_ sender: Any?) {
         securityInsert("Insert Microtext") { $0.microtext() }
     }

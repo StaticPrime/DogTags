@@ -117,20 +117,116 @@ struct SecurityLayersTests {
         }
     }
 
+    /// A side of a template as it is for somebody with a long name and a photo.
+    private func shown(_ design: BadgeDesign, _ picture: (asset: AssetID, size: Double)? = nil) -> BadgeDesign {
+        var record = design.data.exampleRecord()
+        for field in design.data.fields {
+            if let picture, field.kind == .picture { record.pictures[field.id] = RecordPicture(asset: picture.asset, pixelWidth: picture.size, pixelHeight: picture.size) }
+            if field.kind == .text { record[field.id] = field.name.contains("Name") ? "Alexandra Whitfield-Montgomery" : "Senior \(field.name) Technician" }
+        }
+        return design.merged(with: record)
+    }
+
+    /// What's read or looked at on a side: words by their letters and not by the box they're in, codes, places for pictures and zones.
+    private func seen(on side: SideKind, of design: BadgeDesign) -> [CGRect] {
+        design[side].zones.compactMap { ZoneGeometry.rect(for: $0, in: design, side: side) } + shown(design)[side].layers.compactMap { layer in
+            if let text = layer.text { return CardRenderer.textLayout(of: text, width: layer.placement.width, height: layer.placement.height).bounds.applying(layer.placement.transform) }
+            if let microtext = layer.microtext { return microtext.path == .frame ? nil : layer.placement.boundingBox }
+            return layer.kind == .barcode || layer.kind == .placeholder ? layer.placement.boundingBox : nil
+        }
+    }
+
     @Test func newLayersKeepOffWhatsThere() {
         for template in BadgeTemplates.all {
             for side in template.design.sides {
-                let maker = new(template.design, side)
-                // What people read, by the letters and not by the box they're in.
-                let words = template.design[side].layers.filter { $0.text != nil || $0.kind == .barcode || $0.kind == .placeholder }.map { layer in
-                    guard let text = layer.text else { return layer.placement.boundingBox }
-                    return CardRenderer.textLayout(of: text, width: layer.placement.width, height: layer.placement.height).bounds.applying(layer.placement.transform)
-                }
+                let maker = new(template.design, side), seen = seen(on: side, of: template.design)
                 for added in [maker.hologram(), maker.ghost(selected: [])].compactMap(\.self) {
                     let frame = added.layer.placement.boundingBox, own = frame.width * frame.height
-                    let covered = words.map { $0.intersection(frame) }.filter { !$0.isNull }.reduce(0) { $0 + $1.width * $1.height }
+                    let covered = seen.map { $0.intersection(frame) }.filter { !$0.isNull }.reduce(0) { $0 + $1.width * $1.height }
                     #expect(covered < own * 0.12, "\(added.layer.name) covers \(covered / own) on \(template.id) \(side)")
                 }
+            }
+        }
+    }
+
+    /// Words that run along a wave are in the way as much as others are, and lines round the edge only where they are.
+    @Test func microtextIsKeptClearOf() throws {
+        var design = BadgeDesign.blank()
+        let area = CGRect(x: 4, y: 10, width: 77, height: 40)
+        design.front.layers = [box(area, .microtext(MicrotextContent(string: "ANA SILVA", path: .wave)))]
+        #expect(!new(design).hologram().layer.placement.boundingBox.intersects(area.insetBy(dx: 0, dy: 4)) || design.size.height - area.maxY < 10)
+        design.front.layers = [box(CGRect(x: 3, y: 3, width: 79.6, height: 47.98), .microtext(MicrotextContent(string: "ANA SILVA", path: .frame)))]
+        let inside = new(design).hologram().layer.placement.boundingBox
+        #expect(CGRect(x: 4.2, y: 4.2, width: 77.2, height: 45.5).contains(inside))
+    }
+
+    /// How much two pictures of the same size differ, for each pixel, from 0 to 1.
+    private func differences(_ one: CGImage?, _ other: CGImage?) throws -> [Double] {
+        func gray(_ image: CGImage) throws -> [UInt8] {
+            let context = try #require(CGContext(data: nil, width: image.width, height: image.height, bitsPerComponent: 8, bytesPerRow: image.width, space: CGColorSpaceCreateDeviceGray(),
+                                                 bitmapInfo: CGImageAlphaInfo.none.rawValue))
+            context.setFillColor(gray: 1, alpha: 1)
+            context.fill(CGRect(x: 0, y: 0, width: image.width, height: image.height))
+            context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+            return Array(UnsafeBufferPointer(start: try #require(context.data).assumingMemoryBound(to: UInt8.self), count: image.width * image.height))
+        }
+        return zip(try gray(try #require(one)), try gray(try #require(other))).map { abs(Double($0) - Double($1)) / 255 }
+    }
+
+    /// On every template, both sides: microtext crosses nothing that's read, no photo, barcode, stripe, chip or slot, and can be seen all the way along.
+    @Test func microtextCanBeReadOnEveryTemplate() throws {
+        for template in BadgeTemplates.all {
+            for side in template.design.sides {
+                let design = template.design, added = new(design, side).microtext(), microtext = try #require(added.layer.microtext), frame = added.layer.placement.frame
+                var before = shown(design), after = design
+                after[side].layers.insert(added.layer, at: added.index)
+                after = shown(after)
+                before[side].layers = before[side].layers.filter { $0.kind != .microtext }
+                after[side].layers = after[side].layers.filter { $0.kind != .microtext || $0.id == added.layer.id }
+                // Where its letters are: what it draws alone, in black.
+                var alone = design, dark = added.layer
+                (alone[side].layers, alone[side].background, alone[side].zones) = ([], .solid(.white), [])
+                let empty = alone
+                dark.microtext?.color = .black
+                dark.microtext?.string = "Alexandra Whitfield-Montgomery"
+                alone[side].layers = [dark]
+                func image(_ design: BadgeDesign) -> CGImage? { CardRenderer.image(of: side, in: design, assets: AssetStore(), dpi: 200, options: RenderOptions(clipsToCard: false)) }
+                let letters = try differences(image(empty), image(alone)), change = try differences(image(before), image(after))
+                let own = letters.indices.filter { letters[$0] > 0.6 }, seen = own.count { change[$0] > 0.3 }
+                if design.data.nameWords != nil { #expect(own.count > 100 && Double(seen) > Double(own.count) * 0.9, "\(seen) of \(own.count) on \(template.id) \(side)") }
+                let width = (try #require(image(alone))).width, scale = Double(width) / design.size.width
+                let crossed = self.seen(on: side, of: design).filter { box in own.contains { box.contains(CGPoint(x: (Double($0 % width) + 0.5) / scale, y: (Double($0 / width) + 0.5) / scale)) } }
+                #expect(crossed.isEmpty || microtext.path == .oval && crossed.count == 1, "crosses \(crossed) on \(template.id) \(side), \(microtext.path) \(frame)")
+            }
+        }
+    }
+
+    /// A slot in the top edge isn't run across on a card with nothing else on it either, whatever its size.
+    @Test func microtextGoesUnderTheSlot() throws {
+        for var design in Self.cards {
+            design.front.zones = [Zone(kind: .slotPunch)]
+            guard let slot = ZoneGeometry.rect(for: design.front.zones[0], in: design, side: .front) else { continue }
+            let added = new(design).microtext().layer, frame = added.placement.boundingBox
+            #expect(added.microtext?.path == .frame && frame.minY > slot.maxY && isNear(frame.maxY, design.size.height - design.margins.safe))
+        }
+    }
+
+    /// Whatever pattern is chosen, on any template, there's something new to see.
+    @Test(arguments: PatternKind.allCases)
+    func patternsShowOnEveryTemplate(_ kind: PatternKind) throws {
+        for template in BadgeTemplates.all {
+            for side in template.design.sides {
+                let added = new(template.design, side).pattern(kind)
+                var after = template.design, on = template.design
+                after[side].layers.insert(added.layer, at: added.index)
+                on[side].layers.append(added.layer)
+                func image(_ design: BadgeDesign) -> CGImage? { CardRenderer.image(of: side, in: design, assets: AssetStore(), dpi: 100) }
+                let before = image(template.design), seen = try differences(before, image(after)).reduce(0, +), most = try differences(before, image(on)).reduce(0, +)
+                #expect(seen > most * 0.15, "\(seen / most) of \(kind) shows on \(template.id) \(side)")
+                // And never over what's read.
+                let above = template.design[side].layers[..<added.index].filter { [.text, .barcode, .placeholder].contains($0.kind) }
+                let frame = added.layer.placement.boundingBox
+                #expect(kind == .frame || above.allSatisfy { !$0.placement.boundingBox.intersects(frame) || $0.text != nil && kind == .rosette }, "\(kind) is over \(above.map(\.name)) on \(template.id) \(side)")
             }
         }
     }
