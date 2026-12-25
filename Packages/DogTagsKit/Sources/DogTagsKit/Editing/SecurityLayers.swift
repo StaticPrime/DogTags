@@ -596,10 +596,10 @@ extension Layer {
         if opacity == 1 { opacity = Self.ghostOpacity }
     }
 
-    /// Shows its picture as it is again: what `makeGhost` did, undone.
+    /// Shows its picture as it is again: what `makeGhost` did, undone. One that isn't a ghost keeps its opacity, whatever that is.
     public mutating func removeLook() {
         guard look != nil else { return }
-        if look?.isPlain == false, opacity == Self.ghostOpacity { opacity = 1 }
+        if look?.tone == PictureLook.ghost.tone, opacity == Self.ghostOpacity { opacity = 1 }
         look = .plain
     }
 }

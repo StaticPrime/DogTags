@@ -352,6 +352,9 @@ struct SecurityLayersTests {
         layer.makeGhost()
         layer.removeLook()
         #expect(layer.look == .plain && layer.opacity == 0.3)
+        (layer.look, layer.opacity) = (PictureLook(tone: .gray), Layer.ghostOpacity)
+        layer.removeLook()
+        #expect(layer.look == .plain && layer.opacity == Layer.ghostOpacity)
         var words = shape(CGRect(x: 0, y: 0, width: 10, height: 10))
         let before = words
         words.makeGhost()
