@@ -71,6 +71,9 @@ DogTags is free, needs no account and has no tracking. It runs inside Apple's ap
 
 - **Kinds.** Insert ▸ Barcode has QR Code, Data Matrix, Aztec, PDF417, Code 128, Code 39, Code 93, Codabar, Interleaved 2 of 5, EAN-13, EAN-8, UPC-A and UPC-E. The value is text, a field, or both, and the inspector sets how much damage it can take (for the kinds that can), whether the value shows under the bars, the colors and the quiet zone.
 - **Made to scan.** Bars are drawn as shapes, not pictures, and land on whole dots at the printer's resolution. When a value can't be made into the kind chosen, the inspector says why, and for how many people. A barcode that can't be made is never printed as something else.
+- **Signed codes.** Insert ▸ Signed Code… adds a barcode that carries a signature beside its value, and a last day if you like, so a changed or made-up code can be told from a real one. The inspector's Signature section chooses the key and the date field, and says how large the code has to print. A code that should be signed and can't be is left empty, never printed unsigned, and printing and exporting ask first. A signature proves that the code says what was signed. It says nothing about the card or who's holding it: a copied card has a genuine code.
+- **Signing keys.** File ▸ Signing Keys makes keys, renames them, backs them up to a file locked with a password, and saves the public half for others to check with. Keys are kept in this Mac's login Keychain, never in a badge, and DogTags doesn't look there until a signature is needed. A lost key that wasn't backed up can't be recovered.
+- **Verify Badge.** File ▸ Verify Badge checks a code held up to the camera, in a picture, or read by a handheld scanner that types, and says whether it's genuine, expired, not genuine, signed by a key this Mac doesn't have, or not signed at all. The camera is on only while the window is in front, and nothing it sees is kept.
 
 ### Cards
 
@@ -217,6 +220,7 @@ Other debug launch arguments:
   - `-DTPhotosCheck YES` checks every way a picture gets into a record, with a drawing in place of the camera: it never turns a camera on or opens the Photos library. `-DTPhotosSnapshots YES` pictures the sheets.
   - `-DTPrintCheck YES` prints badges and sheets to PDF files through the app's own commands, with no panels, and reads them back: who's on each page, where, the backs, the alignment and the history, and prints to invented card printers. `-DTPrintCheckOnly sheets,history,cards` runs some sections, and `-DTPrintSnapshots YES` pictures the screens.
   - `-DTStripeCheck YES` works the Magnetic Stripe sheet and the inspector's Print section, and `-DTStripeSnapshots YES` pictures them.
+  - `-DTKeysCheck YES` works Signing Keys, Insert ▸ Signed Code…, the inspector's Signature section and what printing and exporting ask, and `-DTVerifyCheck YES` works Verify Badge, with drawn badges held up to a stand-in for the camera. Launched with any `-DT…` flag, DogTags keeps keys in memory and never touches the Keychain. `-DTKeysOnly store,files` and `-DTVerifyOnly camera` run some sections, and `-DTKeysSnapshots all` and `-DTVerifySnapshots all` picture them.
   - `-DTDoctorCheck YES` shows Printer Doctor every problem it knows, on invented printers and on each in the catalog, and `-DTDoctorDemo all` pictures the window.
   - `Tools/check-card-pages.sh <DogTags.app> <printer.ppd>` puts the pages for a card printer through macOS's own print filters, and compares every dot a driver would be given to the ones the app made. It only writes files.
 
@@ -242,6 +246,7 @@ DogTags/                  the app
   Inspector/              the inspector: the card, and the Arrange, Layer, Text, Shape, Image, Barcode, Placeholder,
                           Print and Show When sections
   Stripe/                 the Magnetic Stripe sheet
+  Security/               signing keys and where they're kept, their window and sheets, and Verify Badge
   Printing/               printing on the card's own paper and on sheets, card printers and their settings, looking at
                           the printers there are, aligning one, what would print wrong, the print history, the
                           PDF and PNG exports, and the output checks
