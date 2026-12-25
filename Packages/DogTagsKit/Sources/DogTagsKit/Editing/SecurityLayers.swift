@@ -79,7 +79,7 @@ public struct SecurityLayers {
         let frame = spot(CGSize(width: edge, height: edge), smallest: 0.6).frame
         let shape = ShapeContent(kind: .roundedRectangle, fill: .iridescent(Iridescence(palette: .silver, texture: .facets, seed: Self.seed(id))),
                                  cornerRadius: (frame.height * 0.16 * 10).rounded() / 10)
-        return Addition(layer: Layer(id: id, name: "Hologram", content: .shape(shape), placement: Placement(frame: frame)), index: design[side].layers.count)
+        return Addition(layer: Layer(id: id, name: "Hologram Look", content: .shape(shape), placement: Placement(frame: frame)), index: design[side].layers.count)
     }
 
     // MARK: Ghost images
