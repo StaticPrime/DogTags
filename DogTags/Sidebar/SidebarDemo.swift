@@ -119,6 +119,10 @@ enum SidebarDemo {
     /// Each step runs in a run loop pass of its own, as clicks and keys do, so each edit is an undo step of its own.
     private static func selfTest(_ model: SidebarModel) {
         let controller = model.controller
+        guard controller.side.layers.contains(where: { $0.name == "Name" }) else {
+            check(false, "found the sample badge: start with -DTSample YES")
+            exit(1)
+        }
         groupNameAndTitle(controller)
         let names = { controller.side.layers.map(\.name) }
         var before: [String] = []

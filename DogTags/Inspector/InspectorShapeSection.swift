@@ -11,17 +11,24 @@ struct InspectorShapeSection: View {
         let target = target
         let kinds = Set(shapes.map(\.kind))
         Section("Shape") {
-            InspectorPopUp(title: "Shape", value: target.shared { $0.shape?.kind }, choices: ShapeKind.allCases,
-                           label: \.title) { kind in
-                target.edit("Change Shape") { layer in
-                    guard var shape = layer.shape else { return }
-                    shape.kind = kind
-                    // A line is all outline: give it one, or it can't be seen.
-                    if kind == .line, shape.stroke == nil {
-                        shape.stroke = Stroke(color: shape.fill.representativeColor ?? .black, width: 1)
+            // A plain row, which has room for "Rounded Rectangle" in a narrow inspector: a pop-up with a title of its own cuts it short.
+            HStack(spacing: 0) {
+                Text("Shape").fixedSize().accessibilityHidden(true)
+                Spacer(minLength: 4)
+                InspectorPopUp(title: "Shape", value: target.shared { $0.shape?.kind }, choices: ShapeKind.allCases,
+                               label: \.title) { kind in
+                    target.edit("Change Shape") { layer in
+                        guard var shape = layer.shape else { return }
+                        shape.kind = kind
+                        // A line is all outline: give it one, or it can't be seen.
+                        if kind == .line, shape.stroke == nil {
+                            shape.stroke = Stroke(color: shape.fill.representativeColor ?? .black, width: 1)
+                        }
+                        layer.shape = shape
                     }
-                    layer.shape = shape
                 }
+                .labelsHidden()
+                .fixedSize()
             }
             if kinds.contains(.roundedRectangle) {
                 LengthField(title: "Corner radius", commonMillimeters: cornerRadius, unit: units, range: 0...500)

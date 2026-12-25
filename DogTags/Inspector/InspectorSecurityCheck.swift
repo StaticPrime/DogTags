@@ -69,6 +69,12 @@ extension InspectorSelfCheck {
         check("a kind chosen goes to all of them", [rosette, lines, words].allSatisfy { pattern($0)?.kind == .rays })
         check("in one undo step", await undone())
         let seeds = [rosette, lines, words].compactMap { pattern($0)?.seed }
+        // Should steps have run together all the same, undoing one took the patterns away too, and there's nothing left to check.
+        guard seeds.count == 3 else {
+            check("the patterns are there after undoing one step", false, "\(controller.side.layers.map(\.name))")
+            while controller.design != before, undo.canUndo { undo.undo() }
+            return
+        }
         InspectorPatterns.chooseAnotherVariation(of: target([rosette, lines, words]))
         check("Another Variation gives each its next", pattern(rosette)?.seed == seeds[0] + 1 && pattern(lines)?.seed == seeds[1] + 1 && pattern(words)?.seed == seeds[2])
         check("which undo takes back", await undone())

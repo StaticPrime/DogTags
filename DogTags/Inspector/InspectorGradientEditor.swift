@@ -187,7 +187,8 @@ struct InspectorGradientBar: View {
     }
 
     private func knob(_ index: Int) -> some View {
-        let stop = gradient.stops[index], isSelected = index == selection
+        // The stop the rows below the bar are for: the last one, once there are fewer than when one was chosen.
+        let stop = gradient.stops[index], isSelected = index == min(max(selection, 0), gradient.stops.count - 1)
         return Circle()
             .fill(stop.color.swiftUIColor)
             .overlay(Circle().strokeBorder(Color.white, lineWidth: 2))
