@@ -56,7 +56,14 @@ struct PrintAdvisor {
     var all: [PrintAdvice] {
         [cardSize, turning, stripe].compactMap(\.self) + sides.flatMap { side in
             let parts = parts(of: side), printed = parts.filter(\.isPrinted)
-            return special(parts, side) + ribbon(printed, side) + zones(printed, side) + unsigned(printed, side) + [fine(printed, side), edge(printed, side), black(printed, side)].compactMap(\.self)
+            var advice = special(parts, side)
+            advice += ribbon(printed, side)
+            advice += zones(printed, side)
+            advice += unsigned(printed, side)
+            advice += [fine(printed, side)].compactMap(\.self)
+            advice += microtext(printed, side)
+            advice += [edge(printed, side), black(printed, side)].compactMap(\.self)
+            return advice
         }
     }
 
@@ -266,7 +273,7 @@ struct PrintAdvisor {
                 guard FieldTokens.tokens(in: barcode.value).isEmpty else { return false }
                 let size = CGSize(width: layer.placement.width, height: layer.placement.height)
                 return (try? barcode.fineness(in: size, dotsPerInch: dots, keyring: keyring))?.isTooFine ?? false
-            // PLACEHOLDER (patterns worker, microtext worker): lines too thin and type too small for the printer's dots.
+            // PLACEHOLDER (patterns worker): lines too thin for the printer's dots. Microtext has advice of its own.
             case .image, .placeholder, .pattern, .microtext, .group:
                 return false
             }
@@ -291,13 +298,91 @@ struct PrintAdvisor {
         return [stroke, isFilled ? min(placement.width, placement.height) : nil].compactMap(\.self).min()
     }
 
+    // MARK: Microtext
+
+    /// The smallest microtext a magnifier reads, in dots to its em, judged from the dots it's made of. Under `leastResinType` and
+    /// `leastColorType`, some of its letters aren't clear. In color it takes more: the dyes spread, and most colors are two or three
+    /// panels printed over each other, which never line up exactly.
+    private static let leastResinMicrotext = 10.0, leastColorMicrotext = 12.0
+
+    /// Microtext too small for the printer's dots, with the size that isn't, and text that's longer than its path.
+    private func microtext(_ parts: [Part], _ side: SideKind) -> [PrintAdvice] {
+        var advice: [PrintAdvice] = []
+        if let dots = plan?.dotsPerInch ?? profile.match?.model?.dotsPerInch, dots.isFinite, dots > 0 {
+            let small = parts.compactMap { part in Self.smallMicrotext(part.layer, dotsPerInch: dots, inResin: printsInResin(part, side)) }
+            advice = small.isEmpty ? [] : smallMicrotext(small, side)
+        }
+        return advice + cutMicrotext(parts, side)
+    }
+
+    /// Whether resin prints a layer. Black is made of colors too without any on the ribbon, or when the printer is set to do that.
+    private func printsInResin(_ part: Part, _ side: SideKind) -> Bool {
+        guard let ribbon = ribbon(for: side) else { return part.isResin }
+        guard ribbon.contains(.resinBlack) else { return false }
+        return ribbon.isDisjoint(with: [.color, .dyeBlack]) || part.isResin && plan?.black != .color
+    }
+
+    /// Microtext that isn't all clear: whether hardly any of it can be read, and the size in points at which all of it can.
+    private struct SmallMicrotext {
+        var layer: Layer
+        var isLost: Bool
+        var clear: Double
+    }
+
+    private static func smallMicrotext(_ layer: Layer, dotsPerInch: Double, inResin: Bool) -> SmallMicrotext? {
+        guard let microtext = layer.microtext else { return nil }
+        let size = microtext.font.size * dotsPerInch / 72, clear = inResin ? leastResinType : leastColorType
+        guard size < clear - 0.01 else { return nil }
+        return SmallMicrotext(layer: layer, isLost: size < (inResin ? leastResinMicrotext : leastColorMicrotext) - 0.01, clear: clear * 72 / dotsPerInch)
+    }
+
+    private func smallMicrotext(_ small: [SmallMicrotext], _ side: SideKind) -> [PrintAdvice] {
+        var advice: [PrintAdvice] = []
+        for isLost in [true, false] {
+            let found = small.filter { $0.isLost == isLost }, layers = found.map(\.layer)
+            guard let first = layers.first, let clear = found.map(\.clear).max() else { continue }
+            let what = isLost ? "too small for this printer to print so \(layers.count == 1 ? "it" : "they") can be read: even a magnifier shows little more than a line."
+                : "about as small as this printer can print: a magnifier shows the words, but some letters blur or fill in."
+            advice.append(PrintAdvice(side: side, layer: first.id, kind: .tooFine,
+                                      message: "\(Self.names(layers)) \(layers.count == 1 ? "is" : "are") \(what) From \(Self.points(clear)), microtext should be clear."))
+        }
+        return advice
+    }
+
+    private func cutMicrotext(_ parts: [Part], _ side: SideKind) -> [PrintAdvice] {
+        let cut = parts.compactMap { part -> (layer: Layer, fit: MicrotextFit)? in
+            // Text that takes something from a record is as long as each person's is.
+            guard let microtext = part.layer.microtext, FieldTokens.tokens(in: microtext.string).isEmpty else { return nil }
+            let fit = CardRenderer.microtextFit(of: microtext, width: part.layer.placement.width, height: part.layer.placement.height)
+            return fit.isCut ? (part.layer, fit) : nil
+        }
+        var advice: [PrintAdvice] = []
+        for isGone in [true, false] {
+            let layers = cut.filter { ($0.fit.letters == 0) == isGone }.map(\.layer)
+            guard let first = layers.first else { continue }
+            let isOne = layers.count == 1
+            let what = isGone ? "\(isOne ? "has" : "have") no room for letters of \(isOne ? "its" : "their") size, so nothing of \(isOne ? "it" : "them") prints."
+                : "\(isOne ? "is" : "are") longer than \(isOne ? "its frame has" : "their frames have") room for, so the end is cut off."
+            advice.append(PrintAdvice(side: side, layer: first.id, kind: .microtextCut, message: "\(Self.names(layers)) \(what)"))
+        }
+        return advice
+    }
+
+    /// A type size that's no smaller than it has to be: "3.9 pt".
+    private static func points(_ size: Double) -> String {
+        let tenths = Int((min(size, 1_000) * 10 - 0.001).rounded(.up))
+        return tenths % 10 == 0 ? "\(tenths / 10) pt" : "\(tenths / 10).\(tenths % 10) pt"
+    }
+
     // MARK: Edges
 
     private func edge(_ parts: [Part], _ side: SideKind) -> PrintAdvice? {
         guard let margin = plan?.margin, margin.isFinite, margin > 0.05 else { return nil }
         let card = design.bounds, printed = card.insetBy(dx: margin, dy: margin)
         let cut = parts.filter { part in
-            guard part.isContent, !printed.insetBy(dx: -0.05, dy: -0.05).contains(part.box), part.box.intersects(card) else { return false }
+            // Around the card's edge, microtext would lose a whole side of it. A background of lines of it only loses the ends.
+            let isBorder = part.layer.microtext.map { $0.path != .lines } ?? false
+            guard part.isContent || isBorder, !printed.insetBy(dx: -0.05, dy: -0.05).contains(part.box), part.box.intersects(card) else { return false }
             // A picture that runs off the card is meant to be cut by its edge.
             return part.layer.kind != .image || card.insetBy(dx: 0.3, dy: 0.3).contains(part.box)
         }.map(\.layer)
@@ -363,6 +448,7 @@ struct PrintAdvisor {
     private static func box(of layer: Layer) -> CGRect? {
         let placement = layer.placement
         guard [placement.x, placement.y, placement.width, placement.height, placement.rotation].allSatisfy(\.isFinite) else { return nil }
+        if let microtext = layer.microtext, microtext.string.trimmed.isEmpty { return nil }
         guard let text = layer.text else { return placement.boundingBox }
         guard !text.displayString.trimmed.isEmpty else { return nil }
         let lines = CardRenderer.textLayout(of: text, width: placement.width, height: placement.height).bounds

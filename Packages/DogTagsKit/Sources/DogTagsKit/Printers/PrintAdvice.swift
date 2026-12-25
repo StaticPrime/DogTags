@@ -13,6 +13,8 @@ public struct PrintAdvice: Hashable, Identifiable, Sendable {
         case coversZone(ZoneKind)
         /// Text too small, or lines too thin, for the printer's dots.
         case tooFine
+        /// Microtext that's longer than its path, so the end of it isn't there.
+        case microtextCut
         /// Important things in the edge the printer leaves bare.
         case inBareEdge
         /// The card isn't a size the printer takes.
