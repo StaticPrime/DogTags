@@ -33,8 +33,8 @@ struct InspectorShapeSection: View {
                 LabeledContent("Sides") { sidesField(of: .polygon, title: "Sides") }
             }
             if kinds != [.line] {
-                FillEditor(title: "Fill", commonFill: fillBinding, endEdit: { [controller = target.controller] in controller.stopContinuousEdit() },
-                           beginDrag: { [controller = target.controller] in controller.beginContinuousGesture() })
+                FillEditor(title: "Fill", commonFill: target.fill("Change Fill", key: "fill", read: { $0.shape?.fill }, write: { layer, fill in layer.shape?.fill = fill }),
+                           endEdit: target.endEdit, beginDrag: target.beginDrag)
             }
             strokeRows
         }
@@ -61,15 +61,6 @@ struct InspectorShapeSection: View {
                                  layer.shape = shape
                              }),
                              step: 1, range: 3...64, decimals: 0, fieldWidth: 48)
-    }
-
-    private var fillBinding: Binding<Fill?> {
-        let target = target
-        return Binding(get: { target.shared { $0.shape?.fill } },
-                       set: { fill in
-                           guard let fill else { return }
-                           target.editContinuously("Change Fill", key: "fill") { $0.shape?.fill = fill }
-                       })
     }
 
     @ViewBuilder private var strokeRows: some View {

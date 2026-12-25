@@ -18,9 +18,10 @@ extension RGBAColor {
     }
 }
 
-/// Edits a fill: none, a color, or a linear or radial gradient, chosen from a pop-up. A color has a color well. A
+/// Edits a fill: none, a color, a linear or radial gradient, or a hologram's look, chosen from a pop-up. A color has a color well. A
 /// gradient has a bar of its stops (drag one to move it, click the bar to add one), buttons to add and remove stops,
-/// the chosen stop's color and place, and the gradient's angle (linear) or center (radial). Rows of a form.
+/// ready-made blends, the chosen stop's color and place, and the gradient's angle (linear) or center (radial). A hologram's look has
+/// its colors and its texture. Rows of a form.
 ///
 /// The binding is set continuously while a color, stop, angle or center is dragged, so callers decide how to record
 /// undo (`editContinuously`, say). `beginDrag` is called as each drag of a stop, angle or center begins, and `endEdit`
@@ -72,11 +73,17 @@ struct FillEditor: View {
                                                       set: { fill.wrappedValue = isRadial ? .radialGradient($0) : .linearGradient($0) }),
                                     isRadial: isRadial, selection: $selectedStop, endEdit: endEdit, beginDrag: beginDrag)
         }
+        if case let .iridescent(shine)? = current {
+            let fill = fill
+            InspectorHologramEditor(shine: Binding(get: { if case let .iridescent(now)? = fill.wrappedValue { now } else { shine } },
+                                                   set: { fill.wrappedValue = .iridescent($0) }),
+                                    endEdit: endEdit, beginDrag: beginDrag)
+        }
     }
 
     private func kindPicker(_ current: Fill?) -> some View {
         let fill = fill, endEdit = endEdit
-        let kinds: [InspectorFillKind] = (allowsNone || current == Fill.none ? [.noFill] : []) + [.color, .linear, .radial]
+        let kinds: [InspectorFillKind] = (allowsNone || current == Fill.none ? [.noFill] : []) + [.color, .linear, .radial, .hologram]
         return Picker(title, selection: Binding(get: { fill.wrappedValue.map(InspectorFillKind.init) },
                                                 set: { kind in
                                                     guard let kind, kind != fill.wrappedValue.map(InspectorFillKind.init) else { return }
@@ -124,7 +131,7 @@ struct InspectorColorWell: View {
 }
 
 /// A length in the window's units (millimeters or inches), stored in millimeters: a number field showing the unit's
-/// symbol, with a stepper that moves to the next half millimeter or thirty-second of an inch. A typed length is
+/// symbol, with a stepper that moves to the next half millimeter or thirty-second of an inch (or less: `isFine`). A typed length is
 /// applied on Return or when the field loses focus, and may name its own unit ("1 in", "25 mm", "2 cm", "72 pt"); the
 /// stepper applies each step at once. A form row, with its title beside it, or `captioned()`.
 struct LengthField: View {
@@ -134,6 +141,8 @@ struct LengthField: View {
     let unit: LengthUnit
     /// What may be typed, in millimeters.
     private var range: ClosedRange<Double> = -10_000...10_000
+    /// For small lengths, which half millimeters are too much for: the stepper moves by a tenth, or by five thousandths of an inch.
+    private var isFine = false
     private var isCaptioned = false
 
     init(title: String, millimeters: Binding<Double>, unit: LengthUnit) {
@@ -143,11 +152,12 @@ struct LengthField: View {
     }
 
     /// For a length the selected layers may not share (nil shows as "Mixed"), kept within `range` millimeters.
-    init(title: String, commonMillimeters: Binding<Double?>, unit: LengthUnit, range: ClosedRange<Double> = -10_000...10_000) {
+    init(title: String, commonMillimeters: Binding<Double?>, unit: LengthUnit, range: ClosedRange<Double> = -10_000...10_000, isFine: Bool = false) {
         self.title = title
         millimeters = commonMillimeters
         self.unit = unit
         self.range = range
+        self.isFine = isFine
     }
 
     /// The field with its title as a small caption under it, for fields side by side.
@@ -164,7 +174,7 @@ struct LengthField: View {
             value: Binding(get: { millimeters.wrappedValue.map(unit.value(fromMillimeters:)) },
                            set: { millimeters.wrappedValue = $0.map(unit.millimeters(from:)) }),
             suffix: " " + unit.symbol,
-            step: unit == .millimeters ? 0.5 : 1.0 / 32,
+            step: isFine ? (unit == .millimeters ? 0.1 : 0.005) : unit == .millimeters ? 0.5 : 1.0 / 32,
             range: unit.value(fromMillimeters: range.lowerBound)...unit.value(fromMillimeters: range.upperBound),
             decimals: unit == .millimeters ? 2 : 3,
             fieldWidth: isCaptioned ? 76 : 80,

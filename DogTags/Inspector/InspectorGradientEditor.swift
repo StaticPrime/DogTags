@@ -96,16 +96,16 @@ struct InspectorGradientEditor: View {
             }
         } else {
             let binding = $gradient
-            LabeledContent("Angle") {
-                HStack(spacing: 6) {
-                    InspectorAngleDial(title: "Gradient angle", degrees: gradient.angle, onBegin: beginDrag ?? endEdit,
-                                       onChange: { binding.wrappedValue.angle = $0 }, onEnd: endEdit)
-                    InspectorNumberField(title: "Angle",
-                                         value: Binding(get: { binding.wrappedValue.angle },
-                                                        set: { if let angle = $0 { binding.wrappedValue.angle = Layer.normalized(angle) } }),
-                                         suffix: "°", step: 15, range: -360...360, decimals: 1, fieldWidth: 54)
-                }
-            }
+            InspectorAngleRow(title: "Angle", dialTitle: "Gradient angle",
+                              degrees: Binding(get: { binding.wrappedValue.angle }, set: { if let angle = $0 { binding.wrappedValue.angle = angle } }),
+                              beginDrag: beginDrag ?? endEdit, endEdit: endEdit)
+        }
+        InspectorBlendMenu(gradient: $gradient) { blend in
+            guard gradient.stops != blend.stops else { return }
+            endEdit()
+            gradient.stops = blend.stops
+            endEdit()
+            selection = 0
         }
     }
 

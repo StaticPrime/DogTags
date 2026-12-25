@@ -12,24 +12,12 @@ struct InspectorTextSection: View {
 
     var body: some View {
         let target = target
-        let family = target.shared { $0.text?.font.family }
         Section("Text") {
             InspectorTextField(title: "Text", value: target.shared { $0.text?.string }, isMultiline: true, fields: fields) { string in
                 target.edit("Change Text") { $0.text?.string = string }
             }
             .labelsHidden()
-            InspectorFontFamilyPicker(family: family, ids: target.ids) { family in
-                target.edit("Change Font") { layer in
-                    guard var text = layer.text else { return }
-                    text.font = FontSpec(name: InspectorFonts.member(of: family, like: text.font.name) ?? text.font.name,
-                                         family: family, size: text.font.size)
-                    layer.text = text
-                }
-            }
-            .equatable()
-            if let family {
-                typefacePicker(family)
-            }
+            InspectorFontRows(target: target, read: { $0.text?.font }, write: { layer, font in layer.text?.font = font })
             LabeledContent("Size") {
                 InspectorNumberField(title: "Font size",
                                      value: target.number("Change Font Size", key: "fontSize", read: { $0.text?.font.size },
@@ -49,18 +37,6 @@ struct InspectorTextSection: View {
                 target.edit(on ? "Underline" : "Remove Underline") { $0.text?.isUnderlined = on }
             }
             outlineRows
-        }
-    }
-
-    private func typefacePicker(_ family: String) -> some View {
-        let target = target
-        let members = InspectorFonts.members(of: family)
-        let name = target.shared { $0.text?.font.name }
-        var names = members.map(\.name)
-        if let name, !names.contains(name) { names.insert(name, at: 0) }
-        return InspectorPopUp(title: "Typeface", value: name, choices: names,
-                              label: { name in members.first { $0.name == name }?.face ?? name }) { name in
-            target.edit("Change Font") { $0.text?.font.name = name }
         }
     }
 

@@ -4,8 +4,8 @@ import SwiftUI
 /// The inspector: the selected layers' settings, or the card's when nothing is selected. While the sidebar shows records,
 /// it shows the selected record's values instead of the card.
 ///
-/// Arrange, Layer, Print and Show When show for any selection; Text, Shape, Image, Barcode and Placeholder show when every selected
-/// layer is of that kind.
+/// Arrange, Layer, Print and Show When show for any selection; Text, Shape, Image, Barcode, Placeholder, Pattern and Microtext show when
+/// every selected layer is of that kind, and Look when each shows a picture or is a place for one.
 /// Settings the selected layers don't share show as mixed (an empty field, "Mixed", a dash) until a value is chosen
 /// for all of them.
 ///
@@ -125,6 +125,15 @@ private struct InspectorPanel: View, Equatable {
                 }
                 if let placeholders = target.all(\.placeholder) {
                     InspectorPlaceholderSection(target: target, placeholders: placeholders, fields: shown.card.data.fields, units: shown.units)
+                }
+                if let looks = target.all(\.look) {
+                    InspectorLookSection(target: target, looks: looks)
+                }
+                if let patterns = target.all(\.pattern) {
+                    InspectorPatternSection(target: target, patterns: patterns, fields: shown.card.data.fields, units: shown.units)
+                }
+                if let microtexts = target.all(\.microtext) {
+                    InspectorMicrotextSection(target: target, microtexts: microtexts, fields: shown.card.data.fields, units: shown.units)
                 }
                 InspectorPrintSection(target: target, groupChannels: shown.groupChannels)
                 InspectorRuleSection(target: target, fields: shown.card.data.fields)
