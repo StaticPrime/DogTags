@@ -39,6 +39,37 @@ import Testing
         #expect(design.problems(for: data.records[0], on: [], context: context).isEmpty)
     }
 
+    /// Microtext and patterns of words name fields too, and microtext has only so much room.
+    @Test func microtextAndPatternsAreLookedAt() {
+        let data = RecordSamples.data([DataField(name: "Name"), DataField(name: "Title")], [["Ana Silva"], ["Alexandra Montgomery-Whitfield of the Northern Harbors"]])
+        let microtext = RecordSamples.layer(.microtext(MicrotextContent(string: "{Name}", path: .wave)), width: 18, height: 4)
+        let words = RecordSamples.layer(.pattern(PatternContent(kind: .words, string: "{Title} {Nobody}")))
+        let rays = RecordSamples.layer(.pattern(PatternContent(kind: .rays, string: "{Nobody}")))
+        #expect(messages([microtext, words, rays], data) == ["Ana Silva’s Title is empty.", "Ana Silva’s badge has “{Nobody}” in it, but there’s no field with that name."])
+        let design = BadgeDesign(front: CardSide(layers: [microtext]), data: data)
+        let problems = design.problems(for: data.records[1], context: context)
+        #expect(problems.map(\.kind) == [.microtextCut])
+        #expect(problems.first?.message.hasSuffix("microtext is too long for its line: “Alexandra Montgomery-Whitfield of the N…”.") == true, "\(problems.map(\.message))")
+    }
+
+    /// The quick answer is the layout's own.
+    @Test func microtextIsCutWhenItsLayoutIs() {
+        let strings = ["Ana Silva", "A", String(repeating: "W", count: 60), "ﷺ ﷽ ﷽", "王小明 李小龍", String(repeating: "Valid only with a photo. ", count: 6)]
+        var cut = 0
+        for string in strings {
+            for path in MicrotextPath.allCases {
+                for size in [CGSize(width: 85, height: 54), CGSize(width: 20, height: 3), CGSize(width: 3, height: 40), CGSize(width: 12, height: 12), CGSize(width: 0.5, height: 0.5)] {
+                    let microtext = MicrotextContent(string: string, path: path)
+                    let isCut = CardRenderer.microtextFit(of: microtext, width: size.width, height: size.height).isCut
+                    #expect(RenderMicrotext.isCut(microtext, size: size) == isCut, "\(string.prefix(12)) \(path) \(size)")
+                    if isCut { cut += 1 }
+                }
+            }
+        }
+        #expect(cut > 20 && cut < 100)
+        #expect(!RenderMicrotext.isCut(MicrotextContent(string: "A", font: FontSpec.bold.withSize(.nan)), size: CGSize(width: 5, height: 5)))
+    }
+
     @Test func layersThatDontPrintArePassedOver() {
         let name = DataField(name: "Name"), data = RecordSamples.data([name], [[""]])
         let never = VisibilityRule(conditions: [RuleCondition(field: name.id, test: .isNotEmpty)])

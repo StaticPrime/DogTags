@@ -15,6 +15,8 @@ public struct RecordProblem: Hashable, Sendable {
         case emptyField(FieldID)
         /// Text that doesn't fit its box, even at its smallest size.
         case textOverflows
+        /// Microtext that's longer than its line, so the end of it is left off, or all of it.
+        case microtextCut
         /// A name in braces that isn't a field's, which prints as it's typed: "{Full Nmae}".
         case unknownField(String)
         /// A field shown on the card has a formula this version of DogTags doesn't know, so it's blank.
@@ -125,7 +127,10 @@ struct ProblemFinder {
                 } else {
                     addMissingPicture(placeholder, isLost: false, of: layer, on: side)
                 }
-            case .image, .shape, .pattern, .microtext: break
+            case let .pattern(pattern):
+                if pattern.kind.hasWords { checkTokens(in: pattern.string, includingEmpty: true, of: layer, on: side) }
+            case let .microtext(microtext): check(microtext, of: layer, on: side)
+            case .image, .shape: break
             }
             drawn.append(layer)
         }
@@ -192,6 +197,17 @@ struct ProblemFinder {
         if fits(at: size) { return true }
         let smallest = max(text.minimumFontSize.isFinite ? text.minimumFontSize : 1, 1)
         return text.fit == .shrinkToFit && smallest < size && fits(at: smallest)
+    }
+
+    private mutating func check(_ microtext: MicrotextContent, of layer: Layer, on side: SideKind) {
+        checkTokens(in: microtext.string, includingEmpty: true, of: layer, on: side)
+        // What everyone's says, the printer's advice is about.
+        guard !FieldTokens.tokens(in: microtext.string).isEmpty else { return }
+        var merged = microtext
+        merged.string = merger.text.merge(microtext.string)
+        if RenderMicrotext.isCut(merged, size: CGSize(width: layer.placement.width, height: layer.placement.height)) {
+            add(.microtextCut, "\(title)’s microtext is too long for its line: “\(merged.string.shortened(to: 40))”.", layer, side)
+        }
     }
 
     private mutating func check(_ barcode: BarcodeContent, of layer: Layer, on side: SideKind, isBlended: Bool) {
