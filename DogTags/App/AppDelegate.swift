@@ -35,6 +35,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         DebugLaunchOptions.runIfRequested()
         RecordsCheck.runIfRequested()
         DoctorCheck.runIfRequested()
+        KeysCheck.runIfRequested()
+        VerifyCheck.runIfRequested()
         AboutWindowController.showIfRequested()
         AcceptableUseWindowController.showIfRequested()
         #endif
