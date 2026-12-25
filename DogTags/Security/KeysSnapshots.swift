@@ -134,6 +134,7 @@ enum KeysSnapshots {
             Thread.sleep(forTimeInterval: 3)
             return ([], [])
         }
+        func read(_ id: SigningKeyID) throws -> KeptKey? { nil }
         func keep(_ key: KeptKey) throws {}
         func remove(_ id: SigningKeyID) throws {}
     }

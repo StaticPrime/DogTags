@@ -73,6 +73,8 @@ nonisolated protocol KeyStore: Sendable {
     var isTemporary: Bool { get }
     /// Every key that's kept, and those that couldn't be read. Throws a `KeyStoreError` when there's no telling what's there.
     func keys() throws -> (keys: [KeptKey], troubles: [KeyTrouble])
+    /// One key as it's kept now; nil when it isn't. Throws a `KeyStoreError` when it can't be read.
+    func read(_ id: SigningKeyID) throws -> KeptKey?
     /// Keeps a key, in place of what was kept of it before.
     func keep(_ key: KeptKey) throws
     /// Lets a key go. One that isn't there is no error.
@@ -148,6 +150,14 @@ nonisolated final class MemoryKeyStore: KeyStore, @unchecked Sendable {
             if let refusal { throw refusal }
             let troubled = Set(troubles.map(\.id))
             return (items.values.filter { !troubled.contains($0.key.id) }, troubles)
+        }
+    }
+
+    func read(_ id: SigningKeyID) throws -> KeptKey? {
+        try lock.withLock {
+            if let refusal { throw refusal }
+            if let trouble = troubles.first(where: { $0.id == id }) { throw trouble.error }
+            return items[id]
         }
     }
 
@@ -229,7 +239,7 @@ nonisolated struct KeychainKeyStore: KeyStore {
         return (keys, troubles)
     }
 
-    private func read(_ id: SigningKeyID) throws -> KeptKey? {
+    func read(_ id: SigningKeyID) throws -> KeptKey? {
         var query = query(id)
         query[kSecMatchLimit as String] = kSecMatchLimitOne
         query[kSecReturnData as String] = true

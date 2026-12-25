@@ -178,7 +178,7 @@ final class SigningKeys {
         try await change { [store, keyring] in
             guard var key = keyring.key(id) else { return }
             key.name = name
-            try store.keep(KeptKey(key, privateKey: keyring.privateKey(id)))
+            try Self.add(Self.keep(key, in: store, keyring), to: keyring)
             keyring.rename(id, to: name)
         }
     }
@@ -210,9 +210,7 @@ final class SigningKeys {
             }
             // It may be here with its private half, which couldn't be read. This would take its place.
             guard !troubles.contains(where: { $0.id == key.id }) else { throw KeyAddingError.hereButUnread }
-            let half = KeptKey(Self.tidy(key), privateKey: nil)
-            try store.keep(half)
-            return try Self.add(half, to: keyring)
+            return try Self.add(Self.keep(Self.tidy(key), in: store, keyring), to: keyring)
         }
     }
 
@@ -246,6 +244,16 @@ final class SigningKeys {
         refresh()
     }
     #endif
+
+    /// Keeps a key with its private half, if there's one to be had. Another copy of DogTags may have restored that since the keys were read
+    /// here, so half a key isn't kept without a look at what's there. Throws when that can't be read: it may be whole.
+    private nonisolated static func keep(_ key: SigningKey, in store: any KeyStore, _ keyring: SigningKeyring) throws -> KeptKey {
+        var privateKey = keyring.privateKey(key.id)
+        if privateKey == nil, let kept = try store.read(key.id), kept.key.publicKey == key.publicKey { privateKey = kept.privateKey }
+        let better = KeptKey(key, privateKey: privateKey)
+        try store.keep(better)
+        return better
+    }
 
     @discardableResult
     private nonisolated static func add(_ kept: KeptKey, to keyring: SigningKeyring) throws -> SigningKey {

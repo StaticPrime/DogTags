@@ -107,6 +107,8 @@ enum KeysCheck {
         let after = KeptKey(renamed, privateKey: first.privateKey)
         check("keeping one again takes the place of the first", await caught { try store.keep(after) } == nil && invented.stored.count == 3
               && (try? store.keys())?.keys.contains(after) == true && invented.stored.contains { ($0[kSecAttrLabel as String] as? String)?.contains("Reception") == true })
+        check("one can be read by itself", (try? store.read(first.key.id)) == .some(after) && (try? store.read(half.key.id)) == .some(half))
+        check("and one that isn't there is nobody's", (try? store.read(SigningKeyID(rawValue: "0123456789abcdef"))) == .some(nil))
         check("removing one leaves the rest", await caught { try store.remove(half.key.id) } == nil && invented.stored.count == 2)
         check("and one that's gone already is no error", await caught { try store.remove(half.key.id) } == nil)
         // Somebody else's items stay out of it.
@@ -214,6 +216,30 @@ enum KeysCheck {
         earlyStore.setTroubles([trouble])
         let hasty = await caught { _ = try await early.add(two.key) }
         check("nor when adding it is the first thing that needs the keys", hasty is KeyAddingError && earlyStore.kept(two.key.id)?.privateKey == two.privateKey, "\(String(describing: hasty))")
+
+        // Another copy of DogTags, open at the same time, has restored the half that signs since this one read the keys.
+        let (here, sameStore) = Self.keys([KeptKey(one.key, privateKey: nil)])
+        await here.load()
+        try? sameStore.keep(one)
+        let renaming = await caught { try await here.rename(one.key.id, to: "Lobby") }
+        check("renaming a half doesn't write over the whole key that's kept", renaming == nil && sameStore.kept(one.key.id)?.privateKey == one.privateKey && sameStore.kept(one.key.id)?.key.name == "Lobby",
+              "\(String(describing: renaming)) \(String(describing: sameStore.kept(one.key.id)))")
+        check("and has it here too", here.key(one.key.id)?.canSign == true && here.key(one.key.id)?.name == "Lobby" && here.keyring.privateKey(one.key.id) == one.privateKey)
+        try? sameStore.keep(two)
+        let joining = await caught { _ = try await here.add(two.key) }
+        check("nor does adding one", joining == nil && sameStore.kept(two.key.id)?.privateKey == two.privateKey && here.key(two.key.id)?.canSign == true, "\(String(describing: joining))")
+        // What's kept can't be read, so there's no telling that it isn't whole.
+        let (blind, blindStore) = Self.keys([KeptKey(one.key, privateKey: nil)])
+        await blind.load()
+        try? blindStore.keep(one)
+        blindStore.setTroubles([KeyTrouble(id: one.key.id, name: "One", error: .denied)])
+        let refusedName = await caught { try await blind.rename(one.key.id, to: "Lobby") } as? KeyStoreError
+        check("a half isn't renamed over a key that can't be read", refusedName == .denied && blindStore.kept(one.key.id) == one && blind.key(one.key.id)?.name == "One", "\(String(describing: refusedName))")
+        let (sure, sureStore) = Self.keys([one])
+        await sure.load()
+        sureStore.setTroubles([KeyTrouble(id: one.key.id, name: "One", error: .damaged)])
+        check("a whole one is, for nothing better can be there", await caught { try await sure.rename(one.key.id, to: "Lobby") } == nil && sureStore.kept(one.key.id)?.privateKey == one.privateKey
+              && sureStore.kept(one.key.id)?.key.name == "Lobby")
     }
 
     // MARK: Files
