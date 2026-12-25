@@ -210,6 +210,10 @@ enum KeysCheck {
         partlyStore.setTroubles([])
         await partly.tryAgain()
         check("until it can be read", partly.troubles.isEmpty && partly.keys.count == 2)
+        let (early, earlyStore) = Self.keys([two])
+        earlyStore.setTroubles([trouble])
+        let hasty = await caught { _ = try await early.add(two.key) }
+        check("nor when adding it is the first thing that needs the keys", hasty is KeyAddingError && earlyStore.kept(two.key.id)?.privateKey == two.privateKey, "\(String(describing: hasty))")
     }
 
     // MARK: Files

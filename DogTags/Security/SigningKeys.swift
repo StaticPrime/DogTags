@@ -201,7 +201,9 @@ final class SigningKeys {
     /// Adds a key that checks codes, from its file. One that's here already is left as it is.
     @discardableResult
     func add(_ key: SigningKey) async throws -> SigningKey {
-        try await change { [store, keyring, troubles] in
+        // Which ones couldn't be read is known only once the keys have been.
+        await load()
+        return try await change { [store, keyring, troubles] in
             if let known = keyring.key(key.id) {
                 guard known.publicKey == key.publicKey else { throw SigningKeyError.idTaken }
                 return known
