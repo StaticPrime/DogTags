@@ -65,6 +65,9 @@ extension BadgeData {
         return BarcodeEncoder.sample(for: symbology)
     }
 
+    /// The field for the day a badge expires, going by its name; nil when there's none, or it isn't a date.
+    public var usualExpiryField: FieldID? { fields.first { $0.isDate && FieldNames.role(of: $0.name) == .expiryDate }?.id }
+
     /// The fields for numbers people are known by, serial numbers first.
     var numberFields: [DataField] {
         fields.filter { $0.kind == .serial } + fields.filter { ($0.kind == .text || $0.kind == .number) && FieldNames.role(of: $0.name)?.isNumber == true }

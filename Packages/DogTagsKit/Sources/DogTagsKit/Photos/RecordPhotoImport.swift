@@ -153,7 +153,7 @@ public enum RecordPhotoImport {
     // MARK: Reading
 
     /// A file's bytes, if it's an ordinary file of a sensible size.
-    static func read(_ file: URL) throws -> Data {
+    public static func read(_ file: URL) throws -> Data {
         // Through any link to the file itself: a link has a size and kind of its own.
         let file = file.resolvingSymlinksInPath()
         guard let values = try? file.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey]), values.isRegularFile == true else {

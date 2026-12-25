@@ -46,4 +46,13 @@ struct BarcodeSizingTests {
         #expect(data.usualBarcodeValue(for: .ean13) == BarcodeEncoder.sample(for: .ean13))
         #expect(BadgeData(fields: [name]).usualBarcodeValue(for: .qr) == "000123")
     }
+
+    @Test func aBadgesExpiryDateIsTheDayASignedCodeEndsOn() {
+        let name = DataField(name: "Full Name"), issued = DataField(name: "Issued", kind: .date), expires = DataField(name: "Expires", kind: .date)
+        #expect(BadgeData(fields: [name, issued, expires]).usualExpiryField == expires.id)
+        #expect(BadgeData(fields: [name, issued]).usualExpiryField == nil)
+        // Words aren't a day, whatever the field is called.
+        #expect(BadgeData(fields: [DataField(name: "Expires")]).usualExpiryField == nil)
+        #expect(BadgeData().usualExpiryField == nil)
+    }
 }
