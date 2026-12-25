@@ -299,6 +299,8 @@ enum KeysCheck {
             ("", .tooShort), ("1234567", .tooShort), ("12345678", .weak), ("password", .weak), ("Password1!", .weak), ("aaaaaaaaaaaaaaaaaaaa", .weak), ("abcdefghijkl", .weak),
             ("qwertyuiop", .weak), ("frontdesk2026", .weak), ("2026-12-25", .weak), ("passwordpassword", .weak), ("correct horse battery staple", .strong),
             ("paper lamp river stone", .strong), ("hT4x-9Kq2-Lm7w-Rz3p", .strong), ("Tr0ub4dor&3", .fair),
+            // Words don't get harder to guess for having no spaces between them.
+            ("PasswordPassword", .weak), ("MyPassword1", .weak), ("JohnSmith1", .weak), ("FrontDeskKey2026", .weak), ("CorrectHorseBatteryStaple", .strong), ("xKqPvRtLmNbZ", .strong),
         ]
         for (password, strength) in expected {
             check("“\(password)” is \(strength)", PasswordStrength(password) == strength, "\(PasswordStrength(password)), \(PasswordStrength.bits(in: password)) bits")

@@ -37,7 +37,8 @@ nonisolated enum PasswordStrength: Hashable, Sendable {
         while start < characters.count {
             let kind = Kind(characters[start])
             var end = start + 1
-            while end < characters.count, Kind(characters[end]) == kind { end += 1 }
+            // A capital after a small letter starts another word: "FrontDesk" is two.
+            while end < characters.count, Kind(characters[end]) == kind, !(characters[end].isUppercase && characters[end - 1].isLowercase) { end += 1 }
             let run = String(characters[start..<end])
             // The same thing again adds next to nothing.
             bits += seen.insert(run.lowercased()).inserted ? kind.bits(in: run) : 1
@@ -58,9 +59,6 @@ nonisolated enum PasswordStrength: Hashable, Sendable {
             switch self {
             case .letters:
                 if isPlain { return 3 }
-                // Capitals here and there aren't how words are written.
-                let capitals = run.dropFirst().filter(\.isUppercase).count
-                if capitals > 0, capitals < run.count - 1 { return length * 5.2 }
                 return min(length * 4.7, 12 + max(length - 5, 0))
             case .digits:
                 if isPlain { return 3 }
