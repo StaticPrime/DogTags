@@ -168,6 +168,10 @@ extension CanvasInteractionCheck {
         }
         check.expect(kept() == before, "no printer's choices, nor the printer previewed, changed in the preferences", "\(keys)")
         await check.pause(0.5)
+        // The badge the app was started with is still open, and macOS may have kept a copy of it meanwhile.
+        for copy in NSDocumentController.shared.documents.compactMap(\.autosavedContentsFileURL) where unsaved[copy.lastPathComponent] == nil {
+            try? FileManager.default.removeItem(at: copy)
+        }
         let left = Set(unsavedBadges().keys).subtracting(unsaved.keys)
         check.expect(left.isEmpty, "no unsaved badge is left behind", "\(left)")
         failures = check.failures + again.failures + (await runLightChecks())
@@ -563,7 +567,9 @@ extension CanvasInteractionCheck {
         window.window?.makeFirstResponder(canvas)
         var reached: [NSResponder?] = []
         func press(_ character: Int, _ code: UInt16, _ modifiers: NSEvent.ModifierFlags = []) -> NSResponder? {
-            window.window?.sendEvent(key(character, keyCode: code, modifiers: modifiers))
+            // As the app sends it, whether or not it's the active one: first as a shortcut, then to the window.
+            let event = key(character, keyCode: code, modifiers: modifiers)
+            if window.window?.performKeyEquivalent(with: event) != true { window.window?.sendEvent(event) }
             return window.window?.firstResponder
         }
         reached.append(press(9, 48, .control))
