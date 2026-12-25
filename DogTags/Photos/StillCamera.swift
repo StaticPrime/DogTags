@@ -14,8 +14,13 @@ final class StillCamera: CameraSource {
     private(set) var isRunning = false
     private(set) var starts = 0, stops = 0, photos = 0, asked = 0
     var failsNextPhoto = false
+    /// Turned on, it never gets as far as a picture.
+    var isSlow = false
     private let names: [String]
-    private let frame = SyntheticPerson.picture()
+    /// What it sees.
+    private(set) var frame = SyntheticPerson.picture()
+    private var reader: (@Sendable (CameraFrame) -> Void)?
+    private weak var preview: Preview?
     private var question: CheckedContinuation<Bool, Never>?
 
     init(access: CameraAccess = .allowed, cameraNames: [String] = ["Still Camera"]) {
@@ -36,6 +41,17 @@ final class StillCamera: CameraSource {
         question = nil
     }
 
+    func readFrames(_ handler: @escaping @Sendable (CameraFrame) -> Void) { reader = handler }
+
+    /// Holds a picture up to it, and returns once it's been looked at. Turned off, it sees nothing.
+    func see(_ picture: CGImage) async {
+        guard isRunning, let reader else { return }
+        frame = picture
+        frameSize = CGSize(width: picture.width, height: picture.height)
+        preview?.picture = picture
+        await Task.detached { reader(.still(picture)) }.value
+    }
+
     func start() {
         starts += 1
         cameras = names.map { CameraChoice(id: $0, name: $0) }
@@ -45,7 +61,7 @@ final class StillCamera: CameraSource {
     func select(_ id: CameraChoice.ID) {
         selectedCamera = id
         isRunning = true
-        frameSize = CGSize(width: frame.width, height: frame.height)
+        frameSize = isSlow ? nil : CGSize(width: frame.width, height: frame.height)
         onChange?()
     }
 
@@ -63,7 +79,11 @@ final class StillCamera: CameraSource {
         onChange = nil
     }
 
-    func makePreview() -> NSView { Preview(frame) }
+    func makePreview() -> NSView {
+        let view = Preview(frame)
+        preview = view
+        return view
+    }
 
     func takePhoto() async throws -> Data {
         guard isRunning, !failsNextPhoto else {
@@ -76,7 +96,7 @@ final class StillCamera: CameraSource {
 
     /// The drawing, mirrored.
     private final class Preview: NSView {
-        private let picture: CGImage
+        var picture: CGImage { didSet { needsDisplay = true } }
 
         init(_ picture: CGImage) {
             self.picture = picture

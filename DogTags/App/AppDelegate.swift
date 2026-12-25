@@ -60,6 +60,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// File ▸ Printer Doctor, with or without a badge open.
     @objc func showPrinterDoctor(_ sender: Any?) { PrinterDoctorWindowController.show() }
 
+    /// File ▸ Verify Badge, with or without a badge open.
+    @objc func showVerifyBadge(_ sender: Any?) { VerifyWindowController.show() }
+
     /// File ▸ Signing Keys, with or without a badge open.
     @objc func showSigningKeys(_ sender: Any?) { SigningKeysWindowController.show() }
 

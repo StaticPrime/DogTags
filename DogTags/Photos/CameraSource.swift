@@ -18,8 +18,15 @@ struct CameraChoice: Identifiable, Hashable {
     var name: String
 }
 
-/// Where Take Photo's pictures come from: the Mac's cameras (`SystemCamera`), or in debug checks, still pictures, so a check
-/// never turns a camera on.
+/// What the camera sees at one moment, not mirrored.
+nonisolated enum CameraFrame: @unchecked Sendable {
+    /// The camera's own memory, which it uses again: it's read at once and not kept.
+    case live(CVPixelBuffer)
+    case still(CGImage)
+}
+
+/// Where Take Photo's pictures come from, and what Verify Badge reads codes in: the Mac's cameras (`SystemCamera`), or in debug checks,
+/// still pictures, so a check never turns a camera on.
 protocol CameraSource: AnyObject {
     var access: CameraAccess { get }
     /// Asks the person, if they haven't been. Returns whether DogTags may use the camera.
@@ -35,6 +42,9 @@ protocol CameraSource: AnyObject {
     /// Called when any of these changes.
     var onChange: (() -> Void)? { get set }
 
+    /// Hands over what the camera sees while it's on, about ten times a second, in place of taking photos. It's asked for before `start`.
+    /// `handler` is called on a thread of the camera's; frames that come while it's busy are passed over.
+    func readFrames(_ handler: @escaping @Sendable (CameraFrame) -> Void)
     /// Finds the cameras, picks the likeliest and starts it.
     func start()
     /// Starts another camera.
@@ -83,6 +93,8 @@ final class SystemCamera: CameraSource {
     }
 
     func askForAccess() async -> Bool { await AVCaptureDevice.requestAccess(for: .video) }
+
+    func readFrames(_ handler: @escaping @Sendable (CameraFrame) -> Void) { engine.readFrames(handler) }
 
     // MARK: Cameras
 
@@ -194,11 +206,23 @@ private nonisolated final class CaptureEngine: @unchecked Sendable {
     private let queue = DispatchQueue(label: "com.pugglesoft.dogtags.camera", qos: .userInitiated)
     private var device: AVCaptureDevice?
     private var taking: PhotoTaker?
+    /// For reading frames in place of taking photos.
+    private let frames = AVCaptureVideoDataOutput()
+    private var reader: FrameReader?
 
     /// If nothing stopped it, it stops now.
     deinit {
         nonisolated(unsafe) let session = session
         queue.async { if session.isRunning { session.stopRunning() } }
+    }
+
+    func readFrames(_ handler: @escaping @Sendable (CameraFrame) -> Void) {
+        queue.async { [self] in
+            let reader = FrameReader(handler)
+            self.reader = reader
+            frames.alwaysDiscardsLateVideoFrames = true
+            frames.setSampleBufferDelegate(reader, queue: reader.queue)
+        }
     }
 
     /// Switches to a camera and starts it. `started` gets the size of its pictures, or nil if it couldn't be.
@@ -215,8 +239,14 @@ private nonisolated final class CaptureEngine: @unchecked Sendable {
                 return started(nil)
             }
             session.addInput(input)
-            if session.outputs.isEmpty, session.canAddOutput(output) { session.addOutput(output) }
-            session.sessionPreset = session.canSetSessionPreset(.photo) ? .photo : .high
+            let wanted: AVCaptureOutput = reader == nil ? output : frames
+            if session.outputs.isEmpty, session.canAddOutput(wanted) { session.addOutput(wanted) }
+            session.sessionPreset = reader == nil && session.canSetSessionPreset(.photo) ? .photo : .high
+            if let connection = frames.connection(with: .video), connection.isVideoMirroringSupported {
+                // A mirrored code can't be read.
+                connection.automaticallyAdjustsVideoMirroring = false
+                connection.isVideoMirrored = false
+            }
             session.commitConfiguration()
             if !session.isRunning { session.startRunning() }
             device = input.device
@@ -267,6 +297,23 @@ private nonisolated final class CaptureEngine: @unchecked Sendable {
                 queue.asyncAfter(deadline: .now() + 10) { taker.finish(.failure(CameraError.noPhoto)) }
             }
         }
+    }
+}
+
+/// Passes on some of the camera's frames.
+private nonisolated final class FrameReader: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, @unchecked Sendable {
+    let queue = DispatchQueue(label: "com.pugglesoft.dogtags.camera-frames", qos: .userInitiated)
+    private let handler: @Sendable (CameraFrame) -> Void
+    /// When the last one was passed on. Only the queue uses it.
+    private var latest = 0.0
+
+    init(_ handler: @escaping @Sendable (CameraFrame) -> Void) { self.handler = handler }
+
+    func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection) {
+        let now = ProcessInfo.processInfo.systemUptime
+        guard now - latest >= 0.09, let frame = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
+        latest = now
+        autoreleasepool { handler(.live(frame)) }
     }
 }
 
