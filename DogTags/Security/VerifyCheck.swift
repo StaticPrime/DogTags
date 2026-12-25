@@ -464,6 +464,20 @@ enum VerifyCheck {
         check("a scanner set for another keyboard is told of", await wait(until: { bench.model.shown?.hint == VerifyModel.garbledHint }) && bench.verdicts == [.notSigned])
         scan("E-00042", in: window)
         check("an ordinary code isn't", await wait(until: { bench.model.shown?.codes.first?.text == "E-00042" }) && bench.model.shown?.hint == nil)
+        // A genuine badge isn't turned away without a word because of what was typed before it.
+        for (kind, text, verdict) in [("a key pressed by mistake", "x" + codes.genuine, CodeAnswer.Verdict.notSigned), ("the badge before it", codes.other + codes.genuine, .unreadable),
+                                      ("a key, with Caps Lock on", "x" + codes.genuine.lowercased(), .notSigned)] {
+            scan(text, in: window)
+            check("a code after \(kind) is told of", await wait(until: { bench.model.shown?.codes.first?.text == text }) && bench.model.shown?.hint == VerifyModel.joinedHint && bench.verdicts == [verdict],
+                  "\(bench.verdicts) \(bench.model.shown?.hint ?? "no hint")")
+        }
+        // These two letters come to "0DT1:G" in base 45.
+        let chance = (try? codes.keyring.sign(SignedCode(key: codes.key.id, value: "箆M-1042"))) ?? ""
+        scan(chance, in: window)
+        check("a genuine code that happens to have the start of one in it is only genuine", await wait(until: { bench.model.shown?.codes.first?.text == chance })
+              && VerifyModel.isJoined(chance) && bench.model.shown?.hint == nil && bench.verdicts == [.genuine], "\(chance) \(bench.verdicts)")
+        scan("E-00042", in: window)
+        _ = await wait(until: { bench.model.shown?.codes.first?.text == "E-00042" })
         FieldsCheck.press("\r", 36, in: window)
         try? await Task.sleep(for: .milliseconds(100))
         check("Return by itself changes nothing", bench.model.shown?.codes.first?.text == "E-00042")

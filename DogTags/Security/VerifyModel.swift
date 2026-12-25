@@ -392,8 +392,23 @@ final class VerifyModel {
         lastSeen = clock()
         // Scanned again, it's read out again.
         shown = nil
-        show([text], from: .scanner, hint: Self.isGarbled(text) ? Self.garbledHint : nil)
+        show([text], from: .scanner, hint: hint(for: text))
     }
+
+    /// Why a scanner may have typed something that can't be checked, though the badge is as it should be.
+    private func hint(for text: String) -> String? {
+        if Self.isGarbled(text) { return Self.garbledHint }
+        // By chance, a code can have the start of another in it, and be checked all the same.
+        return Self.isJoined(text) && [.notSigned, .unreadable].contains(judge(text).verdict) ? Self.joinedHint : nil
+    }
+
+    /// Whether there's a signed code in a text, after something else: a key pressed by mistake, or the code before it, from a scanner that
+    /// doesn't end with Return.
+    static func isJoined(_ text: String) -> Bool {
+        text.count >= 100 && text.dropFirst().range(of: SignedCode.prefix, options: .caseInsensitive) != nil
+    }
+
+    static let joinedHint = "There’s something else in front of the code: a key pressed by mistake, or the last badge’s code, if the scanner doesn’t end with Return. Scan the badge again."
 
     /// Whether a text looks like a signed code that was typed for a keyboard laid out another way.
     static func isGarbled(_ text: String) -> Bool {
