@@ -18,7 +18,7 @@ enum RenderBarcodes {
     }
 
     /// The code a barcode prints as, signed if it's to be.
-    private static func printedCode(of barcode: BarcodeContent, keyring: SigningKeyring) -> Result<RenderBarcode, BarcodeError> {
+    static func printedCode(of barcode: BarcodeContent, keyring: SigningKeyring) -> Result<RenderBarcode, BarcodeError> {
         code(of: barcode) { try barcode.printedValue(with: keyring) }
     }
 

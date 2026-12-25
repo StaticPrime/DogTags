@@ -275,6 +275,34 @@ struct SignedBarcodeTests {
         #expect(advice(design(BarcodeContent(symbology: .qr, value: "Visitor"), in: CGRect(x: 5, y: 5, width: 8, height: 8)), keyring) == [])
     }
 
+    /// A design printed or exported by itself is asked about first when a code on it that's to be signed won't be there, whatever the reason. A
+    /// value can fit in the symbol by itself and not with its signature.
+    @Test func aSignedCodeThatCantBeMadeIsSaidOfTheDesignItself() throws {
+        let keyring = try SigningSamples.keyring(), profile = PrinterProfile(name: "Any Printer")
+        func said(_ barcode: BarcodeContent) -> [String] {
+            let design = design(barcode), codes = design.unsignedCodes(keyring: keyring)
+            let advice = design.advice(for: profile, plan: CardPlan(dotsPerInch: 300, front: [.color, .resinBlack, .overlay], back: []), turnsCards: true, keyring: keyring)
+            #expect(codes.allSatisfy { $0.kind == .cannotSign && $0.side == .front && $0.layer == design.front.layers[0].id })
+            #expect(advice.filter { $0.kind == .cannotSign } == codes)
+            // It's said just when the place is left empty.
+            var options = RenderOptions.print
+            options.keyring = keyring
+            let drawn = RenderProbe.render(design, options: options), blank = RenderProbe.render(BadgeDesign(stock: design.stock, orientation: design.orientation), options: options)
+            let isEmpty = drawn?.darkPixels(in: Self.frame) == blank?.darkPixels(in: Self.frame)
+            #expect(isEmpty == !codes.isEmpty, "\(barcode.symbology)")
+            return codes.map(\.message)
+        }
+        for (symbology, count) in [(Symbology.dataMatrix, 1_700), (.pdf417, 1_000), (.aztec, 2_100)] {
+            let value = String(String(repeating: "Valid at the North Gate until 17:30, with a photo. ", count: 50).prefix(count))
+            #expect(throws: Never.self) { try BarcodeEncoder.encode(value, as: symbology) }
+            #expect(said(barcode(symbology, value)) == ["“Code” can’t be made, so its place is left empty. The value is too long for \(symbology.title)."])
+            #expect(said(barcode(symbology, "Visitor")) == [])
+        }
+        #expect(said(barcode(.qr, String(repeating: "A", count: 5_000))) == ["“Code” can’t be made, so its place is left empty. The value is too long for QR Code."])
+        #expect(said(barcode(.qr, "")) == ["“Code” has no value, so its place is left empty."])
+        #expect(said(barcode(.code39, "Visitor")) == ["“Code” can’t be signed, so its place is left empty. Code 39 has no room for a signature. Make it a QR Code, or don’t sign it."])
+    }
+
     // MARK: Size and everyone's
 
     @Test func aNewSignedCodeIsSizedForItsSignature() throws {

@@ -13,8 +13,9 @@ extension BadgeDesign {
                turnsCards: profile.printsBothSides(with: choices) || !profile.knowsHowSidesPrint, sides: sides, keyring: keyring)
     }
 
-    /// The codes that would be left empty on the design as it is, printed or exported on any printer, because they can't be signed; none
-    /// when all is well. For a badge with people in it, `problems(for:)` says it of each of them.
+    /// The codes to be signed that would be left empty on the design as it is, printed or exported on any printer, because they can't be
+    /// signed or don't fit in their kind of code once they are; none when all is well. For a badge with people in it, `problems(for:)` says it
+    /// of each of them.
     public func unsignedCodes(on sides: [SideKind]? = nil, keyring: SigningKeyring = .shared) -> [PrintAdvice] {
         PrintAdvisor(design: self, profile: PrinterProfile(name: ""), plan: nil, turnsCards: true, sides: self.sides.filter { sides?.contains($0) ?? true },
                      keyring: keyring).unsignedCodes
@@ -231,21 +232,20 @@ struct PrintAdvisor {
 
     var unsignedCodes: [PrintAdvice] { sides.flatMap { side in unsigned(parts(of: side).filter(\.isPrinted), side) } }
 
-    /// The codes left empty because they can't be signed.
+    /// The codes to be signed whose places are left empty, because they can't be or because there's no code for what they'd hold once they
+    /// are. It's the code that's printed that is asked for, so what's said is what happens.
     private func unsigned(_ parts: [Part], _ side: SideKind) -> [PrintAdvice] {
         parts.compactMap { part in
-            guard let barcode = part.layer.barcode, barcode.signing != nil else { return nil }
-            do {
-                _ = try barcode.printedValue(with: keyring)
-                return nil
-            } catch BarcodeError.cannotSign(let problem) {
-                var reason = "\(BarcodeError.cannotSign(problem).localizedDescription) \(problem.remedy)"
-                if problem == .noExpiry, barcode.signing?.expiry == nil { reason = "The day it expires comes from a person’s record, and the design by itself has none." }
-                return PrintAdvice(side: side, layer: part.layer.id, kind: .cannotSign,
-                                   message: "\(Self.name(part.layer)) can’t be signed, so its place is left empty. \(reason)")
-            } catch {
-                return nil
+            guard let barcode = part.layer.barcode, let signing = barcode.signing,
+                  case let .failure(error) = RenderBarcodes.printedCode(of: barcode, keyring: keyring) else { return nil }
+            let name = Self.name(part.layer), message = switch error {
+            case .empty: "\(name) has no value, so its place is left empty."
+            case .cannotSign(.noExpiry) where signing.expiry == nil:
+                "\(name) can’t be signed, so its place is left empty. The day it expires comes from a person’s record, and the design by itself has none."
+            case let .cannotSign(problem): "\(name) can’t be signed, so its place is left empty. \(error.localizedDescription) \(problem.remedy)"
+            default: "\(name) can’t be made, so its place is left empty. \(error.localizedDescription)"
             }
+            return PrintAdvice(side: side, layer: part.layer.id, kind: .cannotSign, message: message)
         }
     }
 
