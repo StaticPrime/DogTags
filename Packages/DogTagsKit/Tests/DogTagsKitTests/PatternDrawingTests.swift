@@ -164,6 +164,34 @@ import Testing
         }
     }
 
+    /// In a frame that's all but flat the parts of a line lie over each other by the hundred, and working out where they cross all at once took
+    /// ten seconds, at every step of a drag.
+    @Test func aFlatPatternIsDrawnSoon() throws {
+        for (kind, width, height) in [(PatternKind.frame, 55.6, 1.55), (.frame, 48, 0.8), (.ribbon, 43, 0.21)] {
+            var layer = P.layer(P.pattern(kind) { ($0.lineWidth, $0.ink) = (0.25, .linearGradient(Gradient(from: red, to: blue))) })
+            layer.placement = Placement(x: 2, y: 2, width: width, height: height)
+            let design = RenderProbe.design([layer]), seconds = WorkTimer.seconds {
+                #expect(RenderProbe.render(design, dpi: 300) != nil)
+                _ = CardRenderer.pdfData(of: [.front], in: design, assets: AssetStore())
+            }
+            #expect(seconds < 2.5, "\(kind) \(width) x \(height): \(seconds)")
+        }
+        // Whatever it's cut into is the whole line.
+        let shape = try #require(PatternShape(PatternContent(kind: .frame), size: CGSize(width: 50, height: 2)))
+        for curve in shape.curves {
+            let paths = curve.runs
+            #expect(paths.count > 1)
+            for (path, next) in zip(paths, paths.dropFirst() + paths.prefix(1)) {
+                var start: CGPoint?
+                next.applyWithBlock { if start == nil { start = $0.pointee.points[0] } }
+                #expect(path.currentPoint == start)
+            }
+        }
+        // And in a frame like any other they stay whole.
+        let usual = try #require(PatternShape(PatternContent(kind: .frame), size: CGSize(width: 80, height: 50)))
+        #expect(usual.curves.allSatisfy { $0.runs.count == 1 })
+    }
+
     /// The pages of everyone's badges share the lines of a pattern, however it's painted, faded or grouped. There can be a megabyte of them.
     @Test(arguments: PatternKind.allCases) func pagesShareAPattern(_ kind: PatternKind) throws {
         for ink in [Fill.solid(blue), .linearGradient(Gradient(from: red, to: .clear)), .iridescent(Iridescence())] {

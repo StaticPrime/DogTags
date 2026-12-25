@@ -159,18 +159,39 @@ struct PatternCurve: Sendable {
         self.isClosed = isClosed
     }
 
-    var path: CGPath {
+    /// How many times a line that loops can go back and forth across the box around it and still be drawn as one, and how many pieces are
+    /// drawn at once of one that does so more often. In a frame that's all but flat its loops lie over each other by the hundred, and
+    /// Core Graphics takes many seconds to work out where they all cross.
+    private static let mostCrossings = 12.0, piecesAtOnce = 120
+
+    var path: CGPath { points.isEmpty ? CGMutablePath() : path(0..<pieces) }
+
+    private var pieces: Int { isClosed ? points.count : points.count - 1 }
+
+    /// A line that loops, whole or a run at a time.
+    var runs: [CGPath] {
+        let count = pieces
+        guard let first = points.first, count > Self.piecesAtOnce else { return [path] }
+        var least = first, most = first, way = PatternPoint(0, 0)
+        for index in 0..<count {
+            let one = points[index], other = points[(index + 1) % points.count]
+            (least, most) = (PatternPoint(min(least.x, other.x), min(least.y, other.y)), PatternPoint(max(most.x, other.x), max(most.y, other.y)))
+            way = way + PatternPoint(abs(other.x - one.x), abs(other.y - one.y))
+        }
+        let box = most - least
+        guard way.x > box.x * Self.mostCrossings || way.y > box.y * Self.mostCrossings else { return [path] }
+        return stride(from: 0, to: count, by: Self.piecesAtOnce).map { path($0..<min($0 + Self.piecesAtOnce, count)) }
+    }
+
+    /// Some of its pieces.
+    private func path(_ pieces: Range<Int>) -> CGPath {
         let path = CGMutablePath()
-        guard let first = points.first else { return path }
-        path.move(to: CGPoint(first))
-        func add(_ start: Int, _ end: Int) {
+        path.move(to: CGPoint(points[pieces.lowerBound]))
+        for start in pieces {
+            let end = (start + 1) % points.count
             path.addCurve(to: CGPoint(points[end]), control1: CGPoint(points[start] + steps[start] / 3), control2: CGPoint(points[end] - steps[end] / 3))
         }
-        for index in 1..<max(points.count, 1) { add(index - 1, index) }
-        if isClosed {
-            add(points.count - 1, 0)
-            path.closeSubpath()
-        }
+        if isClosed, pieces.count == points.count { path.closeSubpath() }
         return path
     }
 }

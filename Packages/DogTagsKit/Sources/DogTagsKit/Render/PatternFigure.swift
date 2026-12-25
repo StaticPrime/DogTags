@@ -47,13 +47,17 @@ final class PatternFigure: @unchecked Sendable {
         case .fineLines, .rosette, .ribbon, .frame, .rays:
             let frame = CGRect(x: 0, y: 0, width: shape.width, height: shape.height).insetBy(dx: -shape.lineWidth, dy: -shape.lineWidth)
             var lines: [CGPath] = [], boxes: [CGRect] = [], cost = 1
+            let hasLoops = [.rosette, .ribbon, .frame].contains(pattern.kind)
             for curve in shape.curves {
-                let path = curve.path, box = path.boundingBox
-                // A line that swings into the frame can start and end outside it, but one that's never in it isn't drawn.
-                guard box.insetBy(dx: -shape.lineWidth, dy: -shape.lineWidth).intersects(frame) else { continue }
-                lines.append(path)
-                boxes.append(box)
-                cost += curve.points.count
+                let before = lines.count
+                for path in hasLoops ? curve.runs : [curve.path] {
+                    let box = path.boundingBox
+                    // A line that swings into the frame can start and end outside it, but one that's never in it isn't drawn.
+                    guard box.insetBy(dx: -shape.lineWidth, dy: -shape.lineWidth).intersects(frame) else { continue }
+                    lines.append(path)
+                    boxes.append(box)
+                }
+                if lines.count > before { cost += curve.points.count }
             }
             (self.lines, self.boxes, self.cost, words, dots) = (lines, boxes, cost, nil, nil)
         }
