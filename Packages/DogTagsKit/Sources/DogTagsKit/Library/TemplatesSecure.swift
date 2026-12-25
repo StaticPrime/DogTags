@@ -58,10 +58,13 @@ extension BadgeTemplates {
         let name = P.fullName, role = DataField(name: "Role"), number = P.number
         let rainbow = Fill.radialGradient(Gradient(stops: [GradientStop(color: P.color("#FFB347"), location: 0), GradientStop(color: P.color("#FF4F81"), location: 0.45),
                                                            GradientStop(color: P.color("#7A5CFF"), location: 0.8), GradientStop(color: P.color("#25C7D9"), location: 1)]))
+        // The rays sink into the dark behind the title.
+        let dusk = Fill.linearGradient(Gradient(stops: [GradientStop(color: P.color("#0B0A1400"), location: 0), GradientStop(color: P.color("#0B0A14E6"), location: 0.32),
+                                                        GradientStop(color: P.color("#0B0A14E6"), location: 1)], angle: 90))
         let front = CardSide(background: .solid(P.color(night)), layers: [
             P.pattern("Rays", .rays, CGRect(x: -1, y: -1, width: 55.98, height: 58), ink: rainbow, lineWidth: 0.4, spacing: 1.3, depth: 0.45, seed: 3, opacity: 0.9),
+            P.shape("Title Panel", .rectangle, CGRect(x: -1, y: 11, width: 55.98, height: 30), fill: dusk),
             P.text("Event", "EVENT NAME", CGRect(x: 4, y: 8, width: 45.98, height: 6), font: P.font("AvenirNext-DemiBold", avenir, 9), color: .white, alignment: .center, letterSpacing: 1.5),
-            P.shape("Title Panel", .rectangle, CGRect(x: -1, y: 17, width: 55.98, height: 24), fill: .solid(P.color("#0B0A14E6"))),
             P.text("Backstage", "BACKSTAGE", CGRect(x: 3.5, y: 18.5, width: 46.98, height: 12), font: P.font("AvenirNextCondensed-Heavy", condensed, 27), color: .white, alignment: .center),
             P.text("All Areas", "ALL AREAS", CGRect(x: 4, y: 30.5, width: 45.98, height: 7), font: P.font("AvenirNextCondensed-DemiBold", condensed, 14), color: P.color("#FFB347"),
                    alignment: .center, letterSpacing: 5),
