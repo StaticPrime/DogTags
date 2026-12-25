@@ -173,7 +173,8 @@ enum RenderLayers {
         switch layer.content {
         case let .shape(shape): RenderShapes.paintsOnce(shape)
         case let .image(image): RenderImages.paintsOnce(image, assets: pass.assets, screenSized: pass.options.screenSizedPictures)
-        case .text, .barcode, .placeholder, .pattern, .microtext, .group: false
+        case .pattern: RenderPatterns.isShared(pass)
+        case .text, .barcode, .placeholder, .microtext, .group: false
         }
     }
 

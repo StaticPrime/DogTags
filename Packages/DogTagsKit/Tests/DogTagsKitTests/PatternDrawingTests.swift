@@ -164,6 +164,56 @@ import Testing
         }
     }
 
+    /// The pages of everyone's badges share the lines of a pattern, however it's painted, faded or grouped. There can be a megabyte of them.
+    @Test(arguments: PatternKind.allCases) func pagesShareAPattern(_ kind: PatternKind) throws {
+        for ink in [Fill.solid(blue), .linearGradient(Gradient(from: red, to: .clear)), .iridescent(Iridescence())] {
+            let plain = P.layer(P.pattern(kind) { $0.ink = ink })
+            var faded = plain
+            (faded.opacity, faded.blendMode) = (0.5, .multiply)
+            for (name, layer) in [("plain", plain), ("faded", faded), ("in a faded group", RenderProbe.group([plain], opacity: 0.6))] {
+                var design = RenderProbe.design([layer])
+                let one = CardRenderer.pdfData(of: [.front], in: design, assets: AssetStore()).count
+                design.back = design.front
+                let two = CardRenderer.pdfData(of: [.front, .back], in: design, assets: AssetStore()).count
+                #expect(two - one < 4_000, "\(kind) \(name): \(one) bytes, and \(two) with two pages")
+            }
+        }
+    }
+
+    /// A PDF's patterns are the picture's, the strongest colors and the finest edges too.
+    @Test(arguments: PatternKind.allCases) func pdfsLookLikePictures(_ kind: PatternKind) throws {
+        // A copy mark's dots fall elsewhere on a page that has no dots of its own.
+        guard kind != .copyMark else { return }
+        for ink in [Fill.solid(RGBAColor(red: 0, green: 0, blue: 1)), .linearGradient(Gradient(from: blue, to: RGBAColor(red: 1, green: 0, blue: 0, alpha: 0.2), angle: 30)), .iridescent(Iridescence())] {
+            for opacity in [1, 0.5] {
+                var layer = P.layer(P.pattern(kind) { $0.ink = ink })
+                layer.opacity = opacity
+                let design = RenderProbe.design([layer]), picture = try #require(RenderProbe.render(design, dpi: 300))
+                let data = CardRenderer.pdfData(of: [.front], in: design, assets: AssetStore())
+                let page = try #require(CGDataProvider(data: data as CFData).flatMap(CGPDFDocument.init)?.page(at: 1)), box = page.getBoxRect(.mediaBox)
+                let context = try #require(CGContext(data: nil, width: picture.width, height: picture.height, bitsPerComponent: 8, bytesPerRow: 0, space: RenderPaint.sRGB,
+                                                     bitmapInfo: CardRenderer.bitmapInfo))
+                context.scaleBy(x: Double(picture.width) / box.width, y: Double(picture.height) / box.height)
+                context.drawPDFPage(page)
+                let drawn = try #require(context.makeImage().flatMap { RenderProbe.Bitmap($0, dpi: 300) })
+                // By squares of 8 dots: an edge can fall a hair elsewhere.
+                var total = 0, most = 0, count = 0
+                for top in stride(from: 40, to: 600, by: 24) {
+                    for left in stride(from: 40, to: 960, by: 24) {
+                        var apart = [0, 0, 0]
+                        for y in top..<top + 8 { for x in left..<left + 8 {
+                            let (one, other) = (drawn.pixel(x, y), picture.pixel(x, y))
+                            apart = [apart[0] + one.red - other.red, apart[1] + one.green - other.green, apart[2] + one.blue - other.blue]
+                        } }
+                        let worst = apart.map { abs($0) / 64 }.max() ?? 0
+                        (total, most, count) = (total + worst, max(most, worst), count + 1)
+                    }
+                }
+                #expect(Double(total) / Double(count) < 0.6 && most <= 14, "\(kind) \(opacity): \(Double(total) / Double(count)) and at most \(most)")
+            }
+        }
+    }
+
     /// The word and what's around it have the same ink on a real printer's dots, in color and in resin.
     @Test(arguments: [300.0, 600]) func aCopyMarksTintsMatch(_ dpi: Double) throws {
         for (spacing, width) in [(0.5, 0.5), (0.9, 0.9), (0.6, 0.75)] {

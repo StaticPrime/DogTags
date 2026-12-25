@@ -27,9 +27,11 @@ final class PatternFigure: @unchecked Sendable {
     let dots: PatternDots?
     /// About how much it takes to draw and to keep.
     let cost: Int
+    let source: Source
 
     init(_ source: Source, pattern: PatternContent) {
         let shape = source.shape
+        self.source = source
         lineWidth = shape.lineWidth
         let word = pattern.kind.hasWords ? PatternWord(pattern) : nil
         switch pattern.kind {
@@ -90,15 +92,21 @@ final class PatternFigure: @unchecked Sendable {
         }
     }
 
-    /// Keeps what's drawn from now on to where it paints.
-    func clip(_ context: CGContext) {
+    /// How many lines are cut out at once. Where many cross, Core Graphics takes seconds to work out the outline of them all.
+    private static let linesAtOnce = 4
+
+    /// How many parts it's cut out in.
+    var lots: Int { lines.isEmpty ? 1 : (lines.count + Self.linesAtOnce - 1) / Self.linesAtOnce }
+
+    /// Keeps what's drawn from now on to where one of its parts paints.
+    func clip(_ context: CGContext, toLot lot: Int) {
         if let dots {
             context.clip(to: dots.coarse + dots.fine)
             return
         }
         context.beginPath()
         if let words { context.addPath(words.path(at: words.middles)) }
-        for line in lines { context.addPath(line.copy(strokingWithWidth: lineWidth, lineCap: .round, lineJoin: .round, miterLimit: 10)) }
+        for line in lines.dropFirst(lot * Self.linesAtOnce).prefix(Self.linesAtOnce) { context.addPath(line.copy(strokingWithWidth: lineWidth, lineCap: .round, lineJoin: .round, miterLimit: 10)) }
         // An empty path would leave everything in.
         if context.isPathEmpty { context.clip(to: .zero) } else { context.clip() }
     }
@@ -117,6 +125,37 @@ final class PatternCache: @unchecked Sendable {
         /// From millimeters to the picture's own dots.
         var a, b, c, d, x, y: Double
         var width, height: Int
+    }
+
+    /// A pattern's lines as a PDF has them, painted.
+    struct LayerKey: Hashable {
+        var source: PatternFigure.Source
+        var ink: Fill
+        var light: RenderLight
+    }
+
+    /// How much more of a layer there is all around its pattern, in millimeters.
+    static let layerMargin = 1.0
+
+    private let layers = RecentCache<LayerKey, SharedLayer>(costLimit: 600_000, countLimit: 32)
+
+    /// A layer is only drawn into once, before anyone else has it.
+    private struct SharedLayer: @unchecked Sendable {
+        let layer: CGLayer
+    }
+
+    /// A pattern's lines, `size` in millimeters, to draw in any number of PDFs' pages; each PDF keeps them once. Nil when they can't be kept.
+    func layer(_ key: LayerKey, cost: Int, size: CGSize, make: (CGContext) -> Void) -> CGLayer? {
+        if let known = layers[key] { return known.layer }
+        let margin = Self.layerMargin
+        // One that's made for a PDF keeps lines as lines.
+        guard let consumer = CGDataConsumer(data: NSMutableData()), let document = CGContext(consumer: consumer, mediaBox: nil, nil),
+              let layer = CGLayer(document, size: CGSize(width: size.width + margin * 2, height: size.height + margin * 2), auxiliaryInfo: RenderPaint.layerInfo),
+              let context = layer.context else { return nil }
+        context.translateBy(x: margin, y: margin)
+        make(context)
+        layers.keep(SharedLayer(layer: layer), for: key, cost: cost)
+        return layer
     }
 
     private let lock = NSLock()

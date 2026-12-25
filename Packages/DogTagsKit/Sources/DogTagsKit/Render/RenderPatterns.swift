@@ -12,24 +12,63 @@ enum RenderPatterns {
         let options = pass.options, frame = CGRect(x: 0, y: 0, width: shape.width, height: shape.height)
         context.saveGState()
         defer { context.restoreGState() }
-        if options.screenSizedPictures || context.data != nil, let raster = PatternRaster(frame, isScreen: options.screenSizedPictures, in: context) {
-            draw(pattern, shape: shape, frame: frame, on: raster, options: options, in: context)
-            return
+        if options.screenSizedPictures || context.data != nil {
+            // Zoomed in on another part of the card, there's nothing to do.
+            guard context.boundingBoxOfClipPath.intersects(frame) else { return }
+            if let raster = PatternRaster(frame, isScreen: options.screenSizedPictures, in: context) {
+                draw(pattern, shape: shape, frame: frame, on: raster, options: options, in: context)
+                return
+            }
         }
-        context.clip(to: frame)
         let dots = options.dotsPerInch.flatMap { RenderDots(perMillimeter: $0 / Units.millimetersPerInch, transform: context.ctm, size: size) }
         let figure = PatternCache.shared.figure(PatternFigure.Source(pattern, shape: shape, dots: dots), pattern: pattern)
-        guard case let .solid(color) = pattern.ink else {
-            figure.clip(context)
-            RenderPaint.fill(pattern.ink, path: CGPath(rect: frame, transform: nil), frame: frame, light: options.light,
-                             isScreen: options.screenSizedPictures, in: context)
+        if isShared(pass) {
+            // All its lines are one thing to fade or blend. A kept layer is one by itself, but in a group that's faded a PDF only shares one
+            // whose lines are together in it.
+            func whole(in context: CGContext) {
+                context.beginTransparencyLayer(in: frame, auxiliaryInfo: RenderPaint.layerInfo)
+                paint(pattern.ink, by: figure, frame: frame, light: options.light, isScreen: false, in: context)
+                context.endTransparencyLayer()
+            }
+            let key = PatternCache.LayerKey(source: figure.source, ink: pattern.ink, light: options.light)
+            if let layer = PatternCache.shared.layer(key, cost: figure.cost, size: frame.size, make: whole) {
+                context.draw(layer, at: CGPoint(x: -PatternCache.layerMargin, y: -PatternCache.layerMargin))
+            } else {
+                whole(in: context)
+            }
+            return
+        }
+        paint(pattern.ink, by: figure, frame: frame, light: options.light, isScreen: options.screenSizedPictures, in: context)
+    }
+
+    /// Whether a pattern is drawn as a layer that's kept. Anything but a screen that has no pixels to read is a PDF, or on its way to a
+    /// printer: there the pages of everyone's badges share one copy of the lines, which are far more than all the rest of a card. A layer
+    /// that's faded or blended has it done to that copy.
+    static func isShared(_ pass: RenderPass) -> Bool { !pass.options.screenSizedPictures && pass.context.data == nil }
+
+    /// Paints a pattern's lines themselves.
+    private static func paint(_ ink: Fill, by figure: PatternFigure, frame: CGRect, light: RenderLight, isScreen: Bool, in context: CGContext) {
+        context.clip(to: frame)
+        guard case let .solid(color) = ink else {
+            RenderPaint.throughAlpha(of: ink, frame: frame, isScreen: isScreen, in: context) { ink in
+                for index in 0..<figure.lots {
+                    context.saveGState()
+                    figure.clip(context, toLot: index)
+                    // A hologram is several paints, one blended with the next: finished first, or each would have the lines' soft edges.
+                    let isBlended = if case .iridescent = ink { true } else { false }
+                    if isBlended { context.beginTransparencyLayer(in: frame, auxiliaryInfo: RenderPaint.layerInfo) }
+                    RenderPaint.fill(ink, path: CGPath(rect: frame.insetBy(dx: -1, dy: -1), transform: nil), frame: frame, light: light, isScreen: isScreen, in: context)
+                    if isBlended { context.endTransparencyLayer() }
+                    context.restoreGState()
+                }
+            }
             return
         }
         // Lines are no darker where they cross, so see-through ones are drawn whole first.
         let isClear = !RenderInk.isOpaque(color.alpha)
         if isClear {
             context.setAlpha(RenderPaint.unitValue(color.alpha, or: 1))
-            context.beginTransparencyLayer(in: frame, auxiliaryInfo: nil)
+            context.beginTransparencyLayer(in: frame, auxiliaryInfo: RenderPaint.layerInfo)
         }
         setColor(isClear ? RGBAColor(red: color.red, green: color.green, blue: color.blue) : color, in: context)
         figure.paint(in: context)

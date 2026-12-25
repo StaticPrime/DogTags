@@ -7,6 +7,11 @@ enum RenderPaint {
     /// The color space everything on a badge is drawn in.
     static let sRGB: CGColorSpace = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
 
+    /// What to begin a transparency layer with, or make a layer with, for its colors to be mixed in sRGB. In a PDF Core Graphics mixes them in
+    /// an older space otherwise, which has no room for the strongest colors: pure blue comes out paler. Where it doesn't know this, they're
+    /// mixed as they would be without.
+    static var layerInfo: CFDictionary { ["kCGContextColorSpace": sRGB] as CFDictionary }
+
     static func color(_ color: RGBAColor) -> CGColor {
         let components = [color.red, color.green, color.blue, color.alpha].map { CGFloat(unitValue($0, or: 1)) }
         return CGColor(colorSpace: sRGB, components: components) ?? CGColor(srgbRed: components[0], green: components[1],
@@ -75,6 +80,18 @@ enum RenderPaint {
             }
         }
         drawStops(fill, gradient: gradient, frame: frame, in: context)
+    }
+
+    /// Has `paint` paint with `fill` in parts that may overlap, with no more of a see-through gradient where they do.
+    static func throughAlpha(of fill: Fill, frame: CGRect, isScreen: Bool, in context: CGContext, _ paint: (Fill) -> Void) {
+        guard let gradient = fill.gradient, gradient.stops.contains(where: { !RenderInk.isOpaque($0.color.alpha) }) else { return paint(fill) }
+        context.saveGState()
+        defer { context.restoreGState() }
+        guard clipToAlpha(of: fill, gradient: gradient, frame: frame, in: context) else { return paint(fill) }
+        context.beginTransparencyLayer(in: frame, auxiliaryInfo: layerInfo)
+        let opaque = gradient.recolored { RGBAColor(red: $0.red, green: $0.green, blue: $0.blue) }
+        if case .radialGradient = fill { paint(.radialGradient(opaque)) } else { paint(.linearGradient(opaque)) }
+        context.endTransparencyLayer()
     }
 
     /// What a picture of a gradient's alpha is made from.
