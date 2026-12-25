@@ -22,7 +22,7 @@ nonisolated struct SidebarRowInfo: Equatable, Sendable {
         id = layer.id
         name = layer.name
         kind = layer.kind
-        symbolName = layer.placeholder?.kind.symbolName ?? layer.kind.symbolName
+        symbolName = layer.placeholder?.kind.symbolName ?? layer.pattern?.kind.symbolName ?? layer.kind.symbolName
         rule = RuleMark(layer, asShown: shown ?? layer, fields: fields)
         printing = PrintMark(layer, in: group)
         isHidden = layer.isHidden

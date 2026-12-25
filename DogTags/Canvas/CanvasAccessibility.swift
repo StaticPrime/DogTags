@@ -17,22 +17,59 @@ enum CanvasLayerDescription {
         switch layer.content {
         case let .text(text):
             return Description(role: .staticText, roleDescription: "text", label: label, value: text.displayString)
-        case .image:
-            return Description(role: .image, roleDescription: "image", label: label)
+        case let .image(image):
+            return Description(role: .image, roleDescription: "image", label: label, value: words(for: image.look))
         case let .shape(shape):
-            return Description(role: .image, roleDescription: shape.kind == .line ? "line" : "shape", label: label)
+            let shine: String? = if case let .iridescent(shine) = shape.fill, shape.kind != .line { words(for: shine) } else { nil }
+            return Description(role: .image, roleDescription: shape.kind == .line ? "line" : "shape", label: label, value: shine)
         case let .barcode(barcode):
             return Description(role: .image, roleDescription: "\(barcode.symbology.title) barcode", label: label, value: barcode.value)
         case let .placeholder(placeholder):
-            return Description(role: .image, roleDescription: "\(placeholder.kind.title.lowercased()) placeholder", label: label)
+            return Description(role: .image, roleDescription: "\(placeholder.kind.title.lowercased()) placeholder", label: label, value: words(for: placeholder.look))
         case let .pattern(pattern):
-            return Description(role: .image, roleDescription: "\(pattern.kind.title.lowercased()) pattern", label: label, value: layer.content.words)
+            let shine: String? = if case let .iridescent(shine) = pattern.ink { words(for: shine) } else { nil }
+            let said = [layer.content.words, shine].compactMap(\.self).joined(separator: ", ")
+            return Description(role: .image, roleDescription: roleDescription(of: pattern.kind), label: label, value: said.isEmpty ? nil : said)
         case let .microtext(microtext):
-            return Description(role: .staticText, roleDescription: "microtext", label: label, value: microtext.string)
+            return Description(role: .staticText, roleDescription: "microtext \(path(of: microtext.path))", label: label, value: microtext.string)
         case let .group(group):
             let count = group.layers.count
             return Description(role: .group, roleDescription: "group", label: label, value: count == 1 ? "1 layer" : "\(count) layers")
         }
+    }
+}
+
+private extension CanvasLayerDescription {
+    static func roleDescription(of kind: PatternKind) -> String {
+        switch kind {
+        case .words: "repeated words"
+        case .copyMark: "copy mark"
+        case .fineLines, .rosette, .ribbon, .frame, .rays: "\(kind.title.lowercased()) pattern"
+        }
+    }
+
+    static func path(of path: MicrotextPath) -> String {
+        switch path {
+        case .lines: "in lines"
+        case .frame: "around its frame"
+        case .oval: "around an oval"
+        case .wave: "along a wave"
+        }
+    }
+
+    /// "Rainbow hologram look".
+    static func words(for shine: Iridescence) -> String { "\(shine.palette.title) hologram look" }
+
+    /// How a picture is toned, for one that isn't shown as it is.
+    static func words(for look: PictureLook) -> String? {
+        guard !look.isPlain else { return nil }
+        let tone: String? = switch look.tone {
+        case .original: nil
+        case .gray: "in gray"
+        case .tinted: "in one color"
+        }
+        let words = [tone, look.edgeFade > 0 ? "faded at the edges" : nil].compactMap(\.self).joined(separator: ", ")
+        return words.isEmpty ? nil : words
     }
 }
 

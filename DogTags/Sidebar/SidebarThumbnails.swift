@@ -5,18 +5,20 @@ import SwiftUI
 /// What a layer's small picture in the list is made from. Only what changes the picture is kept, rounded, so dragging
 /// a layer around the card (or resizing it a little) doesn't make new pictures.
 nonisolated enum SidebarThumbnailKey: Hashable, Sendable {
-    case image(AssetID, crop: Rect, mask: MaskShape)
+    case image(AssetID, crop: Rect, mask: MaskShape, look: PictureLook)
     /// A shape at its size (to the half millimeter) and turn (to the degree).
     case shape(ShapeContent, width: Double, height: Double, rotation: Double, flipsHorizontally: Bool, flipsVertically: Bool)
     /// A barcode's kind and colors. What it holds makes no difference at this size.
     case barcode(Symbology, color: RGBAColor, background: RGBAColor?)
     /// The place for a photo, in its shape. A signature's shows its symbol, which says more at this size.
-    case photo(mask: MaskShape)
+    case photo(mask: MaskShape, look: PictureLook)
+    /// A pattern with lines few and thick enough to see at this size.
+    case pattern(PatternContent)
 
     init?(_ layer: Layer) {
         switch layer.content {
         case let .image(image):
-            self = .image(image.asset, crop: image.crop, mask: image.mask)
+            self = .image(image.asset, crop: image.crop, mask: image.mask, look: Self.rounded(image.look))
         case let .shape(shape):
             let placement = layer.placement
             func rounded(_ length: Double) -> Double { max((length * 2).rounded() / 2, 0.5) }
@@ -26,11 +28,38 @@ nonisolated enum SidebarThumbnailKey: Hashable, Sendable {
             self = .barcode(barcode.symbology, color: barcode.color, background: barcode.background)
         case let .placeholder(placeholder):
             guard placeholder.kind == .photo else { return nil }
-            self = .photo(mask: placeholder.mask)
-        // PLACEHOLDER (security screens worker): a pattern's own picture.
-        case .text, .pattern, .microtext, .group:
+            self = .photo(mask: placeholder.mask, look: Self.rounded(placeholder.look))
+        case let .pattern(pattern):
+            // Words this small are a smudge, and a copy mark is an even tint: their symbols say more.
+            guard !pattern.kind.hasWords else { return nil }
+            self = .pattern(Self.coarse(pattern))
+        case .text, .microtext, .group:
             return nil
         }
+    }
+
+    /// A look to the tenth, so that dragging a slider doesn't make a picture at every step.
+    private static func rounded(_ look: PictureLook) -> PictureLook {
+        guard !look.isPlain else { return .plain }
+        return PictureLook(tone: look.tone, tint: look.tone == .tinted ? look.tint : PictureLook.plain.tint, contrast: (look.contrast * 10).rounded() / 10,
+                           edgeFade: (look.edgeFade * 10).rounded() / 10)
+    }
+
+    /// The same pattern with fewer, thicker lines, for a frame 20 mm across.
+    private static func coarse(_ pattern: PatternContent) -> PatternContent {
+        let most = switch pattern.kind {
+        case .fineLines, .rays: 4
+        case .rosette: 12
+        case .ribbon: 3
+        case .frame: 12
+        case .words, .copyMark: 1
+        }
+        let spacing = switch pattern.kind {
+        case .fineLines, .rays: 2.6
+        case .rosette, .ribbon, .frame, .words, .copyMark: 2.0
+        }
+        return PatternContent(kind: pattern.kind, ink: pattern.ink, lineWidth: 1.2, spacing: spacing, depth: (pattern.depth * 10).rounded() / 10, repeats: min(pattern.repeats, most),
+                              angle: pattern.kind.usesAngle ? pattern.angle.rounded() : 0, seed: pattern.seed, string: "")
     }
 
     /// The layer to draw for it, the part of the card its picture shows, and the picture's long edge in pixels; nil for images,
@@ -65,9 +94,17 @@ nonisolated enum SidebarThumbnailKey: Hashable, Sendable {
                 pixels = across * (pixels / across).rounded(.up) + 0.1
             }
             return (Layer(name: "", content: .barcode(barcode), placement: Placement(x: 0, y: 0, width: size.width, height: size.height)), box, pixels)
-        case let .photo(mask):
+        case let .pattern(pattern):
+            let height = switch pattern.kind {
+            case .rosette: 20.0
+            case .ribbon: 9.0
+            case .fineLines, .frame, .rays, .words, .copyMark: 15.0
+            }
+            let box = CGRect(x: 0, y: 0, width: 20, height: height)
+            return (Layer(name: "", content: .pattern(pattern), placement: Placement(x: 0, y: 0, width: box.width, height: box.height)), box, SidebarThumbnails.pixelSize)
+        case let .photo(mask, look):
             let box = CGRect(x: 0, y: 0, width: mask == .ellipse ? 20 : 16, height: 20)
-            return (Layer(name: "", content: .placeholder(PlaceholderContent(mask: mask, maskCornerRadius: 3)),
+            return (Layer(name: "", content: .placeholder(PlaceholderContent(mask: mask, maskCornerRadius: 3, look: look)),
                           placement: Placement(x: 0, y: 0, width: box.width, height: box.height)), box, SidebarThumbnails.pixelSize)
         }
     }
@@ -89,7 +126,7 @@ enum SidebarThumbnails {
         cache[key] = image
     }
 
-    /// A shape's, a barcode's or a photo placeholder's picture, drawn by the card renderer like everything else on the card; made
+    /// A shape's, a barcode's, a pattern's or a photo placeholder's picture, drawn by the card renderer like everything else on the card; made
     /// at once, since they're quick to draw. Nil for a shape that draws nothing.
     static func drawnPicture(for key: SidebarThumbnailKey) -> CGImage? {
         if let image = cache[key] { return image }
@@ -126,8 +163,8 @@ enum SidebarThumbnails {
         return true
     }
 
-    /// A picture's thumbnail, cropped as the layer shows it. Made off the main thread: large photos take a moment.
-    nonisolated static func makeImagePicture(from data: Data, crop: Rect) -> SidebarPicture? {
+    /// A picture's thumbnail, cropped and toned as the layer shows it. Made off the main thread: large photos take a moment.
+    nonisolated static func makeImagePicture(from data: Data, crop: Rect, look: PictureLook = .plain) -> SidebarPicture? {
         guard let source = CGImageSourceCreateWithData(data as CFData, nil), CGImageSourceGetCount(source) > 0 else { return nil }
         // Enough pixels that the part the layer shows still fills the icon.
         let shown = max(min(crop.width, crop.height), 0.05)
@@ -144,7 +181,23 @@ enum SidebarThumbnails {
                 .integral.intersection(CGRect(x: 0, y: 0, width: width, height: height))
             if !rect.isEmpty, let cropped = image.cropping(to: rect) { image = cropped }
         }
-        return SidebarPicture(image: image)
+        return SidebarPicture(image: look.isPlain ? image : toned(image, look) ?? image)
+    }
+
+    /// A small picture with a look, by the card renderer.
+    nonisolated private static func toned(_ image: CGImage, _ look: PictureLook) -> CGImage? {
+        let file = NSMutableData(), width = Double(image.width), height = Double(image.height)
+        guard width > 0, height > 0, let destination = CGImageDestinationCreateWithData(file, "public.png" as CFString, 1, nil) else { return nil }
+        CGImageDestinationAddImage(destination, image, nil)
+        guard CGImageDestinationFinalize(destination) else { return nil }
+        var assets = AssetStore()
+        let content = ImageContent(asset: assets.add(file as Data, fileExtension: "png"), pixelWidth: width, pixelHeight: height, scaling: .stretch, look: look)
+        let size = CGSize(width: 20, height: 20 * height / width)
+        let layer = Layer(name: "", content: .image(content), placement: Placement(x: 0, y: 0, width: size.width, height: size.height))
+        let design = BadgeDesign(stock: .custom(width: size.width, height: size.height), orientation: width >= height ? .landscape : .portrait,
+                                 front: CardSide(background: .none, layers: [layer]))
+        return CardRenderer.image(of: .front, in: design, assets: assets, dpi: pixelSize / (max(size.width, size.height) / Units.millimetersPerInch),
+                                  options: RenderOptions(drawsBackground: false, clipsToCard: false))
     }
 }
 
@@ -154,7 +207,7 @@ nonisolated final class SidebarPicture: @unchecked Sendable {
     init(image: CGImage) { self.image = image }
 }
 
-/// A layer's icon in the list: a small picture of it, or its kind's symbol for text, groups and signatures.
+/// A layer's icon in the list: a small picture of it, or its kind's symbol for text, microtext, words, copy marks, groups and signatures.
 struct SidebarLayerIcon: View {
     let info: SidebarRowInfo
     let controller: DesignController
@@ -185,7 +238,7 @@ struct SidebarLayerIcon: View {
     }
 
     private var maskShape: AnyShape {
-        guard case let .image(_, _, mask) = info.thumbnail else { return AnyShape(Rectangle()) }
+        guard case let .image(_, _, mask, _) = info.thumbnail else { return AnyShape(Rectangle()) }
         switch mask {
         case .ellipse: return AnyShape(Ellipse())
         case .roundedRectangle: return AnyShape(RoundedRectangle(cornerRadius: 3, style: .continuous))
@@ -194,10 +247,10 @@ struct SidebarLayerIcon: View {
     }
 
     private func loadImagePicture() async {
-        guard let key = info.thumbnail, case let .image(asset, crop, _) = key, SidebarThumbnails.cached(key) == nil,
+        guard let key = info.thumbnail, case let .image(asset, crop, _, look) = key, SidebarThumbnails.cached(key) == nil,
               let data = controller.assets[asset] else { return }
         let made = await Task.detached(priority: .utility) {
-            SidebarThumbnails.makeImagePicture(from: data, crop: crop)
+            SidebarThumbnails.makeImagePicture(from: data, crop: crop, look: look)
         }.value
         guard let made, !Task.isCancelled else { return }
         SidebarThumbnails.store(made.image, for: key)
