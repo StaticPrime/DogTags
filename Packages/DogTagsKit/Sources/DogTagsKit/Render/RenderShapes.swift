@@ -117,9 +117,10 @@ enum RenderShapes {
         }
     }
 
-    /// Whether drawing the shape paints just once (a fill or a stroke, not both), so opacity and blending can be set on
+    /// Whether drawing the shape paints just once (a fill or a stroke, not both, and no hologram), so opacity and blending can be set on
     /// the paint itself rather than on a layer around it.
     static func paintsOnce(_ shape: ShapeContent) -> Bool {
+        if case .iridescent = shape.fill { return false }
         if shape.kind == .line { return true }
         let strokes = shape.stroke.map { $0.width > 0 && $0.color.alpha > 0 } ?? false
         return !(strokes && RenderPaint.isVisible(shape.fill))

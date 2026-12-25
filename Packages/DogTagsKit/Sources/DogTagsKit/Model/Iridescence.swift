@@ -27,7 +27,15 @@ public struct Iridescence: Hashable, Sendable {
     static let bandLimits: ClosedRange<Double> = 0.1...20
 
     /// The color a swatch shows for it.
-    public var representativeColor: RGBAColor { RGBAColor(red: 0.72, green: 0.78, blue: 0.9) }
+    public var representativeColor: RGBAColor {
+        switch palette {
+        case .rainbow: RGBAColor(red: 0.72, green: 0.78, blue: 0.9)
+        case .pastel: RGBAColor(red: 0.84, green: 0.8, blue: 0.92)
+        case .silver: RGBAColor(red: 0.78, green: 0.79, blue: 0.82)
+        case .gold: RGBAColor(red: 0.86, green: 0.73, blue: 0.45)
+        case .ice: RGBAColor(red: 0.74, green: 0.84, blue: 0.92)
+        }
+    }
 }
 
 public enum IridescencePalette: String, Codable, CaseIterable, Sendable {
