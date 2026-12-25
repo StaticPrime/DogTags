@@ -71,7 +71,7 @@ struct RenderPanel: Equatable {
             guard !layer.isHidden, layer.channel != .previewOnly else { return false }
             let own = channel.inside(layer)
             if layer.group != nil { return printsLetters(in: layer.children, own) }
-            guard layer.text != nil || layer.barcode != nil, case .ink? = part(of: own) else { return false }
+            guard layer.text != nil || layer.barcode != nil || layer.microtext != nil, case .ink? = part(of: own) else { return false }
             return true
         }
     }

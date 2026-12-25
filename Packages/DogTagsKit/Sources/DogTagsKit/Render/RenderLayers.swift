@@ -68,7 +68,7 @@ enum RenderLayers {
         case .ink, .under:
             layer.simplifyForInk()
             // Fading makes a pattern of dots, which letters and bars are too fine for.
-            if layer.text != nil || layer.barcode != nil, layer.opacity >= RenderInk.half { layer.opacity = 1 }
+            if layer.text != nil || layer.barcode != nil || layer.microtext != nil, layer.opacity >= RenderInk.half { layer.opacity = 1 }
         }
         draw(layer, as: part, pass: pass)
     }

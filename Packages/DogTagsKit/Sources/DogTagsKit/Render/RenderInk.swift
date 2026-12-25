@@ -219,31 +219,34 @@ enum RenderInk {
     private static func draw(_ text: TextContent, color: RGBAColor, as part: RenderPart, size: CGSize, pass: RenderPass,
                              recolor: (inout TextContent, RGBAColor) -> Void) {
         guard color.alpha > 0 else { return }
-        let context = pass.context, bounds = RenderText.paintBounds(text, size: size)
-        let alpha = color.alpha >= half ? 1 : color.alpha
-        func colored(_ color: RGBAColor) -> TextContent {
-            var text = text
-            recolor(&text, color)
-            return text
+        // Where only its shape counts, opaque text is drawn as it is, so its layout is the one that's already there.
+        let keepsColor = isOpaque(color.alpha) && (part == .cover || part == .ink(isHard: true))
+        drawLetters(color, as: part, bounds: RenderText.paintBounds(text, size: size), pass: pass, isRead: text.color.alpha > 0) { shade, context in
+            var shaded = text
+            if !keepsColor { recolor(&shaded, shade) }
+            RenderText.draw(shaded, size: size, in: context)
         }
-        func paintHard(coverage: Double, shade: (InkMask) -> RGBAColor) {
-            // Opaque text is drawn as it is, so its layout is the one that's already there.
-            let solid = isOpaque(color.alpha) ? text : colored(.black)
-            self.paintHard(bounds, coverage: coverage, shade: shade, in: context) { RenderText.draw(solid, size: size, in: $0) }
-        }
+    }
+
+    /// Draws letters of one color, which `draw` paints in the shade it's given, inside `bounds`. `isRead` is false for what's only an
+    /// outline round others.
+    static func drawLetters(_ color: RGBAColor, as part: RenderPart, bounds: CGRect, pass: RenderPass, isRead: Bool = true,
+                            draw: (RGBAColor, CGContext) -> Void) {
+        guard color.alpha > 0 else { return }
+        let context = pass.context, alpha = color.alpha >= half ? 1 : color.alpha
         switch part {
         case .asItLooks:
             break
         case .cover:
-            if isOpaque(color.alpha) { paintHard(coverage: half) { _ in .white } }
+            if isOpaque(color.alpha) { paintHard(bounds, coverage: half, shade: { _ in .white }, in: context) { draw(.black, $0) } }
         case .under:
-            if isPaper(color) { RenderText.draw(colored(RGBAColor(white: 1, alpha: alpha)), size: size, in: context) }
+            if isPaper(color) { draw(RGBAColor(white: 1, alpha: alpha), context) }
         case .ink(isHard: false):
-            RenderText.draw(colored(RGBAColor(white: isPaper(color) ? 1 : 0, alpha: alpha)), size: size, in: context)
+            draw(RGBAColor(white: isPaper(color) ? 1 : 0, alpha: alpha), context)
         case .ink(isHard: true):
-            paintHard(coverage: letterCoverage) { mask in
-                RGBAColor(white: isInk(color, over: mask, pass: pass, isRead: text.color.alpha > 0) ? 0 : 1, alpha: alpha)
-            }
+            paintHard(bounds, coverage: letterCoverage, shade: { mask in
+                RGBAColor(white: isInk(color, over: mask, pass: pass, isRead: isRead) ? 0 : 1, alpha: alpha)
+            }, in: context) { draw(.black, $0) }
         }
     }
 
