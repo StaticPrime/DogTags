@@ -184,6 +184,11 @@ extension InspectorSelfCheck {
             offered == PatternKind.allCases.map(\.title) && ControlDriver.words(in: inspector).contains(InspectorPatterns.copyMarkNote)
         }
         check("and has no variations", ControlDriver.control("Another Variation", in: inspector) == nil)
+        controller.select([hologram])
+        await pause()
+        await choose("Oval", from: "Shape", "a hologram can have another shape") { offered in
+            offered == ShapeKind.allCases.map(\.title) && layer(hologram)?.shape?.kind == .ellipse && layer(hologram)?.hasHologramLook == true
+        }
 
         // Typed past the limits.
         func type(_ text: String, intoFieldShowing shown: String) async -> Bool {
