@@ -273,21 +273,68 @@ struct PrintAdvisor {
                 guard FieldTokens.tokens(in: barcode.value).isEmpty else { return false }
                 let size = CGSize(width: layer.placement.width, height: layer.placement.height)
                 return (try? barcode.fineness(in: size, dotsPerInch: dots, keyring: keyring))?.isTooFine ?? false
-            // PLACEHOLDER (patterns worker): lines too thin for the printer's dots. Microtext has advice of its own.
-            case .image, .placeholder, .pattern, .microtext, .group:
+            case let .pattern(pattern):
+                return Self.isTooFine(pattern, in: layer.placement, isHard: isHard, dots: dots)
+            // Microtext has advice of its own.
+            case .image, .placeholder, .microtext, .group:
                 return false
             }
         }.map(\.layer)
         guard let first = found.first else { return nil }
+        if let needs = Self.needs(of: found, dots: dots) {
+            let isColored = profile.isCardPrinter && ribbon(for: side)?.contains(.color) == true && parts.contains { part in
+                !part.isResin && found.contains { $0.id == part.layer.id } && Self.colors(of: part.layer)?.contains { !Self.isKept($0, inGray: true) } == true
+            }
+            return PrintAdvice(side: side, layer: first.id, kind: .tooFine,
+                               message: "\(Self.names(found)) \(needs)" + (isColored ? " Colors get softer edges too: their panels don’t land exactly on each other." : ""))
+        }
         let (verb, what) = switch first.kind {
         case .text: (found.count == 1 ? "is" : "are", "too small for this printer to print clearly")
         case .barcode: (found.count == 1 ? "has" : "have", "bars too fine for this printer to print so they scan")
         default: (found.count == 1 ? "is" : "are", "thinner than this printer can print whole")
         }
         // Different things found together get the words that suit them all.
-        let isMixed = Set(found.map(\.kind)).count > 1
+        let isMixed = Set(found.map(\.kind)).count > 1 || first.kind == .pattern
         return PrintAdvice(side: side, layer: first.id, kind: .tooFine,
                            message: isMixed ? "\(Self.names(found)) are too fine for this printer to print clearly." : "\(Self.names(found)) \(verb) \(what).")
+    }
+
+    /// Whether a pattern's lines are thinner than a dot, or come closer together than one; and the same of its words and its dots.
+    private static func isTooFine(_ pattern: PatternContent, in placement: Placement, isHard: Bool, dots: Double) -> Bool {
+        guard RenderPaint.isVisible(pattern.ink), !pattern.kind.hasWords || !pattern.string.trimmed.isEmpty,
+              let shape = PatternShape(pattern, size: CGSize(width: placement.width, height: placement.height)) else { return false }
+        let dot = Units.millimetersPerInch / dots * 0.99
+        switch pattern.kind {
+        case .words: return shape.spacing < leastRows(isHard: isHard, dots: dots) * 0.99
+        case .copyMark: return shape.lineWidth < dot * 2 || shape.spacing - shape.lineWidth < dot * 2
+        case .fineLines, .rosette, .ribbon, .frame, .rays: return shape.lineWidth < dot || shape.closest - shape.lineWidth < dot
+        }
+    }
+
+    /// The least from one row of a pattern's words to the next, in millimeters, for the smallest type that prints clearly.
+    private static func leastRows(isHard: Bool, dots: Double) -> Double {
+        Units.millimeters(fromPoints: max((isHard ? leastResinType : leastColorType) * 72 / dots, leastType)) / PatternShape.rowsType
+    }
+
+    /// What patterns that are too fine are, and what they'd need to be, to go after their names; nil for layers that aren't patterns, or not
+    /// alike.
+    private static func needs(of layers: [Layer], dots: Double) -> String? {
+        let kinds = Set(layers.map { $0.pattern?.kind }), isOne = layers.count == 1
+        guard !kinds.contains(nil) else { return nil }
+        /// Rounded up, so what it says is enough.
+        func atLeast(_ length: Double) -> String { String(format: "%.2f", locale: Locale(identifier: "en_US_POSIX"), (length * 100 - 0.001).rounded(.up) / 100) }
+        let point = 72 / dots, dot = Units.millimetersPerInch / dots
+        if kinds == [.words] {
+            return "\(isOne ? "is" : "are") too small for this printer to print clearly. Rows of words have to be at least "
+                + "\(LengthUnit.millimeters.format((leastRows(isHard: false, dots: dots) * 10).rounded(.up) / 10)) apart."
+        }
+        if kinds == [.copyMark] {
+            return "\(isOne ? "has" : "have") dots too fine for this printer. They have to be at least \(atLeast(point * 2)) pt wide, with gaps of "
+                + "\(atLeast(dot * 2)) mm."
+        }
+        guard kinds.allSatisfy({ $0?.hasWords == false }) else { return nil }
+        return "\(isOne ? "is" : "are") too fine for this printer to print whole. Lines have to be at least \(atLeast(point)) pt thick, with gaps of "
+            + "\(atLeast(dot)) mm."
     }
 
     /// How thick a shape's thinnest line is, in millimeters: its stroke, or a filled shape so flat it's a line. Nil when it's neither.
