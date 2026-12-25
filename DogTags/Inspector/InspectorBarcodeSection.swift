@@ -75,13 +75,16 @@ struct InspectorBarcodeStatus: View {
         var barcode: BarcodeContent
         var size: CGSize
         var data: BadgeData
+        var keys: Int
     }
     @State private var report: BarcodeReport?
+    /// How often the keys that codes are signed with have changed since this came up.
+    @State private var keys = 0
 
     var body: some View {
         let _ = controller.state.revision
         if let layer = controller.side.layer(id: id), let barcode = layer.barcode {
-            let question = Question(barcode: barcode, size: layer.placement.frame.size, data: controller.data)
+            let question = Question(barcode: barcode, size: layer.placement.frame.size, data: controller.data, keys: keys)
             let notes = InspectorBarcodeNotes.notes(for: barcode, size: question.size, data: question.data, shown: controller.shownRecord, report: report, units: units)
             VStack(alignment: .leading, spacing: 6) {
                 ForEach(notes, id: \.self) { FieldNote($0, isProblem: true) }
@@ -90,11 +93,12 @@ struct InspectorBarcodeStatus: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityElement(children: .combine)
             .task(id: question) { await check(question) }
+            .onReceive(NotificationCenter.default.publisher(for: SigningKeyring.didChange).receive(on: RunLoop.main)) { _ in keys += 1 }
         }
     }
 
     private func check(_ question: Question) async {
-        guard question.data.usesFields(in: question.barcode.value), !question.data.records.isEmpty else {
+        guard question.data.usesFields(in: question.barcode), !question.data.records.isEmpty else {
             report = nil
             return
         }
@@ -130,22 +134,25 @@ enum InspectorBarcodeNotes {
         // Words in braces that name no field are encoded as they stand, which is hardly what's wanted.
         let strangers = FieldTokens.tokens(in: barcode.value).map(\.name).filter { data.field(named: $0) == nil }
         if let name = strangers.first { notes.append("There’s no field called “\(name)”, so the barcode holds its name.") }
-        func check(_ value: String, _ who: String?) {
+        func check(_ barcode: BarcodeContent, _ who: String?) {
             do {
-                var barcode = barcode
-                barcode.value = value
                 let fineness = try barcode.fineness(in: size, dotsPerInch: BarcodeFineness.usualResolution)
                 if fineness.isTooFine { notes.append(fineNote(fineness.moduleWidth, who: who, is2D: barcode.symbology.isTwoDimensional, units: units)) }
             } catch {
                 notes.append(who.map { "\($0): \(error.localizedDescription)" } ?? error.localizedDescription)
             }
         }
-        guard data.usesFields(in: barcode.value) else {
-            check(barcode.value, nil)
+        // Without the key, or in a kind with no room for a signature, it's nobody's in particular.
+        if let problem = unsignable(barcode) {
+            notes.append("It can’t be signed, so it’s left off the badge. \(BarcodeError.cannotSign(problem).localizedDescription) \(problem.remedy)")
+            return notes
+        }
+        guard data.usesFields(in: barcode) else {
+            check(barcode, nil)
             return notes
         }
         let before = notes.count
-        if let shown { check(data.barcodeValue(barcode.value, for: shown), data.title(of: shown)) }
+        if let shown { check(data.barcode(barcode, for: shown), data.title(of: shown)) }
         guard let report, let total = Optional(report.count.formatted()) else { return notes }
         if report.failures > 0, let first = report.firstFailure, report.failures > 1 || first.record != shown?.id {
             notes.append("It can’t be made for \(report.failures == report.count ? "any of the" : "\(report.failures.formatted()) of") \(total) records."
@@ -155,6 +162,23 @@ enum InspectorBarcodeNotes {
             notes.append(fineNote(finest.module, who: report.fine == 1 ? finest.title : "\(report.fine.formatted()) of \(total) records", is2D: barcode.symbology.isTwoDimensional, units: units))
         }
         return notes
+    }
+
+    /// Why nobody's barcode can be signed; nil when it isn't to be, or some can.
+    private static func unsignable(_ barcode: BarcodeContent) -> BarcodeError.SigningProblem? {
+        guard barcode.signing != nil else { return nil }
+        var sample = barcode
+        // Whatever it holds, and whenever it expires.
+        sample.value = "Sample"
+        sample.signing?.expires = nil
+        do {
+            _ = try sample.encodedValue()
+            return nil
+        } catch BarcodeError.cannotSign(let problem) {
+            return problem
+        } catch {
+            return nil
+        }
     }
 
     private static func fineNote(_ module: Double, who: String?, is2D: Bool, units: LengthUnit) -> String {
@@ -170,4 +194,7 @@ enum InspectorBarcodeNotes {
 extension BadgeData {
     /// Whether text names any of the badge's fields.
     func usesFields(in text: String) -> Bool { FieldTokens.tokens(in: text).contains { field(named: $0.name) != nil } }
+
+    /// Whether a barcode isn't the same for everyone: its value names a field, or it expires on each person's own day.
+    func usesFields(in barcode: BarcodeContent) -> Bool { usesFields(in: barcode.value) || barcode.signing?.expires != nil }
 }

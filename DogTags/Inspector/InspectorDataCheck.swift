@@ -62,6 +62,15 @@ extension InspectorSelfCheck {
         check("so is a field that isn't there", notes(.qr, "{Badge}").first?.contains("“Badge”") == true, "\(notes(.qr, "{Badge}"))")
         check("the person on the card is named", notes(.code128, "{ID Number}", shown: chidi).first?.contains("Chidi Okafor") == true, "\(notes(.code128, "{ID Number}", shown: chidi))")
         check("and how many others have none", notes(.code128, "{ID Number}", everyone: true).first?.contains("1 of 3") == true, "\(notes(.code128, "{ID Number}", everyone: true))")
+        // Signed with a key that's on no Mac.
+        func signed(_ symbology: Symbology, expires: FieldID? = nil) -> [String] {
+            let signing = CodeSigning(key: SigningKeyID(rawValue: "0000000000000000"), keyName: "Front Desk", expires: expires)
+            return InspectorBarcodeNotes.notes(for: BarcodeContent(symbology: symbology, value: "{ID Number}", signing: signing), size: CGSize(width: 25, height: 25), data: data, shown: ana,
+                                               report: nil, units: .millimeters)
+        }
+        check("a code whose key isn't here says so once, and what to do", signed(.qr, expires: ends.id).count == 1 && signed(.qr).first?.contains("“Front Desk”") == true
+              && signed(.qr).first?.contains("Signing Keys") == true, "\(signed(.qr))")
+        check("and so does a kind with no room for a signature", signed(.code128).count == 1 && signed(.code128).first?.contains("no room for a signature") == true, "\(signed(.code128))")
 
         // Placeholder.
         controller.select([photo.id, signature.id])

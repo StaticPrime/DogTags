@@ -83,6 +83,7 @@ extension BadgeWindowController {
     /// printed after all: it was canceled, or the record chosen is being shown instead.
     func askAboutProblems(of records: [BadgeRecord], on sides: [SideKind], found problems: ProblemCheck) async -> ProblemAnswer {
         guard let window else { return .cancel }
+        if records.isEmpty { return await askAboutUnsignedCodes(problems.run.design.unsignedCodes(on: sides), on: window) }
         let left = problems.remaining(records), run = problems.run, printing = problems.printing
         if !left.isEmpty {
             do {
@@ -101,6 +102,24 @@ extension BadgeWindowController {
         let answer = await ProblemsSheet.ask(on: window, people: people, total: records.count)
         if case let .show(person) = answer { showProblems(of: person) }
         return answer
+    }
+
+    /// Asks before the design is printed by itself with a place left empty for a code that can't be signed.
+    private func askAboutUnsignedCodes(_ codes: [PrintAdvice], on window: NSWindow) async -> ProblemAnswer {
+        guard !codes.isEmpty else { return .goOn }
+        await printWaitForSheets()
+        guard isBadgeOpen, window.attachedSheet == nil else { return .cancel }
+        return await Self.unsignedQuestion(codes).beginSheetModal(for: window) == .alertFirstButtonReturn ? .cancel : .goOn
+    }
+
+    static func unsignedQuestion(_ codes: [PrintAdvice]) -> NSAlert {
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = codes.count == 1 ? "A code on this badge can’t be signed." : "\(codes.count.formatted()) codes on this badge can’t be signed."
+        alert.informativeText = codes.map(\.message).joined(separator: "\n\n")
+        alert.addButton(withTitle: "Cancel")
+        alert.addButton(withTitle: "Print Anyway")
+        return alert
     }
 
     /// Shows someone's badge, on the side with the problem, and their record in the list, ready to be put right.
