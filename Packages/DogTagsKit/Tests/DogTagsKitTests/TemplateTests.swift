@@ -96,7 +96,7 @@ struct TemplateTests {
             // Every field is on the card, and everything in braces is a field.
             #expect(design.usedFields == fields, "\(template.name): \(design.usedFields.map(\.name))")
             for (side, layer) in layers(of: template) {
-                for token in FieldTokens.tokens(in: layer.text?.string ?? "") {
+                for token in FieldTokens.tokens(in: layer.content.words ?? "") {
                     #expect(design.data.field(named: token.name) != nil, "\(template.name), \(side.title): {\(token.name)}")
                 }
                 if let placeholder = layer.placeholder {
@@ -106,7 +106,7 @@ struct TemplateTests {
         }
         let names = Set(designed.flatMap { $0.design.data.fields.map(\.name) })
         #expect(names.isSuperset(of: ["Full Name", "Job Title", "ID Number", "Expires", "Photo"]))
-        #expect(designed.filter { $0.design.front.allLayers.contains { $0.kind == .placeholder } }.count == 5)
+        #expect(designed.filter { $0.design.front.allLayers.contains { $0.kind == .placeholder } }.count == 6)
     }
 
     @Test func peopleFitTheTemplates() throws {
@@ -153,6 +153,43 @@ struct TemplateTests {
         #expect(designs.contains { $0.stock == .eventBadge && $0.orientation == .landscape })
         #expect(designs.contains { $0.stock == .eventBadge && $0.orientation == .portrait })
         #expect(designs.contains { $0.stock == .cr80 && $0.orientation == .portrait && $0.front.layers.count > 1 })
+    }
+
+    /// Some show what the security layers are for. Nobody's key can be in a template, so no code is signed, or looks as if it were.
+    @Test func securityLayersArePutToUse() throws {
+        let all = designed.flatMap { layers(of: $0).map(\.layer) }
+        #expect(Set(all.compactMap(\.pattern?.kind)).isSuperset(of: [.fineLines, .rosette, .ribbon, .frame, .rays, .words, .copyMark]))
+        #expect(all.contains { $0.placeholder?.look.isPlain == false })
+        #expect(all.contains { if case .iridescent? = $0.shape?.fill { true } else { false } })
+        #expect(all.compactMap(\.barcode).count >= 4 && all.allSatisfy { $0.barcode?.signing == nil })
+        for layer in all {
+            // Panels only some printers have would leave most people with warnings, and an empty place.
+            #expect(layer.channel == .color || layer.channel == .resinBlack, "\(layer.name)")
+            guard let microtext = layer.microtext else { continue }
+            var filled = microtext
+            filled.string = "Alexandra Montgomery-Whitfield 000001"
+            let fit = CardRenderer.microtextFit(of: filled, width: layer.placement.width, height: layer.placement.height)
+            #expect(!fit.isCut && fit.repeats >= 1, "\(layer.name)")
+        }
+    }
+
+    /// Nothing in them is too fine for an ordinary card printer, once a person's details are in.
+    @Test func templatesPrintAt300DotsAnInch() throws {
+        var plan = CardProbe.color
+        plan.dotsPerInch = 300
+        for template in designed {
+            var data = template.design.data
+            let record = data.makeRecord()
+            let advice = template.design.merged(with: record).advice(for: CardProbe.printer(), plan: plan, turnsCards: true)
+            #expect(!advice.contains { $0.kind == .tooFine || $0.kind == .microtextCut }, "\(template.name): \(advice.map(\.message))")
+            for side in template.design.sides {
+                for layer in template.design.merged(with: record)[side].allLayers {
+                    guard let barcode = layer.barcode else { continue }
+                    let fineness = try barcode.fineness(in: CGSize(width: layer.placement.width, height: layer.placement.height), dotsPerInch: 300)
+                    #expect(!fineness.isTooFine, "\(template.name): \(layer.name)")
+                }
+            }
+        }
     }
 
     @Test func bandsThatReachAnEdgeRunIntoTheBleed() throws {

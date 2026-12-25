@@ -74,6 +74,34 @@ enum TemplateParts {
         ]
     }
 
+    /// Lines, dots or small words that are hard to draw again by hand.
+    static func pattern(_ name: String, _ kind: PatternKind, _ frame: CGRect, ink: Fill, lineWidth: Double? = nil, spacing: Double? = nil,
+                        depth: Double = 0.5, repeats: Int? = nil, angle: Double? = nil, seed: Int = 1, words: String? = nil, opacity: Double = 1) -> Layer {
+        let content = PatternContent(kind: kind, ink: ink, lineWidth: lineWidth, spacing: spacing, depth: depth, repeats: repeats, angle: angle, seed: seed, string: words)
+        return Layer(name: name, content: .pattern(content), placement: Placement(frame: frame), opacity: opacity)
+    }
+
+    /// Microtext, in pure black on the resin black panel unless it has a color: small type needs the sharpest edges a printer has. It's as small as
+    /// an ordinary card printer (300 dpi) prints clearly; colors need larger type.
+    static func microtext(_ string: String, _ path: MicrotextPath, _ frame: CGRect, size: Double = 4, color: RGBAColor? = nil, cornerRadius: Double = 1.5) -> Layer {
+        let content = MicrotextContent(string: string, path: path, font: FontSpec.bold.withSize(size), color: color ?? .black, cornerRadius: cornerRadius)
+        return Layer(name: "Microtext", content: .microtext(content), placement: Placement(frame: frame), channel: color == nil ? .resinBlack : .color)
+    }
+
+    /// A second, faint copy of the photo in one color.
+    static func ghost(_ field: DataField, _ frame: CGRect, tint: String, opacity: Double = 0.6) -> Layer {
+        var look = PictureLook.ghost
+        look.tint = color(tint)
+        let content = PlaceholderContent(kind: .photo, field: field.id, look: look)
+        return Layer(name: "Ghost Image", content: .placeholder(content), placement: Placement(frame: frame), opacity: opacity)
+    }
+
+    /// A barcode of the ID number, in resin black on white. It isn't signed: a template can't know anybody's key.
+    static func code(_ field: DataField, _ symbology: Symbology, _ frame: CGRect, showsText: Bool = false) -> Layer {
+        let content = BarcodeContent(symbology: symbology, value: FieldTokens.token(for: field), showsText: showsText)
+        return Layer(name: symbology.title, content: .barcode(content), placement: Placement(frame: frame), channel: .resinBlack)
+    }
+
     /// A panel to sign on, with its caption underneath, and the zone that keeps it clear.
     static func signaturePanel(_ frame: CGRect, caption: String, captionColor: String, font: FontSpec) -> (layers: [Layer], zone: Zone) {
         let panel = shape("Signature Panel", .roundedRectangle, frame, fill: .solid(.white),

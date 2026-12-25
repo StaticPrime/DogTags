@@ -44,10 +44,10 @@ public enum BadgeTemplates {
     /// Every template, blanks first, then by category.
     public static let all: [BadgeTemplate] = [
         blankLandscape, blankPortrait,
-        employeeID(), visitorPass(), contractor(),
-        eventBadge(), conferenceSpeaker(), volunteer(),
-        studentID(),
-        membershipCard(),
+        employeeID(), secureStaff(), visitorPass(), contractor(),
+        eventBadge(), conferenceSpeaker(), volunteer(), backstagePass(),
+        studentID(), libraryCard(),
+        membershipCard(), seasonPass(),
     ]
 
     /// The template with this id, if there is one.
