@@ -205,7 +205,9 @@ final class CanvasViewController: NSViewController {
     func sizeCanvas() {
         let visible = visibleSize, preferred = canvas.preferredSize
         sizedForVisible = visible
-        let size = NSSize(width: max(visible.width, preferred.width), height: max(visible.height, preferred.height))
+        // A card that's zoomed to fit is as big as what's visible give or take a rounding, which mustn't bring the scrollers out.
+        func fitting(_ preferred: CGFloat, in visible: CGFloat) -> CGFloat { preferred > visible + 0.01 ? preferred : visible }
+        let size = NSSize(width: fitting(preferred.width, in: visible.width), height: fitting(preferred.height, in: visible.height))
         if canvas.frame.size != size { canvas.setFrameSize(size) }
         canvas.needsDisplay = true
         canvas.layoutTextEditor()
