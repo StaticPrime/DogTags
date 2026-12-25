@@ -123,10 +123,10 @@ nonisolated struct InspectorBlend: Hashable, Identifiable {
         InspectorBlend("Teal and Amber", ["#2E8F8A", "#D39A3A"]),
         InspectorBlend("Violet and Sky", ["#7A5BB8", "#4DA3CF"]),
         InspectorBlend("Green and Blue", ["#5E9E4A", "#2F73B0"]),
-        InspectorBlend("Rose, Amber, Rose", ["#C9587C", "#DDA23C", "#C9587C"]),
-        InspectorBlend("Blue, Violet, Blue", ["#3B74B8", "#9A5BB5", "#3B74B8"]),
-        InspectorBlend("Green, Gold, Green", ["#3F8F5E", "#CFA63A", "#3F8F5E"]),
-        InspectorBlend("Teal, Blue, Violet", ["#2F9C95", "#3F74BE", "#7F58B5"]),
+        InspectorBlend("Amber in Rose", ["#C9587C", "#DDA23C", "#C9587C"]),
+        InspectorBlend("Violet in Blue", ["#3B74B8", "#9A5BB5", "#3B74B8"]),
+        InspectorBlend("Gold in Green", ["#3F8F5E", "#CFA63A", "#3F8F5E"]),
+        InspectorBlend("Teal to Violet", ["#2F9C95", "#3F74BE", "#7F58B5"]),
     ]
 
     /// The blend a gradient's stops are, if they're one's.
@@ -156,7 +156,10 @@ struct InspectorBlendMenu: View {
     let choose: @MainActor (InspectorBlend) -> Void
 
     var body: some View {
-        LabeledContent("Rainbow") {
+        // A plain row rather than `LabeledContent`, which breaks the title in two beside a long name in a narrow inspector.
+        HStack(spacing: 0) {
+            Text("Rainbow").fixedSize()
+            Spacer(minLength: 4)
             Menu(InspectorBlend.matching(gradient.stops)?.name ?? "Choose") {
                 ForEach(InspectorBlend.all) { blend in
                     Button { choose(blend) } label: {
@@ -165,6 +168,8 @@ struct InspectorBlendMenu: View {
                 }
             }
             .fixedSize()
+            .accessibilityLabel("Rainbow")
+            .accessibilityValue(InspectorBlend.matching(gradient.stops)?.name ?? "Another blend")
         }
         .help("Two or three inks that blend into each other, which a single ink can’t match")
     }

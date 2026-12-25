@@ -26,7 +26,10 @@ enum InspectorArtPictures {
         let scenes = scenes(main)
         let window = NSWindow(contentRect: NSRect(x: 40, y: 40, width: 340, height: 1500), styleMask: .borderless, backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
-        window.contentView = NSHostingView(rootView: InspectorView(controller: controller).background(Color(nsColor: .windowBackgroundColor)))
+        let host = NSHostingView(rootView: InspectorView(controller: controller).background(Color(nsColor: .windowBackgroundColor)))
+        // As in a badge's window, where what doesn't fit is cut off rather than making the inspector wider.
+        host.sizingOptions = []
+        window.contentView = host
         window.orderBack(nil)
         for isDark in [false, true] {
             window.appearance = NSAppearance(named: isDark ? .darkAqua : .aqua)
@@ -58,7 +61,7 @@ enum InspectorArtPictures {
         func pattern(_ kind: PatternKind) -> LayerID { added { main.dtInsertPattern(kind.rawValue) } }
         func change(_ id: LayerID, _ edit: (inout Layer) -> Void) { controller.editLayers([id], "Change", edit) }
         let rosette = pattern(.rosette), lines = pattern(.fineLines), ribbon = pattern(.ribbon), frame = pattern(.frame), words = pattern(.words), copyMark = pattern(.copyMark)
-        change(lines) { $0.pattern?.ink = .linearGradient(DogTagsKit.Gradient(stops: InspectorBlend.all[4].stops, angle: 0)) }
+        change(lines) { $0.pattern?.ink = .linearGradient(DogTagsKit.Gradient(stops: InspectorBlend.all[1].stops, angle: 0)) }
         change(ribbon) {
             $0.pattern?.ink = .iridescent(Iridescence(palette: .rainbow))
             $0.channel = .overlayMask
