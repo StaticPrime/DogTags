@@ -312,6 +312,36 @@ struct SecurityLayersTests {
         #expect(new(design, .back).ghost(selected: [])?.index == 0)
     }
 
+    /// A photo shown in gray is still the badge's photo, and one that's hidden isn't the first to choose.
+    @Test func ghostsComeFromThePhotoThatShows() throws {
+        var hidden = photo(CGRect(x: 5, y: 10, width: 20, height: 25)), gray = photo(CGRect(x: 40, y: 10, width: 20, height: 25))
+        hidden.isHidden = true
+        gray.look?.tone = .gray
+        var design = BadgeDesign.blank()
+        design.front.layers = [gray]
+        #expect(new(design).ghostSource(selected: [])?.id == gray.id)
+        #expect(new(design).ghost(selected: [gray.id])?.layer.look?.tone == .tinted)
+        design.front.layers = [hidden, gray]
+        #expect(new(design).ghostSource(selected: [])?.id == gray.id)
+        #expect(new(design).ghostSource(selected: [hidden.id])?.id == hidden.id)
+        design.front.layers = [hidden]
+        #expect(new(design).ghostSource(selected: [])?.id == hidden.id && new(design).ghost(selected: [])?.layer.isHidden == false)
+        // In a group, it shows when the group does.
+        let field = DataField(name: "Type"), rule = VisibilityRule(conditions: [RuleCondition(field: field.id, test: .equals, value: "Visitor")])
+        let inside = photo(CGRect(x: 5, y: 10, width: 20, height: 25))
+        var group = Layer(name: "Group", content: .group(GroupContent(layers: [inside])), placement: inside.placement, rule: rule)
+        design.front.layers = [group]
+        #expect(new(design).ghost(selected: [])?.layer.rule == rule)
+        group.isHidden = true
+        design.front.layers = [group, gray]
+        #expect(new(design).ghostSource(selected: [])?.id == gray.id)
+        // One whose fading was taken away is a ghost image all the same.
+        var ghost = try #require(new(design).ghost(selected: [])).layer
+        ghost.look?.edgeFade = 0
+        design.front.layers = [ghost]
+        #expect(new(design).ghost(selected: [ghost.id]) == nil)
+    }
+
     @Test func looksComeAndGo() {
         var layer = photo(CGRect(x: 0, y: 0, width: 10, height: 10))
         layer.makeGhost()

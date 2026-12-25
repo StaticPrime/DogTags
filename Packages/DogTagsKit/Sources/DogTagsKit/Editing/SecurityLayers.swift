@@ -84,12 +84,32 @@ public struct SecurityLayers {
     // MARK: Ghost images
 
     /// The picture a ghost image is made of: the badge's photo placeholder (one that's selected, or else the first on this side, or on the other), or with none,
-    /// a picture that's selected.
+    /// a picture that's selected. A photo that's hidden is used only when no other isn't, and one with a look of its own, such as gray, when none is plain.
+    ///
+    /// It's hidden if a group around it is, and has the rule of the nearest one that has any, when it has none itself.
     public func ghostSource(selected: [LayerID]) -> Layer? {
-        func isPhoto(_ layer: Layer) -> Bool { layer.placeholder.map { $0.kind == .photo && $0.look.isPlain } ?? false }
-        let chosen = selected.compactMap(design[side].layer(id:))
-        let sides = [side] + design.sides.filter { $0 != side }
-        return chosen.first(where: isPhoto) ?? sides.lazy.compactMap { design[$0].allLayers.first(where: isPhoto) }.first ?? chosen.first { $0.kind == .image }
+        let here = pictures(on: side), photos = (here + design.sides.filter { $0 != side }.flatMap(pictures(on:))).filter(Self.isPhoto)
+        let chosen = selected.compactMap { id in here.first { $0.id == id } }, shown = photos.filter { !$0.isHidden }
+        return chosen.first(where: Self.isPhoto) ?? shown.first { $0.look?.isPlain == true } ?? shown.first ?? photos.first ?? chosen.first { $0.kind == .image }
+    }
+
+    /// The pictures and the places for them on a side, those in groups too, back to front.
+    private func pictures(on side: SideKind) -> [Layer] {
+        func look(through layers: [Layer], isHidden: Bool, rule: VisibilityRule?) -> [Layer] {
+            layers.flatMap { layer -> [Layer] in
+                var layer = layer
+                layer.isHidden = layer.isHidden || isHidden
+                layer.rule = layer.rule ?? rule
+                return layer.look == nil ? look(through: layer.children, isHidden: layer.isHidden, rule: layer.rule) : [layer]
+            }
+        }
+        return look(through: design[side].layers, isHidden: false, rule: nil)
+    }
+
+    /// Whether a layer is the place for each person's photo, and not a ghost image of it.
+    private static func isPhoto(_ layer: Layer) -> Bool {
+        guard let placeholder = layer.placeholder, placeholder.kind == .photo else { return false }
+        return placeholder.look.tone != .tinted || (placeholder.look.edgeFade == 0 && layer.opacity == 1)
     }
 
     /// A ghost image: a second copy of the badge's photo, smaller, faded and in one color, where there's room for it. Nil when there's no picture to make it of.
@@ -404,7 +424,7 @@ public struct SecurityLayers {
             if isChosen(Route(path: .frame, frame: under, marks: Self.marks(around: under, isOval: false, width: line))) { return best }
         }
         // Around the photo.
-        let photos = design[side].allLayers.lazy.filter { !$0.isHidden && $0.placeholder?.kind == .photo && $0.look?.isPlain == true && $0.placement.rotation == 0 }
+        let photos = design[side].allLayers.lazy.filter { !$0.isHidden && Self.isPhoto($0) && $0.placement.rotation == 0 }
         for photo in photos.prefix(4) {
             let gap = line + 0.6, frame = photo.placement.frame.insetBy(dx: -gap, dy: -gap), isOval = photo.placeholder?.mask == .ellipse
             guard area.insetBy(dx: 1, dy: 1).contains(frame) else { continue }
