@@ -46,6 +46,47 @@ import Testing
         #expect(!text.contains("/Subtype /Image"))
     }
 
+    /// Core Graphics leaves the alpha out of a PDF's gradients, so a color fading to nothing came out black.
+    @Test func gradientsFadeInAPDFAsTheyDoInABitmap() throws {
+        let red = RGBAColor(red: 0.9, green: 0.1, blue: 0.1), blue = RGBAColor(red: 0.1, green: 0.2, blue: 0.8, alpha: 0.35)
+        let gone = RGBAColor(red: 0.9, green: 0.1, blue: 0.1, alpha: 0), clear = RGBAColor(white: 0, alpha: 0)
+        let stops = Gradient(stops: [red, clear, blue].enumerated().map { GradientStop(color: $1, location: Double($0) / 2) }, angle: 30)
+        let fills: [Fill] = [
+            .linearGradient(Gradient(from: red, to: gone, angle: 0)), .linearGradient(stops), .radialGradient(Gradient(from: red, to: clear)),
+            .linearGradient(Gradient(from: blue, to: RGBAColor(red: 0.9, green: 0.8, blue: 0.1, alpha: 0.35))),
+        ]
+        var options = RenderOptions.print
+        options.bleed = 2
+        for (index, fill) in fills.enumerated() {
+            var turned = Layer(name: "Shape", content: .shape(ShapeContent(kind: .ellipse, fill: fill)), placement: Placement(x: 12, y: 10, width: 50, height: 30))
+            turned.placement.rotation = 20
+            let faint = Layer(name: "Faint", content: .shape(ShapeContent(kind: .rectangle, fill: fill)), placement: Placement(x: 55, y: 25, width: 28, height: 26), opacity: 0.6)
+            for design in [RenderProbe.design([turned, faint], background: .solid(RGBAColor(hex: "#DDEECC")!)), RenderProbe.design([], background: fill)] {
+                let bitmap = try #require(RenderProbe.render(design, dpi: 144, options: options))
+                let page = try #require(CGDataProvider(data: CardRenderer.pdfData(of: [.front], in: design, assets: AssetStore(), options: options) as CFData)
+                    .flatMap(CGPDFDocument.init)?.page(at: 1))
+                let context = try #require(CGContext(data: nil, width: bitmap.width, height: bitmap.height, bitsPerComponent: 8, bytesPerRow: 0,
+                                                     space: RenderPaint.sRGB, bitmapInfo: CardRenderer.bitmapInfo))
+                context.scaleBy(x: 2, y: 2)
+                context.drawPDFPage(page)
+                let pdf = try #require(context.makeImage().flatMap { RenderProbe.Bitmap($0, dpi: 144, bleed: 2) })
+                // As it looks on white.
+                func seen(_ pixel: RenderPixel) -> [Int] { [pixel.red, pixel.green, pixel.blue].map { 255 - (255 - $0) * pixel.alpha / 255 } + [pixel.alpha] }
+                var wrong: [String] = []
+                for x in stride(from: -1.0, to: 86, by: 4.1) {
+                    // Not on the shapes' edges, whose pixels are partly covered.
+                    for y in stride(from: -1.0, to: 54, by: 3.9) {
+                        let one = bitmap.at(x, y), near = [bitmap.at(x - 0.4, y), bitmap.at(x + 0.4, y), bitmap.at(x, y - 0.4), bitmap.at(x, y + 0.4)]
+                        guard near.allSatisfy({ zip(seen($0), seen(one)).allSatisfy { abs($0 - $1) <= 12 } }) else { continue }
+                        let other = pdf.at(x, y)
+                        if zip(seen(one), seen(other)).contains(where: { abs($0 - $1) > 4 }) { wrong.append("\(x), \(y): \(other), not \(one)") }
+                    }
+                }
+                #expect(wrong.isEmpty, "fill \(index)")
+            }
+        }
+    }
+
     @Test func pngDataRoundTripsAtItsResolution() throws {
         let data = try #require(CardRenderer.pngData(of: .front, in: doubleSided(), assets: AssetStore(), dpi: 300))
         let source = try #require(CGImageSourceCreateWithData(data as CFData, nil))

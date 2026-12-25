@@ -21,7 +21,7 @@ enum RenderPatterns {
         let figure = PatternCache.shared.figure(PatternFigure.Source(pattern, shape: shape, dots: dots), pattern: pattern)
         guard case let .solid(color) = pattern.ink else {
             figure.clip(context)
-            RenderPaint.fill(fade(pattern.ink, over: frame, in: context), path: CGPath(rect: frame, transform: nil), frame: frame, light: options.light, in: context)
+            RenderPaint.fill(pattern.ink, path: CGPath(rect: frame, transform: nil), frame: frame, light: options.light, in: context)
             return
         }
         // Lines are no darker where they cross, so see-through ones are drawn whole first.
@@ -33,28 +33,6 @@ enum RenderPatterns {
         setColor(isClear ? RGBAColor(red: color.red, green: color.green, blue: color.blue) : color, in: context)
         figure.paint(in: context)
         if isClear { context.endTransparencyLayer() }
-    }
-
-    /// A PDF's gradients have no alpha of their own: Core Graphics leaves it out, and a color that fades to nothing would come out black. So
-    /// what's drawn from now on fades through a small picture of the alpha alone, and the lines stay lines.
-    ///
-    /// - Returns: The ink, its gradient opaque.
-    private static func fade(_ ink: Fill, over frame: CGRect, in context: CGContext) -> Fill {
-        guard var gradient = ink.gradient, !gradient.stops.allSatisfy({ RenderInk.isOpaque($0.color.alpha) }) else { return ink }
-        func filled(with stops: [GradientStop]) -> Fill {
-            gradient.stops = stops
-            if case .radialGradient = ink { return .radialGradient(gradient) }
-            return .linearGradient(gradient)
-        }
-        let stops = gradient.stops, size = 256
-        guard let mask = CGContext(data: nil, width: size, height: size, bitsPerComponent: 8, bytesPerRow: size, space: CGColorSpaceCreateDeviceGray(),
-                                   bitmapInfo: CGImageAlphaInfo.none.rawValue) else { return ink }
-        mask.scaleBy(x: CGFloat(size) / frame.width, y: CGFloat(size) / frame.height)
-        RenderPaint.fill(filled(with: stops.map { GradientStop(color: RGBAColor(white: 1, alpha: $0.color.alpha), location: $0.location) }),
-                         path: CGPath(rect: frame, transform: nil), frame: frame, in: mask)
-        guard let image = mask.makeImage() else { return ink }
-        context.clip(to: frame, mask: image)
-        return filled(with: stops.map { GradientStop(color: RGBAColor(red: $0.color.red, green: $0.color.green, blue: $0.color.blue), location: $0.location) })
     }
 
     private static func setColor(_ color: RGBAColor, in context: CGContext) {

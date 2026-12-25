@@ -64,6 +64,36 @@ enum RenderPaint {
 
     /// Paints `gradient` over the whole clip, laid out across `frame`.
     static func drawGradient(_ fill: Fill, gradient: Gradient, frame: CGRect, in context: CGContext) {
+        // A PDF's gradients have no alpha of their own: Core Graphics leaves it out, and a color that fades to nothing would come out black. So
+        // anywhere but in a bitmap, a see-through one is painted opaque through a small picture of its alpha.
+        if context.data == nil, gradient.stops.contains(where: { !RenderInk.isOpaque($0.color.alpha) }) {
+            context.saveGState()
+            defer { context.restoreGState() }
+            if clipToAlpha(of: fill, gradient: gradient, frame: frame, in: context) {
+                drawStops(fill, gradient: gradient.recolored { RGBAColor(red: $0.red, green: $0.green, blue: $0.blue) }, frame: frame, in: context)
+                return
+            }
+        }
+        drawStops(fill, gradient: gradient, frame: frame, in: context)
+    }
+
+    /// Clips to how solid `gradient` is from place to place.
+    ///
+    /// - Returns: Whether it could.
+    private static func clipToAlpha(of fill: Fill, gradient: Gradient, frame: CGRect, in context: CGContext) -> Bool {
+        let area = context.boundingBoxOfClipPath, isEven = Set(gradient.stops.map(\.color.alpha)).count == 1, size = isEven ? 1 : 256
+        guard !area.isInfinite, area.width > 0, area.height > 0,
+              let mask = CGContext(data: nil, width: size, height: size, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceGray(),
+                                   bitmapInfo: CGImageAlphaInfo.none.rawValue) else { return false }
+        mask.scaleBy(x: CGFloat(size) / area.width, y: CGFloat(size) / area.height)
+        mask.translateBy(x: -area.minX, y: -area.minY)
+        drawStops(fill, gradient: gradient.recolored { RGBAColor(white: 1, alpha: $0.alpha) }, frame: frame, in: mask)
+        guard let image = mask.makeImage() else { return false }
+        context.clip(to: area, mask: image)
+        return true
+    }
+
+    private static func drawStops(_ fill: Fill, gradient: Gradient, frame: CGRect, in context: CGContext) {
         guard let cgGradient = cgGradient(gradient) else {
             // A single stop is a solid color.
             if let only = gradient.stops.first {
@@ -151,5 +181,14 @@ enum RenderPaint {
     /// How far a stroke of `width` can reach past its path, miters on sharp corners included.
     static func strokeReach(width: Double) -> Double {
         width > 0 ? width * 5 : 0
+    }
+}
+
+private extension Gradient {
+    /// The gradient with other colors at the same places.
+    func recolored(_ color: (RGBAColor) -> RGBAColor) -> Gradient {
+        var gradient = self
+        gradient.stops = stops.map { GradientStop(color: color($0.color), location: $0.location) }
+        return gradient
     }
 }
