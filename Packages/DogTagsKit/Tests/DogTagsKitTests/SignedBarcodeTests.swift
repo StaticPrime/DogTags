@@ -136,8 +136,10 @@ struct SignedBarcodeTests {
         #expect(removed.front.layers[0].barcode?.signing?.expiry == "")
         #expect(throws: BarcodeError.cannotSign(.noExpiry)) { try #require(removed.front.layers[0].barcode).encodedValue(with: keyring) }
         #expect(throws: BarcodeError.cannotSign(.noExpiry)) { try Self.data.barcode(barcode(expires: Self.name.id), for: Self.ana, context: context).encodedValue(with: keyring) }
-        // The design itself has nobody's day yet.
-        #expect(keyring.check(try barcode(.qr, "A-1042", expires: Self.expires.id).encodedValue(with: keyring)).summary == "genuine A-1042 -")
+        // The design itself has nobody's day yet, and its code is no good, but as long as theirs.
+        let unmerged = try barcode(.qr, "A-1042", expires: Self.expires.id).encodedValue(with: keyring)
+        #expect(keyring.check(unmerged).summary == "expired A-1042 2000-01-02")
+        #expect(try unmerged.count == Self.data.barcode(template, for: Self.ana, context: context).encodedValue(with: keyring).count)
         // The same as on the merged card.
         #expect(Self.data.barcode(template, for: Self.ana, context: context) == design(template).merged(with: Self.ana, context: context).front.layers[0].barcode)
     }
@@ -172,14 +174,16 @@ struct SignedBarcodeTests {
     /// A design on screen shows what its codes will look like, without a genuine code for a number that could be somebody's.
     @Test func aDesignShowsASample() throws {
         let keyring = try SigningSamples.keyring(), template = design(barcode(expires: Self.expires.id))
-        #expect(keyring.check(try #require(scan(try image(template, keyring, onScreen: true)))).summary == "genuine Sample -")
+        #expect(keyring.check(try #require(scan(try image(template, keyring, onScreen: true)))).summary == "expired Sample 2000-01-02")
+        #expect(keyring.check(try #require(scan(try image(design(barcode()), keyring, onScreen: true)))).summary == "genuine Sample -")
         #expect(scan(try image(template, SigningKeyring(), onScreen: true)) == nil)
         let unsigned = design(BarcodeContent(symbology: .qr, value: "{ID Number}"))
         #expect(scan(try image(unsigned, keyring, onScreen: true)) == BarcodeEncoder.sample(for: .qr))
-        // With nothing to fill in, it's the code itself.
+        // With nothing to fill in, it's the code itself. One that should expire would be good forever, so it's past its day in a picture of
+        // the design, and isn't printed by itself.
+        #expect(keyring.check(try #require(scan(try image(design(barcode(.qr, "Visitor")), keyring, onScreen: true)))).summary == "genuine Visitor -")
         let fixed = design(barcode(.qr, "Visitor", expires: Self.expires.id))
-        #expect(keyring.check(try #require(scan(try image(fixed, keyring, onScreen: true)))).summary == "genuine Visitor -")
-        // But printed by itself, one that should expire would be good forever.
+        #expect(keyring.check(try #require(scan(try image(fixed, keyring, onScreen: true)))).summary == "expired Visitor 2000-01-02")
         #expect(scan(try image(fixed, keyring)) == nil)
         #expect(scan(try image(design(barcode(.qr, "Visitor")), keyring)).map { keyring.check($0).summary } == "genuine Visitor -")
     }

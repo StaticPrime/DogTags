@@ -9,15 +9,16 @@ extension BarcodeContent {
     /// What the barcode holds: its value, or for one that's signed, the signed text. Whatever encodes a barcode, or says how one will come
     /// out, goes by this, so that a code to be signed is never made without its signature.
     ///
-    /// Throws a `BarcodeError` when it can't be signed. A code that expires, in a badge that isn't merged with a record, has no day yet and
-    /// is signed without one: that's for the screen, and isn't printed.
+    /// Throws a `BarcodeError` when it can't be signed. A code that expires, in a badge that isn't merged with a record, has no day yet.
+    /// It's for the screen, and isn't printed, but a picture of the design can still be copied, or taken from its file. So it's signed for
+    /// the first day there is, long past: without one it would be good forever.
     public func encodedValue(with keyring: SigningKeyring = .shared) throws -> String {
         guard let signing else { return value }
         guard symbology.canBeSigned else { throw BarcodeError.cannotSign(.kind(symbology)) }
         guard !value.isEmpty else { throw BarcodeError.empty }
         guard value.utf8.count <= SignedCode.longestValue else { throw BarcodeError.tooLong(symbology) }
         do {
-            return try keyring.sign(SignedCode(key: signing.key, value: value, expiry: signing.expires == nil ? nil : signing.expiry))
+            return try keyring.sign(SignedCode(key: signing.key, value: value, expiry: signing.expires == nil ? nil : signing.expiry ?? SignedCode.firstExpiry))
         } catch BarcodeError.cannotSign(.noKey("")) {
             // The keyring knows a key it hasn't got only by its id.
             throw BarcodeError.cannotSign(.noKey(signing.keyName))
