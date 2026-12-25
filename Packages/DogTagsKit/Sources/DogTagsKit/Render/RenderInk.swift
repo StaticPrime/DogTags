@@ -9,6 +9,8 @@ import Foundation
 ///   black ones on a red band that's all ink can still be read.
 /// - A dark fill is solid ink and a light one a pattern of dots, as few as it's light. So are a picture's shades and a
 ///   gradient's, but a picture that's all but black and white, a logo or a signature, is cut clean between the two.
+/// - A hologram fill has no shade of its own, and its colors would only make a mess of dots. In a layer that's for the panel it's solid ink.
+///   Where a ribbon has nothing but resin for the whole card, it's light, so it's left bare, as white is (`RenderLayers`).
 /// - A faded layer is a pattern of dots too. Letters, bars and fine lines at least half there are solid, and so is all of a
 ///   group that's at least half there and has some in it (`RenderPanel.solid`).
 /// - Bars and what's behind them are never both ink or both bare, so they still scan: the darker of the two is ink.
@@ -63,8 +65,19 @@ enum RenderInk {
 
     static func fill(_ fill: Fill, as part: RenderPart) -> Fill {
         guard let gradient = fill.gradient else {
-            if case let .solid(color) = fill { return shade(color, as: part).map(Fill.solid) ?? .none }
-            return fill
+            switch fill {
+            case let .solid(color):
+                return shade(color, as: part).map(Fill.solid) ?? .none
+            case .iridescent:
+                return switch part {
+                case .asItLooks: fill
+                case .ink: .solid(.black)
+                case .cover: .solid(.white)
+                case .under: .none
+                }
+            default:
+                return fill
+            }
         }
         let colors = gradient.stops.map(\.color)
         var changed = gradient

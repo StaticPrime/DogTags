@@ -56,6 +56,7 @@ enum RenderLayers {
         if let panel = pass.panel {
             guard let named = panel.part(of: own) else { return }
             part = named
+            if panel.isResinAlone, own.channel != .resinBlack { layer.leaveHologramBare() }
         } else {
             part = pass.options.drawsResinAsBlack && own.channel == .resinBlack ? .ink(isHard: false) : .asItLooks
         }
@@ -201,6 +202,13 @@ enum RenderLayers {
 }
 
 private extension Layer {
+    /// Without a hologram's colors where nothing but resin prints them: it's light, so it's the bare card, as white is. A line is ink all the same.
+    mutating func leaveHologramBare() {
+        guard case var .shape(shape) = content, case .iridescent = shape.fill, shape.kind != .line else { return }
+        shape.fill = .solid(.white)
+        content = .shape(shape)
+    }
+
     /// Without what one shade of ink can't do: a shadow, or a blend other than darkening what's under it.
     mutating func simplifyForInk() {
         shadow = nil

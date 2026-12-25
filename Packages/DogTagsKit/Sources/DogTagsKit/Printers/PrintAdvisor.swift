@@ -177,6 +177,7 @@ struct PrintAdvisor {
 
     private static func colors(of fill: Fill) -> [RGBAColor] {
         if case let .solid(color) = fill { return [color] }
+        if case let .iridescent(iridescence) = fill { return [iridescence.representativeColor] }
         return fill.gradient?.stops.map(\.color) ?? []
     }
 

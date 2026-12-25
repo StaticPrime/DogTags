@@ -163,6 +163,62 @@ struct IridescenceTests {
         #expect(bright(CGVector(dx: 0.02, dy: 0)).intersection(still).count > still.count * 3 / 4)
     }
 
+    // MARK: Panels
+
+    /// One shade of ink has no colors to show: a layer that's for the panel is there whole.
+    @Test func aPanelOfOneInkPrintsItSolid() throws {
+        let frame = CGRect(x: 10, y: 10, width: 30, height: 20)
+        for shine in Self.some {
+            for (channel, panel) in [(PrintChannel.resinBlack, Panel.resinBlack), (.uv, .uv), (.metallic, .metallic), (.overlayMask, .overlay)] {
+                let design = RenderProbe.design([I.shape(shine, frame, channel)]), dots = try #require(P.panel(panel, of: design))
+                #expect(dots.black(in: frame.insetBy(dx: 0.5, dy: 0.5)) == 1, "\(panel)")
+                #expect(dots.at(50, 40) == 0xFF_FFFF)
+            }
+            // Resin prints on the bare card, with nothing pale around it.
+            #expect(P.page(RenderProbe.design([I.shape(shine, frame, .resinBlack)]))?.shades == [0, 0xFF_FFFF])
+        }
+    }
+
+    /// With nothing but resin for the whole card, it's as light as white: words on it are crisp, not on a mess of dots.
+    @Test func resinAloneLeavesItBare() throws {
+        for shine in Self.some {
+            let words = P.text("Bo Chen", size: 16, CGRect(x: 12, y: 12, width: 40, height: 10), .color)
+            let plain = try #require(P.page(RenderProbe.design([words]), P.resinAlone))
+            let design = RenderProbe.design([I.shape(shine, CGRect(x: 5, y: 5, width: 60, height: 30)), words], background: .iridescent(shine))
+            #expect(try #require(P.page(design, P.resinAlone)).all == plain.all)
+            // It still hides what's under it, and a line of it is ink like any line.
+            let hidden = [P.box(.black, CGRect(x: 20, y: 20, width: 10, height: 5), .color), I.shape(shine, CGRect(x: 5, y: 5, width: 60, height: 30))]
+            #expect(try #require(P.page(RenderProbe.design(hidden), P.resinAlone)).shades == [0xFF_FFFF])
+            let line = RenderProbe.design([I.shape(shine, CGRect(x: 10, y: 30, width: 40, height: 1), kind: .line)])
+            #expect(try #require(P.page(line, P.resinAlone)).shades == [0, 0xFF_FFFF])
+        }
+    }
+
+    /// Over a resin layer it covers it, and in the color panels it's a color like any other.
+    @Test func inColorItIsOrdinary() throws {
+        let shine = Iridescence(texture: .facets), frame = CGRect(x: 10, y: 10, width: 30, height: 20)
+        let covered = RenderProbe.design([P.box(.black, frame.insetBy(dx: 5, dy: 5)), I.shape(shine, frame)])
+        #expect(try #require(P.panel(.resinBlack, of: covered)).shades == [0xFF_FFFF])
+        #expect(try #require(P.page(covered)).inside(frame).allSatisfy { P.brightest($0) > 70 })
+        let gray = try #require(P.page(covered, P.dyeBlack)).inside(frame)
+        #expect(gray.allSatisfy { $0 >> 16 == $0 & 0xFF } && Set(gray).count > 20)
+        for plan in [P.color, P.resinAlone, P.dyeBlack] {
+            #expect(PrintSimulator.image(of: .front, in: covered, assets: AssetStore(), plan: plan) != nil)
+        }
+    }
+
+    /// It counts as printed on for advice: under the magnetic stripe it's as bad as any color.
+    @Test func adviceKnowsItIsThere() {
+        for shine in Self.some {
+            var design = I.card(shine)
+            design.front.zones = [Zone(kind: .magneticStripe)]
+            #expect(design.advice(for: P.printer(), plan: P.color, turnsCards: false).contains { $0.kind == .coversZone(.magneticStripe) })
+            design.front.background = .solid(.white)
+            design.front.layers = [I.shape(shine, design.bounds)]
+            #expect(design.advice(for: P.printer(), plan: P.color, turnsCards: false).contains { $0.kind == .coversZone(.magneticStripe) })
+        }
+    }
+
     // MARK: Limits
 
     /// Whatever a file has in it, it's drawn in a moment, and in no more memory than its pixels take.

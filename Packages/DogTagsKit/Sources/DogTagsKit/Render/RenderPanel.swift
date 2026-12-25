@@ -90,9 +90,11 @@ struct RenderPanel: Equatable {
     /// What of the side's background goes on this panel; nil for nothing.
     func background(_ fill: Fill) -> Fill? {
         switch use {
-        case .color: fill
-        case .resin(everything: true): RenderInk.fill(fill, as: .ink(isHard: true))
-        case .resin, .special, .nothing: nil
+        case .color: return fill
+        case .resin(everything: true):
+            if case .iridescent = fill { return nil }
+            return RenderInk.fill(fill, as: .ink(isHard: true))
+        case .resin, .special, .nothing: return nil
         }
     }
 }
