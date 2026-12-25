@@ -271,4 +271,20 @@ import Testing
         #expect(row.contains(.white))
         #expect(row.contains(.black))
     }
+
+    /// A line that's filled with a gradient has the soft edges of any other line. Cut out twice, they came out paler.
+    @Test func aLineWithAGradientHasTheEdgesOfAnyOther() throws {
+        let frame = CGRect(x: 8, y: 7, width: 61, height: 23)
+        func line(_ fill: Fill) throws -> RenderProbe.Bitmap {
+            let layer = Layer(name: "Line", content: .shape(ShapeContent(kind: .line, fill: fill)), placement: Placement(frame: frame))
+            return try #require(RenderProbe.render(RenderProbe.design([layer]), dpi: 300))
+        }
+        let solid = try line(.solid(blue))
+        for fill in [Fill.linearGradient(Gradient(from: blue, to: blue, angle: 20)), .radialGradient(Gradient(from: blue, to: blue))] {
+            let gradient = try line(fill)
+            var wrong = 0
+            for x in 0..<solid.width { for y in 0..<solid.height where !solid.pixel(x, y).isClose(to: gradient.pixel(x, y), tolerance: 4) { wrong += 1 } }
+            #expect(wrong == 0)
+        }
+    }
 }

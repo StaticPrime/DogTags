@@ -112,7 +112,9 @@ enum RenderShapes {
             let outline = context.boundingBoxOfPath
             context.clip()
             let frame = size.height > 0 ? CGRect(origin: .zero, size: size) : outline
-            RenderPaint.fill(shape.fill, path: CGPath(rect: context.boundingBoxOfClipPath, transform: nil), frame: frame, light: light, in: context)
+            // Well past the line, which is clipped to already: clipped twice, its soft edges would come out paler.
+            let around = outline.insetBy(dx: -1, dy: -1)
+            RenderPaint.fill(shape.fill, path: CGPath(rect: around, transform: nil), frame: frame, light: light, in: context)
             context.restoreGState()
         }
     }
