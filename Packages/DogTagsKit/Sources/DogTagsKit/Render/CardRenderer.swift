@@ -65,7 +65,8 @@ public enum RenderLight: Hashable, Sendable {
     /// A black light in a dark room: layers for the UV panel glow, and the rest of the card is all but dark.
     case blackLight
     /// Ordinary light, the card tilted: across, from -1 (its left edge away) to 1, and down, from -1 (its top edge away) to 1. Hologram
-    /// fills change color, and the clear coat and metallic layers catch the light. At 0, 0 the fills are just as they print.
+    /// fills change color, and the clear coat and metallic layers catch the light. At 0, 0 the fills are just as they print. Layers for the
+    /// UV panel aren't seen: their ink only shows under a black light.
     case tilted(across: Double, down: Double)
 }
 
@@ -82,15 +83,23 @@ public enum CardRenderer {
                             options: RenderOptions = .screen) {
         let bleed = options.bleed.isFinite ? max(options.bleed, 0) : 0
         let trim = design.bounds
-        let outline = RenderShapes.cardOutline(trim, cornerRadius: design.stock.cornerRadius, bleed: bleed)
-        draw(side, of: design, assets: assets, in: context, options: options, panel: nil, outline: outline,
-             reach: trim.insetBy(dx: -bleed, dy: -bleed))
+        let outline = RenderShapes.cardOutline(trim, cornerRadius: design.stock.cornerRadius, bleed: bleed), reach = trim.insetBy(dx: -bleed, dy: -bleed)
+        switch options.light {
+        case .room:
+            draw(side, of: design, assets: assets, in: context, options: options, panel: nil, outline: outline, reach: reach)
+        case .blackLight:
+            RenderBlackLight.draw(side, of: design, assets: assets, in: context, options: options, outline: outline, reach: reach)
+        case .tilted:
+            // Nobody sees UV ink in ordinary light, and the clear coat is only seen by the light on it.
+            draw(side, of: design, assets: assets, in: context, options: options, panel: nil, unseen: [.uv, .overlayMask], outline: outline, reach: reach)
+        }
     }
 
     /// Draws a side, or with `panel`, only what that panel of a card printer's ribbon is for. `outline` is the card with its
-    /// bleed, which the drawing is clipped to when the options say so, and `reach` how far its background goes.
+    /// bleed, which the drawing is clipped to when the options say so, and `reach` how far its background goes. Layers for the `unseen`
+    /// panels aren't drawn.
     static func draw(_ side: SideKind, of design: BadgeDesign, assets: AssetStore, in context: CGContext, options: RenderOptions,
-                     panel: RenderPanel?, outline: CGPath, reach: CGRect) {
+                     panel: RenderPanel?, unseen: Set<PrintChannel> = [], outline: CGPath, reach: CGRect) {
         let card = design[side]
         context.saveGState()
         defer { context.restoreGState() }
@@ -102,8 +111,15 @@ public enum CardRenderer {
             // A gradient runs across the card itself and carries on into the bleed.
             RenderPaint.fill(background, path: CGPath(rect: reach, transform: nil), frame: design.bounds, light: options.light, in: context)
         }
-        let pass = RenderPass(context: context, assets: assets, options: options, fields: FieldIndex.index(for: design.data.fields), panel: panel)
+        var pass = RenderPass(context: context, assets: assets, options: options, fields: FieldIndex.index(for: design.data.fields), panel: panel)
+        pass.unseen = unseen
+        if panel == nil, case .tilted = options.light, RenderPanel.specialChannels(in: card.layers).contains(.metallic) {
+            pass.metal = RenderMetal(card: design.bounds, cuts: RenderCuts(card.layers))
+        }
         for layer in card.layers { RenderLayers.draw(layer, pass: pass) }
+        if panel == nil, case .tilted = options.light {
+            RenderTilt.drawCoat(side, of: design, assets: assets, in: context, options: options, reach: reach)
+        }
     }
 
     /// The pixel layout of the bitmaps the renderer makes: 8-bit sRGB with premultiplied alpha.
@@ -154,6 +170,9 @@ public enum CardRenderer {
         let data = NSMutableData()
         let bleed = options.bleed.isFinite ? max(options.bleed, 0) : 0
         let size = design.size
+        // A file is what's printed, not what's seen in some light.
+        var options = options
+        options.light = .room
         let points = Units.pointsPerMillimeter
         var media = CGRect(x: 0, y: 0, width: (size.width + bleed * 2) * points, height: (size.height + bleed * 2) * points)
         let trim = CGRect(x: bleed * points, y: bleed * points, width: size.width * points, height: size.height * points)

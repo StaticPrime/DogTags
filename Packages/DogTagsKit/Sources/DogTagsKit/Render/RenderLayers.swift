@@ -14,6 +14,17 @@ struct RenderPass {
     var channel = RenderChannel()
     /// Whether an opaque layer here hides what's under it: false in a group that's faded or blended.
     var covers = true
+    /// Panels whose layers can't be seen in the light the card is in.
+    var unseen: Set<PrintChannel> = []
+    /// How metallic layers are drawn as metal, on a card that's being tilted; nil for any other way of looking at it.
+    var metal: RenderMetal?
+}
+
+/// What drawing metallic ink as metal takes.
+struct RenderMetal {
+    /// The card, which the light on it runs across.
+    let card: CGRect
+    let cuts: RenderCuts
 }
 
 /// Which panel prints a layer, and what becomes of it without one.
@@ -37,6 +48,7 @@ enum RenderLayers {
             return false
         }
         let own = pass.channel.inside(layer)
+        if layer.group == nil, pass.unseen.contains(own.channel) { return false }
         return layer.group != nil || options.includesLeftOut || !own.channel.isSpecial || own.fallback == .printInColor || pass.panel != nil
     }
 
@@ -50,6 +62,10 @@ enum RenderLayers {
             pass.channel = own
             if let panel = pass.panel, !panel.isColor { layer.simplifyForInk() }
             draw(layer, as: .asItLooks, pass: pass)
+            return
+        }
+        if let metal = pass.metal, own.channel == .metallic {
+            RenderTilt.drawMetal(layer, pass: pass, metal)
             return
         }
         let part: RenderPart

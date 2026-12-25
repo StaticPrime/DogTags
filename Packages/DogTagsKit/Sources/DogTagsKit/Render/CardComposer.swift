@@ -240,15 +240,8 @@ struct PanelDrawing {
 
     /// The special panels that some layer of the side is for.
     var specialChannels: [PrintChannel] {
-        var found = Set<PrintChannel>()
-        func look(_ layers: [Layer], in group: RenderChannel) {
-            for layer in layers where !layer.isHidden && layer.channel != .previewOnly {
-                let own = group.inside(layer)
-                if layer.group != nil { look(layer.children, in: own) } else { found.insert(own.channel) }
-            }
-        }
-        look(design[side].layers, in: RenderChannel())
-        return PrintChannel.allCases.filter { $0.isSpecial && found.contains($0) }
+        let found = RenderPanel.specialChannels(in: design[side].layers)
+        return PrintChannel.allCases.filter(found.contains)
     }
 
     /// Where dark shades are to reach the driver as they are, in dots from the page's top-left corner: a test card's steps, which

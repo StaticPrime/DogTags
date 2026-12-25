@@ -56,6 +56,7 @@ public enum SheetRenderer {
         var options = options
         options.clipsToCard = true
         options.bleed = most / scale
+        options.light = .room
         CardRenderer.draw(side, of: design, assets: assets, in: context, options: options)
     }
 

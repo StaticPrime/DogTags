@@ -97,6 +97,19 @@ struct RenderPanel: Equatable {
         case .resin, .special, .nothing: return nil
         }
     }
+
+    /// The special panels that some layer is for, groups' layers following them.
+    static func specialChannels(in layers: [Layer]) -> Set<PrintChannel> {
+        var found = Set<PrintChannel>()
+        func look(_ layers: [Layer], in group: RenderChannel) {
+            for layer in layers where !layer.isHidden && layer.channel != .previewOnly {
+                let own = group.inside(layer)
+                if layer.group != nil { look(layer.children, in: own) } else if own.channel.isSpecial { found.insert(own.channel) }
+            }
+        }
+        look(layers, in: RenderChannel())
+        return found
+    }
 }
 
 /// What's drawn of a layer.
