@@ -59,6 +59,7 @@ final class KeyboardShortcutsPanel: NSPanel {
         Entry(title: "Edit the selected text", keys: "Return"),
         Entry(title: "Deselect", keys: "Esc"),
         Entry(title: "Go to the controls under the card", keys: "⌥Tab"),
+        Entry(title: "Tilt the card, from its preview’s control", keys: "Arrow Keys"),
     ])
 
     // MARK: The menus' shortcuts

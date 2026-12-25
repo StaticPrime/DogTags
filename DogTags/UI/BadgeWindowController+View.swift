@@ -1,7 +1,7 @@
 import AppKit
 import DogTagsKit
 
-// The View menu's canvas commands: zoom, the preview as printed, rulers, guides, overlays and units.
+// The View menu's canvas commands: zoom, the previews, rulers, guides, overlays and units.
 
 extension BadgeWindowController {
     // MARK: Zoom
@@ -15,9 +15,17 @@ extension BadgeWindowController {
 
     @objc func dtZoomToFit(_ sender: Any?) { canvasController.zoomToFit() }
 
-    // MARK: Preview as printed
+    // MARK: Previews
 
-    @objc func dtTogglePrintedPreview(_ sender: Any?) { canvasController.setPreviewOn(state.previewMode != .printed) }
+    // One at a time: each takes the place of the one that's on, and chosen again goes back to the design.
+
+    @objc func dtTogglePrintedPreview(_ sender: Any?) { togglePreview(.printed) }
+
+    @objc func dtToggleBlackLight(_ sender: Any?) { togglePreview(.blackLight) }
+
+    @objc func dtToggleTilt(_ sender: Any?) { togglePreview(.tilted) }
+
+    private func togglePreview(_ mode: PreviewMode) { canvasController.setPreview(state.previewMode == mode ? .design : mode) }
 
     /// View ▸ Show Panel: the item's `representedObject` is a `Panel` raw value, or nil for the whole card. It turns the preview on.
     @objc func dtShowPanel(_ sender: Any?) { canvas.preview.show(panel(of: sender)) }
@@ -84,6 +92,8 @@ extension BadgeWindowController {
         case #selector(BadgeCommands.dtZoomOut(_:)): return canvasController.canZoomOut
         case #selector(BadgeCommands.dtActualSize(_:)), #selector(BadgeCommands.dtZoomToFit(_:)): return true
         case #selector(BadgeCommands.dtTogglePrintedPreview(_:)): return checked(state.previewMode == .printed)
+        case #selector(BadgeCommands.dtToggleBlackLight(_:)): return checked(state.previewMode == .blackLight)
+        case #selector(BadgeCommands.dtToggleTilt(_:)): return checked(state.previewMode == .tilted)
         case #selector(BadgeCommands.dtShowPanel(_:)):
             let panel = panel(of: item), preview = canvas.preview
             _ = checked(preview.isOn && panel == preview.panel)

@@ -430,8 +430,8 @@ enum MenuBuilder {
             panels.addItem(entry)
         }
         menu.addItem(submenu(panels))
-        menu.addItem(item("Preview in Black Light", #selector(BadgeCommands.dtToggleBlackLight(_:))))
-        menu.addItem(item("Preview Tilting", #selector(BadgeCommands.dtToggleTilt(_:))))
+        menu.addItem(item("Preview in Black Light", #selector(BadgeCommands.dtToggleBlackLight(_:)), "b", [.command, .control]))
+        menu.addItem(item("Preview Tilting", #selector(BadgeCommands.dtToggleTilt(_:)), "t", [.command, .control]))
         menu.addItem(.separator())
         menu.addItem(item("Show Rulers", #selector(BadgeCommands.dtToggleRulers(_:)), "r"))
         menu.addItem(item("Show Guides", #selector(BadgeCommands.dtToggleGuides(_:)), ";"))

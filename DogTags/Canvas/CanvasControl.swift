@@ -1,6 +1,6 @@
 import AppKit
 
-/// A control floating over the bottom of the canvas on a pane of glass: the zoom, and the record shown. Scrolling, pinching
+/// A control floating over the bottom of the canvas on a pane of glass: the zoom, the record shown, and a preview's. Scrolling, pinching
 /// and dropping pictures over it work as they do on the canvas under it.
 class CanvasControl: NSView {
     /// Where scrolling and pinching over the control go: the canvas's scroll view.
@@ -12,10 +12,12 @@ class CanvasControl: NSView {
         }
     }
 
-    /// The control's height, in points.
+    /// A control's height, in points: one row's.
     static let height: CGFloat = 28
 
     private let pane = GlassPane(cornerRadius: CanvasControl.height / 2, fill: CanvasControl.fill)
+    /// How high the pane is, for a control with more than one row.
+    private(set) lazy var paneHeight = pane.heightAnchor.constraint(equalToConstant: Self.height)
 
     /// A wash over the glass, so the numbers read over a white card and in a window that isn't in front.
     private static let fill = NSColor(name: nil) { appearance in
@@ -33,7 +35,7 @@ class CanvasControl: NSView {
             pane.trailingAnchor.constraint(equalTo: trailingAnchor),
             pane.topAnchor.constraint(equalTo: topAnchor),
             pane.bottomAnchor.constraint(equalTo: bottomAnchor),
-            pane.heightAnchor.constraint(equalToConstant: Self.height),
+            paneHeight,
         ])
     }
 
@@ -56,6 +58,18 @@ class CanvasControl: NSView {
         ])
     }
 
+    /// Puts one view on the glass, all over it, that lays itself out.
+    func fill(with view: NSView) {
+        view.translatesAutoresizingMaskIntoConstraints = false
+        pane.content.addSubview(view)
+        NSLayoutConstraint.activate([
+            view.leadingAnchor.constraint(equalTo: pane.leadingAnchor),
+            view.trailingAnchor.constraint(equalTo: pane.trailingAnchor),
+            view.topAnchor.constraint(equalTo: pane.topAnchor),
+            view.bottomAnchor.constraint(equalTo: pane.bottomAnchor),
+        ])
+    }
+
     // MARK: Frosted glass's edge
 
     override var wantsUpdateLayer: Bool { !GlassLook.isLiquid }
@@ -64,7 +78,7 @@ class CanvasControl: NSView {
     override func updateLayer() {
         guard !GlassLook.isLiquid, let layer else { return }
         let dark = effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
-        let radius = bounds.height / 2
+        let radius = min(bounds.height, Self.height) / 2
         layer.cornerRadius = radius
         layer.borderWidth = 1 / max(window?.backingScaleFactor ?? 2, 1)
         layer.borderColor = (dark ? NSColor(white: 1, alpha: 0.2) : NSColor(white: 0, alpha: 0.18)).cgColor

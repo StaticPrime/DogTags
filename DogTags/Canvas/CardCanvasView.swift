@@ -6,7 +6,8 @@ import DogTagsKit
 ///
 /// Parts of it live beside this file: the mouse and keyboard (`+Mouse`, `+Keyboard`), selection drawing
 /// (`+Selection`, with `SelectionHandles` and `SmartGuides`), VoiceOver (`CanvasAccessibility`), overlays
-/// (`+Overlays`), dropped files (`+Drop`) and typing text on the card (`+TextEditing`). The preview as printed is in `Preview`.
+/// (`+Overlays`), dropped files (`+Drop`) and typing text on the card (`+TextEditing`). The previews, as printed and in other light, are in
+/// `Preview`.
 final class CardCanvasView: NSView {
     let controller: DesignController
     /// View points per millimeter: the zoom times the points in a millimeter. Set by `CanvasViewController`.
@@ -19,6 +20,8 @@ final class CardCanvasView: NSView {
     let interaction = CanvasInteraction()
     /// The card as a printer will make it, drawn in place of the design while View ▸ Preview as Printed is on.
     private(set) lazy var preview = PrintedPreview(canvas: self, controller: controller)
+    /// The card under a black light, or tilted.
+    private(set) lazy var light = LightPreview(canvas: self, controller: controller)
     /// Called as the pointer moves over the canvas with where it is on the card, in millimeters, and with nil as it
     /// leaves (for the rulers to follow it).
     var onPointerMove: ((CGPoint?) -> Void)?
@@ -86,11 +89,27 @@ final class CardCanvasView: NSView {
 
     override func draw(_ dirtyRect: NSRect) {
         guard let context = NSGraphicsContext.current?.cgContext else { return }
-        NSColor.underPageBackgroundColor.setFill()
+        #if DEBUG
+        drawCount += 1
+        #endif
+        (light.isDark ? DarkRoom.wall : NSColor.underPageBackgroundColor).setFill()
         dirtyRect.fill()
         drawCard(in: context)
         drawOverlays(in: context)
         drawInteraction(in: context)
+    }
+
+    #if DEBUG
+    /// How often the canvas has been drawn, for checks.
+    private(set) var drawCount = 0
+    #endif
+
+    /// How the design is drawn on the canvas.
+    var cardOptions: RenderOptions {
+        var options = RenderOptions.screen
+        if let editing = editingTextLayerID { options.omittedLayers = [editing] }
+        options.light = light.renderLight
+        return options
     }
 
     /// The card itself, with a soft shadow under it: the design, or a picture of it as printed.
@@ -98,19 +117,24 @@ final class CardCanvasView: NSView {
         let radius = design.stock.cornerRadius * scale
         let outline = CGPath(roundedRect: cardRect, cornerWidth: radius, cornerHeight: radius, transform: nil)
         context.saveGState()
-        context.setShadow(offset: CGSize(width: 0, height: 2), blur: 10, color: NSColor.black.withAlphaComponent(0.25).cgColor)
+        // There's none in a dark room.
+        if !light.isDark { context.setShadow(offset: light.shadowOffset, blur: 10, color: NSColor.black.withAlphaComponent(0.25).cgColor) }
         context.addPath(outline)
-        context.setFillColor(NSColor.white.cgColor)
+        context.setFillColor((light.isDark ? DarkRoom.stock : NSColor.white).cgColor)
         context.fillPath()
         context.restoreGState()
         if drawPrintedCard(in: context) { return }
 
         context.saveGState()
         context.concatenate(cardTransform)
-        var options = RenderOptions.screen
-        if let editing = editingTextLayerID { options.omittedLayers = [editing] }
-        CardRenderer.draw(controller.currentSide, of: controller.shownDesign, assets: controller.assets, in: context, options: options)
+        CardRenderer.draw(controller.currentSide, of: controller.shownDesign, assets: controller.assets, in: context, options: cardOptions)
         context.restoreGState()
+    }
+
+    /// Redraws the card and its shadow, and leaves the canvas round them as it is. However often that's asked for, it's drawn once for
+    /// each frame of the display.
+    func redrawCard() {
+        setNeedsDisplay(cardRect.insetBy(dx: -32, dy: -32))
     }
 
     override func viewDidChangeEffectiveAppearance() {
@@ -131,6 +155,7 @@ final class CardCanvasView: NSView {
     func designDidUpdate(_ update: DesignUpdate) {
         reconcileInteraction(with: update)
         preview.designDidUpdate(update)
+        light.designDidUpdate(update)
         if update.isSubset(of: .selection) {
             invalidateSelectionDrawing()
         } else {

@@ -413,12 +413,14 @@ extension CardCanvasView {
     override func mouseMoved(with event: NSEvent) {
         let location = convert(event.locationInWindow, from: nil)
         onPointerMove?(cardPoint(fromView: location))
+        light.pointerMoved(with: event)
         updateLayerHover(at: location)
         updateCursor(at: location)
     }
 
     override func mouseExited(with event: NSEvent) {
         onPointerMove?(nil)
+        light.pointerMoved(to: nil)
         setHoveredLayer(nil)
     }
 
@@ -427,9 +429,9 @@ extension CardCanvasView {
     }
 
     /// Outlines the layer a click at `location` would pick, unless the pointer is on a handle or over the text being
-    /// typed, or a drag is under way.
+    /// typed, or a drag is under way. While the card tilts under it, the pointer goes everywhere, and outlines would only flicker.
     func updateLayerHover(at location: CGPoint) {
-        guard interaction.drag == nil, !isOverSubview(location), selectionHandle(at: location) == nil else {
+        guard interaction.drag == nil, !light.isTilting, !isOverSubview(location), selectionHandle(at: location) == nil else {
             setHoveredLayer(nil)
             return
         }

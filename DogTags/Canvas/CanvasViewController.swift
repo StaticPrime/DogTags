@@ -3,7 +3,7 @@ import DogTagsKit
 import SwiftUI
 
 /// The middle of the window: the canvas in its scroll view, with rulers along the top and left, and the zoom, the record shown and
-/// the preview as printed's controls floating over the bottom.
+/// a preview's controls floating over the bottom.
 final class CanvasViewController: NSViewController {
     let controller: DesignController
     private(set) var scrollView: CanvasScrollView!
@@ -11,7 +11,8 @@ final class CanvasViewController: NSViewController {
     private(set) var zoomControl: ZoomControl!
     private(set) var recordNavigator: RecordNavigator!
     private(set) var previewControl: PreviewControl!
-    /// The preview's control, and the record's and the zoom in a row: beside each other, or one above the other where there's no room.
+    private(set) var lightControl: LightControl!
+    /// The control of the preview that's on, and the record's and the zoom in a row: beside each other, or one above the other where there's no room.
     private var controls: NSStackView!
     private var controlsRow: NSStackView!
     /// What the preview has to say, while it's open.
@@ -19,8 +20,8 @@ final class CanvasViewController: NSViewController {
     private var controlsCenter: NSLayoutConstraint!
     /// The size of what's visible when the canvas was last sized to it.
     private var sizedForVisible = NSSize.zero
-    /// Whether the controls were in two rows then.
-    private var sizedForStack = false
+    /// How high the controls were then.
+    private var sizedForControls = CanvasControl.height
 
     /// The zooms Zoom In and Zoom Out step through, from 25% to 1600%.
     static let zoomSteps: [CGFloat] = [0.25, 0.33, 0.5, 0.67, 0.75, 1, 1.25, 1.5, 2, 3, 4, 6, 8, 12, 16]
@@ -72,9 +73,9 @@ final class CanvasViewController: NSViewController {
         recordNavigator.onNext = { [weak self] in self?.controller.stepRecord(by: 1) }
         recordNavigator.onToggle = { [weak self] in self?.controller.toggleShownRecord() }
         self.recordNavigator = recordNavigator
-        let previewControl = makePreviewControl()
-        // Side by side in the middle; the record's control goes away for a badge with no records, and the preview's when it's off.
-        let row = NSStackView(views: [recordNavigator, zoomControl]), controls = NSStackView(views: [previewControl, row])
+        let previewControl = makePreviewControl(), lightControl = makeLightControl()
+        // Side by side in the middle; the record's control goes away for a badge with no records, and a preview's when it's off.
+        let row = NSStackView(views: [recordNavigator, zoomControl]), controls = NSStackView(views: [previewControl, lightControl, row])
         for stack in [row, controls] {
             stack.orientation = .horizontal
             stack.spacing = Self.controlSpacing
@@ -106,16 +107,17 @@ final class CanvasViewController: NSViewController {
         updateRulers()
         updateZoomControl()
         updateRecordNavigator()
-        updatePreviewControl()
+        updatePreviewControls()
         #if DEBUG
         Self.applyDebugLaunchOptions(to: self)
         #endif
     }
 
-    /// The window closes: a popover left open would keep all of it.
+    /// The window closes: a popover left open would keep all of it, and nothing goes on moving.
     override func viewWillDisappear() {
         super.viewWillDisappear()
         previewDetails?.close()
+        canvas.light.stop()
     }
 
     override func viewDidLayout() {
@@ -146,8 +148,7 @@ final class CanvasViewController: NSViewController {
         let size = controller.design.size
         guard size.width > 0, size.height > 0, visible.width > 0, visible.height > 0 else { return }
         let across = CardCanvasView.margin * 2
-        // The card is centered, so the room under it is half what's left: at least the control and its inset.
-        let controlsHeight = isStacked ? ZoomControl.height * 2 + Self.controlSpacing : ZoomControl.height
+        // The card is centered, so the room under it is half what's left: at least the controls and their inset.
         let down = max(CardCanvasView.margin, controlsHeight + Self.zoomControlInset + 8) * 2
         let points = min((visible.width - across) / size.width, (visible.height - down) / size.height)
         applyZoom(min(max(points / Units.pointsPerMillimeter, Self.minimumZoom), Self.maximumZoom), fit: true, keeping: nil)
@@ -229,7 +230,7 @@ final class CanvasViewController: NSViewController {
                                 count: data.records.count)
     }
 
-    // MARK: The preview as printed
+    // MARK: The previews
 
     private func makePreviewControl() -> PreviewControl {
         let control = PreviewControl(), preview = canvas.preview
@@ -239,53 +240,104 @@ final class CanvasViewController: NSViewController {
         control.onShowPanel = { [weak preview] in preview?.show($0) }
         control.onChooseRibbon = { [weak preview] id in preview?.choose { $0[.ribbon] = id } }
         control.onShowDetails = { [weak self] in self?.showPreviewDetails(from: $0) }
-        control.onDone = { [weak self] in self?.setPreviewOn(false) }
+        control.onDone = { [weak self] in self?.setPreview(.design) }
         control.isHidden = true
         preview.onPicture = { [weak canvas] in canvas?.previewPictureDidChange() }
-        preview.onChange = { [weak self] in self?.updatePreviewControl() }
+        preview.onChange = { [weak self] in self?.updatePreviewControls() }
         NotificationCenter.default.addObserver(self, selector: #selector(applicationDidBecomeActive(_:)), name: NSApplication.didBecomeActiveNotification, object: nil)
         previewControl = control
         return control
     }
 
-    /// Turns View ▸ Preview as Printed on or off.
-    func setPreviewOn(_ isOn: Bool) {
-        let hadKeys = (view.window?.firstResponder as? NSView)?.isDescendant(of: previewControl) == true
-        canvas.preview.setOn(isOn)
-        // The keyboard goes back to the card with the control that had it.
-        if !isOn, hadKeys { view.window?.makeFirstResponder(canvas) }
+    private func makeLightControl() -> LightControl {
+        let control = LightControl(), light = canvas.light
+        control.scrollTarget = scrollView
+        control.dropTarget = canvas
+        control.pad.onTilt = { [weak light] in light?.tilt(to: $0) }
+        control.onDone = { [weak self] in self?.setPreview(.design) }
+        control.isHidden = true
+        light.onChange = { [weak self] in self?.updatePreviewControls() }
+        light.onTilt = { [weak self] in self?.updateTiltPad() }
+        light.isOnControls = { [weak self] in self?.isOnControls($0) ?? false }
+        lightControl = control
+        return control
     }
 
-    private func updatePreviewControl() {
-        guard let previewControl else { return }
-        let preview = canvas.preview, wasHidden = previewControl.isHidden
+    /// Shows one of the View menu's previews in place of any that's on, or with `.design`, the design again.
+    func setPreview(_ mode: PreviewMode) {
+        guard mode != state.previewMode else { return }
+        let shown = shownPreviewControl
+        let hadKeys = shown.map { (view.window?.firstResponder as? NSView)?.isDescendant(of: $0) == true } ?? false
+        if mode == .printed || (mode == .design && canvas.preview.isOn) { canvas.preview.setOn(mode == .printed) } else { canvas.light.show(mode) }
+        updatePreviewControls()
+        // The keyboard goes back to the card with the control that had it.
+        if hadKeys, shown?.isHidden == true || shown === lightControl { view.window?.makeFirstResponder(canvas) }
+    }
+
+    /// Turns View ▸ Preview as Printed on or off.
+    func setPreviewOn(_ isOn: Bool) {
+        if isOn != canvas.preview.isOn { setPreview(isOn ? .printed : .design) }
+    }
+
+    /// The control of the preview that's on, once it's up.
+    private var shownPreviewControl: CanvasControl? {
+        if previewControl?.isHidden == false { return previewControl }
+        return lightControl?.isHidden == false ? lightControl : nil
+    }
+
+    /// Has the controls, and the room round the card, follow what's previewed.
+    private func updatePreviewControls() {
+        guard let previewControl, let lightControl, let controls else { return }
+        let preview = canvas.preview, light = canvas.light, before = shownPreviewControl
         if preview.isOn { previewControl.update(preview.controlContents) } else { previewDetails?.close() }
-        if wasHidden == preview.isOn {
-            previewControl.isHidden = !preview.isOn
+        if let mode = light.mode { lightControl.update(LightControl.Contents(mode: mode, sentence: light.sentence)) }
+        if previewControl.isHidden == preview.isOn { previewControl.isHidden = !preview.isOn }
+        if lightControl.isHidden == (light.mode != nil) { lightControl.isHidden = light.mode == nil }
+        if before !== shownPreviewControl { canvas.needsDisplay = true }
+        updateTiltPad()
+        // In a dark room everything over the canvas is dark too, rulers and all. The toolbar isn't: the window's title has to be read on it.
+        let look = light.isDark ? NSAppearance(named: .darkAqua) : nil
+        if scrollView.appearance?.name != look?.name {
+            (scrollView.appearance, controls.appearance) = (look, look)
+            scrollView.backgroundColor = light.isDark ? DarkRoom.wall : .underPageBackgroundColor
             canvas.needsDisplay = true
         }
         arrangeControls()
     }
 
-    /// Whether the preview's control is above the others.
-    private var isStacked: Bool { controls?.orientation == .vertical && previewControl?.isHidden == false }
+    /// Whether a place in the window is on one of the floating controls.
+    private func isOnControls(_ place: NSPoint) -> Bool {
+        [lightControl, recordNavigator, zoomControl].contains { (control: NSView?) in
+            control.map { !$0.isHiddenOrHasHiddenAncestor && $0.bounds.contains($0.convert(place, from: nil)) } ?? false
+        }
+    }
+
+    private func updateTiltPad() { lightControl?.pad.update(shown: state.tilt, wanted: canvas.light.target) }
+
+    /// How high the floating controls are together.
+    private var controlsHeight: CGFloat {
+        guard let shown = shownPreviewControl else { return CanvasControl.height }
+        let height = shown === lightControl ? lightControl.fittedHeight : CanvasControl.height
+        return controls.orientation == .vertical ? height + Self.controlSpacing + CanvasControl.height : max(height, CanvasControl.height)
+    }
 
     /// Puts the preview's control beside the others, or above them where they don't fit in one row.
     private func arrangeControls() {
-        guard let controls, let previewControl, scrollView != nil, !previewControl.isHidden else {
-            if isStacked != sizedForStack { refitForControls() }
-            return
+        guard let controls, scrollView != nil else { return }
+        if let shown = shownPreviewControl {
+            let room = scrollView.frame.width - CanvasRulerView.thickness - Self.zoomControlInset * 2
+            let others = Self.controlSpacing + controlsRow.fittingSize.width - (recordNavigator.isHidden ? 0 : RecordNavigator.give)
+            let wanted = (shown === lightControl ? lightControl.wholeWidth : shown.fittingSize.width) + others
+            let orientation: NSUserInterfaceLayoutOrientation = wanted <= room ? .horizontal : .vertical
+            if controls.orientation != orientation { controls.orientation = orientation }
+            if shown === lightControl { lightControl.fit(orientation == .horizontal ? room - others : room) }
         }
-        let room = scrollView.frame.width - CanvasRulerView.thickness - Self.zoomControlInset * 2
-        let wanted = previewControl.fittingSize.width + Self.controlSpacing + controlsRow.fittingSize.width - (recordNavigator.isHidden ? 0 : RecordNavigator.give)
-        let orientation: NSUserInterfaceLayoutOrientation = wanted <= room ? .horizontal : .vertical
-        if controls.orientation != orientation { controls.orientation = orientation }
-        if isStacked != sizedForStack { refitForControls() }
+        if controlsHeight != sizedForControls { refitForControls() }
     }
 
-    /// Two rows of controls need more room under a card that's zoomed to fit.
+    /// More rows of controls need more room under a card that's zoomed to fit.
     private func refitForControls() {
-        sizedForStack = isStacked
+        sizedForControls = controlsHeight
         if state.zoomIsFit { zoomToFit() }
     }
 
@@ -307,11 +359,11 @@ final class CanvasViewController: NSViewController {
 
     // MARK: The keyboard
 
-    /// The buttons of the floating controls that can be pressed now, in order.
-    var floatingButtons: [NSButton] {
-        func buttons(in view: NSView) -> [NSButton] {
+    /// The buttons of the floating controls that can be pressed now, and the tilt while that shows, in order.
+    var floatingButtons: [NSControl] {
+        func buttons(in view: NSView) -> [NSControl] {
             if view.isHidden { return [] }
-            if let button = view as? NSButton { return button.isEnabled ? [button] : [] }
+            if let button = view as? NSControl, button is NSButton || button is TiltPad { return button.isEnabled ? [button] : [] }
             return view.subviews.flatMap(buttons)
         }
         return buttons(in: controls)
@@ -401,7 +453,7 @@ final class CanvasViewController: NSViewController {
             updateRulers()
         }
         if !update.isDisjoint(with: [.data, .record]) { updateRecordNavigator() }
-        if !update.isDisjoint(with: [.side, .card, .data, .record]) { updatePreviewControl() }
+        if !update.isDisjoint(with: [.side, .card, .data, .record]) { updatePreviewControls() }
         canvas.textEditingDidUpdate(update)
     }
 
@@ -416,7 +468,8 @@ final class CanvasViewController: NSViewController {
     /// - `-DTUnits inches` shows the rulers in inches for this run, leaving the saved choice alone.
     /// - `-DTEditText 4` starts typing into the fourth layer from the back, if it's text.
     /// - `-DTDropHighlight YES` lights the card up as if pictures were dragged over it.
-    /// - `-DTPreview badger` shows the preview as printed for an invented printer (`PreviewSamples`).
+    /// - `-DTPreview badger` shows the preview as printed for an invented printer, and `-DTPreview blackLight` or `tilted` the card
+    ///   in that light (`PreviewSamples`).
     static func applyDebugLaunchOptions(to canvasController: CanvasViewController) {
         let defaults = UserDefaults.standard
         let state = canvasController.state

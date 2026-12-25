@@ -18,9 +18,12 @@ extension CardCanvasView {
         let overlays = controller.state.overlays
         context.saveGState()
         defer { context.restoreGState() }
+        context.saveGState()
+        if light.isDark { context.setAlpha(DarkRoom.overlayStrength) }
         if overlays.showsZones { drawZones(in: context) }
         if overlays.showsBleed { drawBleed(in: context) }
         if overlays.showsSafeArea { drawSafeArea(in: context) }
+        context.restoreGState()
         drawGuides(in: context, showing: overlays.showsGuides)
         drawDropTarget(in: context)
     }
@@ -143,12 +146,13 @@ extension CardCanvasView {
     private func drawGuides(in context: CGContext, showing: Bool) {
         let drag = chrome.draggedGuide
         context.saveGState()
-        context.setFillColor(OverlayColor.guide.cgColor)
         if showing {
+            context.setFillColor(OverlayColor.guide.withAlphaComponent(light.isDark ? DarkRoom.overlayStrength : 1).cgColor)
             for guide in design.guides where guide.id != drag?.guide.id {
                 context.fill(guideLine(guide))
             }
         }
+        context.setFillColor(OverlayColor.guide.cgColor)
         if let drag {
             let line = guideLine(drag.guide)
             if drag.removes {
