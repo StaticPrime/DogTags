@@ -38,18 +38,31 @@ extension BadgeDocument {
             typealias DidRun = @convention(c) (NSObject, Selector, NSDocument, ObjCBool, UnsafeMutableRawPointer?) -> Void
             unsafeBitCast(delegate.method(for: didRunSelector), to: DidRun.self)(delegate, didRunSelector, self, ObjCBool(success), contextInfo)
         }
-        #if DEBUG
-        guard PrintRehearsal.allows(printOperation) else { return finish(false) }
-        #endif
-        func begin(_ relay: PrintRelay) {
-            super.runModalPrintOperation(printOperation, delegate: relay, didRun: #selector(PrintRelay.printOperationDidRun(_:success:contextInfo:)), contextInfo: nil)
+        // A key can be deleted while the panel is up, or between one job and the next.
+        let codes = (printOperation.view as? BadgePrintView).flatMap { view in
+            windowControllers.lazy.compactMap { $0 as? BadgeWindowController }.first?.watchSignedCodes(in: view.run, for: .printing) { (view.pages.records, view.pages.sides) }
         }
-        guard let view = printOperation.view as? BadgePrintView else { return begin(PrintRelay(finished: finish)) }
         var noted: [PrintJob] = []
-        BadgePrint.run(printOperation, of: view, on: windowForSheet, begin: begin, note: { [weak self] in
-            guard let self else { return }
-            noted = PrintRecorder.note($0, of: view.run, in: self, inPlaceOf: noted)
-        }, finished: finish)
+        func run(_ operation: NSPrintOperation) {
+            #if DEBUG
+            guard PrintRehearsal.allows(operation) else { return finish(false) }
+            #endif
+            func begin(_ relay: PrintRelay) {
+                super.runModalPrintOperation(operation, delegate: relay, didRun: #selector(PrintRelay.printOperationDidRun(_:success:contextInfo:)), contextInfo: nil)
+            }
+            guard let view = operation.view as? BadgePrintView else { return begin(PrintRelay(finished: finish)) }
+            BadgePrint.run(operation, of: view, on: windowForSheet, codes: codes, begin: begin, note: { [weak self] in
+                guard let self else { return }
+                noted = PrintRecorder.note($0, of: view.run, in: self, inPlaceOf: noted)
+            }, finished: { success in
+                guard let codes, let held = codes.takeHeld() else { return finish(success) }
+                Task {
+                    guard await codes.check() == .goOn else { return finish(false) }
+                    run(BadgePrint.goingOn(operation, of: view, with: held))
+                }
+            })
+        }
+        run(printOperation)
     }
 
     /// A print operation for the badge's people. The sides and the bleed come from `sides` and `includesBleed` when they're

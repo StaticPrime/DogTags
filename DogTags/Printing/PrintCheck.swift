@@ -5,7 +5,7 @@ import SwiftUI
 
 /// `-DTPrintCheck YES` checks printing people's badges and laying them on sheets, on badges of its own: whose print, problems found
 /// first, the print history, sheets and backs behind fronts, aligning a printer, sheets people measure, exports, what goes wrong or
-/// changes along the way (`PrintTroubleCheck.swift`), and card printers (`CardPrintCheck.swift`). It uses the app's own commands, screens and print operations, but every print is
+/// changes along the way (`PrintTroubleCheck.swift`), card printers (`CardPrintCheck.swift`), and signed codes whose key goes (`SignedOutputCheck.swift`). It uses the app's own commands, screens and print operations, but every print is
 /// saved to a PDF file with no panel (`PrintRehearsal`), and the pages are read back from it. It prints a line for anything wrong,
 /// then `DTPrintCheck: n of m checks, passed`, and exits 1 if any failed. `-DTPrintCheckOnly sheets,history` runs only some sections.
 enum PrintCheck {
@@ -40,7 +40,7 @@ enum PrintCheck {
         let sections: [(String, () async -> Void)] = [("choices", checkChoices), ("facts", checkFacts), ("printing", checkPrinting), ("many", checkMany),
                                                       ("problems", checkProblems), ("sheets", checkSheets), ("alignment", checkAlignment),
                                                       ("measured", checkMeasuredSheets), ("history", checkHistory), ("export", checkExport), ("trouble", checkTrouble),
-                                                      ("cards", checkCards)]
+                                                      ("cards", checkCards), ("signed", checkSignedCodes)]
         for (name, section) in sections where only?.contains(name) ?? true {
             let start = Date(), before = failed
             await section()

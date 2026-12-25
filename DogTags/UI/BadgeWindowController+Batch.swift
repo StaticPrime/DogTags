@@ -52,9 +52,11 @@ extension BadgeWindowController {
         let starting = BadgePrintChoices(from: document.printInfo, for: run)
         if let sides, sides.isAvailable(in: run.design) { starting.sides = sides }
         guard again.isEmpty || run.count(.again) > 0 else { return sayNobodyIsLeft() }
+        let codes = watchSignedCodes(in: run, for: .printing) { (run.records(starting.badges), starting.sides.sides(of: run.design)) }
         Task {
             guard await askAboutProblems(of: run.records(starting.badges), on: starting.sides.sides(of: run.design), found: problems) == .goOn else { return }
             await printWaitForSheets()
+            guard await codes.check() == .goOn else { return }
             // The badge was closed in the meantime, or another sheet came up.
             guard isBadgeOpen else { return }
             guard window.attachedSheet == nil else { return NSSound.beep() }

@@ -24,7 +24,7 @@ extension BadgeWindowController {
             guard response == .OK, let url = panel.url else { return }
             UserDefaults.standard.set(options.includesBleed, forKey: ExportDefaults.pdfBleedKey)
             let sides = options.sides.sides(of: design), includesBleed = options.includesBleed
-            self?.ifCodesCanBeSigned(in: design, on: sides) {
+            self?.ifCodesCanBeSigned(in: design, on: sides) { _ in
                 self?.writeExport([(BadgeExport.pdfData(of: sides, in: design, assets: assets, includesBleed: includesBleed), url)])
             }
         }
@@ -54,27 +54,38 @@ extension BadgeWindowController {
             UserDefaults.standard.set(options.dpi, forKey: ExportDefaults.pngResolutionKey)
             // The alert's sheet is still closing: the panel follows it.
             DispatchQueue.main.async {
-                self?.ifCodesCanBeSigned(in: design, on: options.exportsBothSides ? design.sides : [current]) {
+                self?.ifCodesCanBeSigned(in: design, on: options.exportsBothSides ? design.sides : [current]) { codes in
                     if options.exportsBothSides {
-                        self?.exportPNGsToFolder(design: design, assets: assets, dpi: options.dpi)
+                        self?.exportPNGsToFolder(design: design, assets: assets, dpi: options.dpi, codes: codes)
                     } else {
-                        self?.exportPNG(of: current, design: design, assets: assets, dpi: options.dpi)
+                        self?.exportPNG(of: current, design: design, assets: assets, dpi: options.dpi, codes: codes)
                     }
                 }
             }
         }
     }
 
-    /// Goes on with an export of the design alone: at once, unless a code on it can't be signed. That's asked about first.
-    private func ifCodesCanBeSigned(in design: BadgeDesign, on sides: [SideKind], _ goOn: @escaping () -> Void) {
+    /// Goes on with an export of the design alone: at once, unless a code on it can't be signed. That's asked about first. What goes on
+    /// is given a watch over the codes, to look again after another panel.
+    private func ifCodesCanBeSigned(in design: BadgeDesign, on sides: [SideKind], _ goOn: @escaping (SignedCodeWatch) -> Void) {
+        let watch = watchSignedCodes(in: BadgeRun(design: design, assets: controller.assets)) { ([], sides) }
         let codes = design.hasSignedCodes ? design.unsignedCodes(on: sides) : []
-        guard !codes.isEmpty, let window else { return goOn() }
+        guard !codes.isEmpty, let window else { return goOn(watch) }
         Task {
             // The panel that asked where is still closing.
             await Task.yield()
-            guard await askAboutUnsignedCodes(codes, on: window, for: .exporting) == .goOn else { return }
+            guard await askAboutUnsignedCodes(codes, on: window, for: .exporting) == .goOn, await watch.check() == .goOn else { return }
             await printWaitForSheets()
-            goOn()
+            goOn(watch)
+        }
+    }
+
+    /// Goes on once the panel that asked where has been answered: at once, unless a key has gone while it was up.
+    private func ifKeysAreStillHere(_ codes: SignedCodeWatch, _ goOn: @escaping () -> Void) {
+        guard codes.hasLostAKey else { return goOn() }
+        Task {
+            await Task.yield()
+            if await codes.check() == .goOn { goOn() }
         }
     }
 
@@ -106,12 +117,13 @@ extension BadgeWindowController {
     private func checkCodesToExport(_ options: BadgeExportOptions) {
         let exporter = options.exporter(baseName: BadgeExport.baseName(of: badgeDocument))
         guard exporter.run.design.hasSignedCodes else { return chooseWhereToExport(options) }
+        let codes = watchSignedCodes(in: exporter.run) { (exporter.records, exporter.sides) }
         Task {
-            if await askAboutSignedCodes(in: exporter.run, of: exporter.records, on: exporter.sides) == .goOn { chooseWhereToExport(options) }
+            if await askAboutSignedCodes(in: exporter.run, of: exporter.records, on: exporter.sides) == .goOn { chooseWhereToExport(options, codes: codes) }
         }
     }
 
-    private func chooseWhereToExport(_ options: BadgeExportOptions) {
+    private func chooseWhereToExport(_ options: BadgeExportOptions, codes: SignedCodeWatch? = nil) {
         guard let window, window.attachedSheet == nil else { return }
         let exporter = options.exporter(baseName: BadgeExport.baseName(of: badgeDocument))
         if options.makesOneFile {
@@ -120,7 +132,7 @@ extension BadgeWindowController {
             panel.nameFieldStringValue = options.kind == .pdf ? BadgeExport.baseName(of: badgeDocument) + ".pdf" : exporter.files[0].name
             panel.beginSheetModal(for: window) { [weak self] response in
                 guard response == .OK, let url = panel.url else { return }
-                DispatchQueue.main.async { self?.exportOneFile(exporter, to: url) }
+                DispatchQueue.main.async { self?.exportOneFile(exporter, to: url, codes: codes) }
             }
         } else {
             let panel = NSOpenPanel()
@@ -132,16 +144,17 @@ extension BadgeWindowController {
             panel.message = "Choose a folder for \(exporter.files.count.formatted()) \(options.kind == .pdf ? "PDFs" : "pictures")."
             panel.beginSheetModal(for: window) { [weak self] response in
                 guard response == .OK, let folder = panel.url else { return }
-                DispatchQueue.main.async { self?.exportFiles(exporter, to: folder) }
+                DispatchQueue.main.async { self?.exportFiles(exporter, to: folder, codes: codes) }
             }
         }
     }
 
-    /// Writes one file where the save panel said.
-    func exportOneFile(_ exporter: BadgeExporter, to url: URL) {
+    /// Writes one file where the save panel said, unless a key has gone since `codes` were looked at and that's not to be.
+    func exportOneFile(_ exporter: BadgeExporter, to url: URL, codes: SignedCodeWatch? = nil) {
         guard let window else { return }
         Task {
             await printWaitForSheets()
+            if let codes, await codes.check() != .goOn { return }
             do {
                 try await OutputWork.run(Self.exportTitle(exporter.count), total: exporter.count, on: window) { progress in
                     if case let .png(dpi) = exporter.format {
@@ -162,8 +175,8 @@ extension BadgeWindowController {
     }
 
     /// Writes a file or two each into a folder, asking first when some would be written over, and says how many there are when it's
-    /// stopped part of the way.
-    func exportFiles(_ exporter: BadgeExporter, to folder: URL) {
+    /// stopped part of the way. Asks about `codes` too, when a key has gone since they were looked at.
+    func exportFiles(_ exporter: BadgeExporter, to folder: URL, codes: SignedCodeWatch? = nil) {
         guard let window else { return }
         Task {
             await printWaitForSheets()
@@ -172,6 +185,7 @@ extension BadgeWindowController {
                 guard await Self.replaceQuestion(existing, of: exporter.files.count, in: folder).beginSheetModal(for: window) == .alertFirstButtonReturn else { return }
                 await printWaitForSheets()
             }
+            if let codes, await codes.check() != .goOn { return }
             let total = exporter.files.count, counted = WorkProgress(total: total)
             do {
                 try await OutputWork.run(Self.exportTitle(exporter.count), total: total, on: window) { progress in
@@ -218,7 +232,7 @@ extension BadgeWindowController {
 
     // MARK: The card on its own
 
-    private func exportPNG(of side: SideKind, design: BadgeDesign, assets: AssetStore, dpi: Double) {
+    private func exportPNG(of side: SideKind, design: BadgeDesign, assets: AssetStore, dpi: Double, codes: SignedCodeWatch) {
         guard let window else { return }
         let base = BadgeExport.baseName(of: badgeDocument)
         let panel = NSSavePanel()
@@ -226,15 +240,21 @@ extension BadgeWindowController {
         panel.nameFieldStringValue = design.isDoubleSided ? BadgeExport.fileName(base, side: side, fileExtension: "png") : base + ".png"
         panel.beginSheetModal(for: window) { [weak self] response in
             guard response == .OK, let url = panel.url else { return }
-            guard let data = BadgeExport.pngData(of: side, in: design, assets: assets, dpi: dpi) else {
-                self?.showExportProblem("The \(side.title.lowercased()) couldn’t be drawn as a picture.")
-                return
-            }
-            self?.writeExport([(data, url)])
+            self?.writePNG(of: side, design: design, assets: assets, dpi: dpi, codes: codes, to: url)
         }
     }
 
-    private func exportPNGsToFolder(design: BadgeDesign, assets: AssetStore, dpi: Double) {
+    /// Writes a side of the design where the save panel said.
+    func writePNG(of side: SideKind, design: BadgeDesign, assets: AssetStore, dpi: Double, codes: SignedCodeWatch, to url: URL) {
+        ifKeysAreStillHere(codes) { [self] in
+            guard let data = BadgeExport.pngData(of: side, in: design, assets: assets, dpi: dpi) else {
+                return showExportProblem("The \(side.title.lowercased()) couldn’t be drawn as a picture.")
+            }
+            writeExport([(data, url)])
+        }
+    }
+
+    private func exportPNGsToFolder(design: BadgeDesign, assets: AssetStore, dpi: Double, codes: SignedCodeWatch) {
         guard let window else { return }
         let base = BadgeExport.baseName(of: badgeDocument)
         let names = design.sides.map { BadgeExport.fileName(base, side: $0, fileExtension: "png") }
@@ -246,20 +266,23 @@ extension BadgeWindowController {
         panel.prompt = "Export"
         panel.message = "Choose a folder for “\(names[0])” and “\(names[names.count - 1])”."
         panel.beginSheetModal(for: window) { [weak self] response in
-            guard response == .OK, let folder = panel.url, let self else { return }
+            guard response == .OK, let folder = panel.url else { return }
+            self?.writePNGs(design: design, assets: assets, dpi: dpi, codes: codes, named: names, in: folder)
+        }
+    }
+
+    /// Writes the design's sides into the folder that was chosen, asking first when files there would be written over.
+    func writePNGs(design: BadgeDesign, assets: AssetStore, dpi: Double, codes: SignedCodeWatch, named names: [String], in folder: URL) {
+        ifKeysAreStillHere(codes) { [self] in
             var files: [(Data, URL)] = []
             for (side, name) in zip(design.sides, names) {
                 guard let data = BadgeExport.pngData(of: side, in: design, assets: assets, dpi: dpi) else {
-                    self.showExportProblem("The \(side.title.lowercased()) couldn’t be drawn as a picture.")
-                    return
+                    return showExportProblem("The \(side.title.lowercased()) couldn’t be drawn as a picture.")
                 }
                 files.append((data, folder.appendingPathComponent(name)))
             }
             let existing = files.map { $0.1 }.filter { FileManager.default.fileExists(atPath: $0.path) }
-            guard !existing.isEmpty else {
-                self.writeExport(files)
-                return
-            }
+            guard !existing.isEmpty else { return writeExport(files) }
             DispatchQueue.main.async { self.confirmReplacing(existing, in: folder) { self.writeExport(files) } }
         }
     }

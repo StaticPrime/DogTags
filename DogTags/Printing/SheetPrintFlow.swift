@@ -9,6 +9,8 @@ import UniformTypeIdentifiers
 final class SheetPrintFlow {
     private let badgeWindow: BadgeWindowController
     let model: PrintSheetsModel
+    /// Looks at the signed codes again before the sheets are printed or saved.
+    private let codes: SignedCodeWatch
     /// The screen showing, unless it's one of macOS's panels.
     private(set) var sheet: PhotoSheet?
     /// What the screen showing works on.
@@ -21,7 +23,9 @@ final class SheetPrintFlow {
 
     init(window: BadgeWindowController, run: BadgeRun, sides: OutputSides? = nil) {
         badgeWindow = window
-        model = PrintSheetsModel(run: run, sides: sides, unit: window.state.units)
+        let model = PrintSheetsModel(run: run, sides: sides, unit: window.state.units)
+        self.model = model
+        codes = window.watchSignedCodes(in: run, for: .printing) { (run.records(model.choice), model.sides.sides(of: run.design)) }
         #if DEBUG
         Self.latest = self
         #endif
@@ -126,7 +130,10 @@ final class SheetPrintFlow {
         Task {
             await badgeWindow.printWaitForSheets()
             let sides = model.sides.sides(of: model.run.design)
-            switch await badgeWindow.askAboutProblems(of: model.run.records(model.choice), on: sides, found: model.problems) {
+            // What was found while the options were up can be from before a key went.
+            let problems = codes.hasLostAKey ? ProblemCheck(run: model.run, printing: model.problems.printing) : model.problems
+            codes.startAgain()
+            switch await badgeWindow.askAboutProblems(of: model.run.records(model.choice), on: sides, found: problems) {
             case .goOn: printPages()
             case .cancel: showOptions()
             case .show: break
@@ -134,10 +141,33 @@ final class SheetPrintFlow {
         }
     }
 
-    private func printPages() {
+    /// Prints the sheets, unless a key has gone since their codes were looked at and they're not to print without it. With the settings a
+    /// print was `held` with as Print was pressed, it goes on without the panel.
+    private func printPages(as held: NSPrintInfo? = nil) {
+        Task {
+            await badgeWindow.printWaitForSheets()
+            switch await codes.check() {
+            case .goOn: startPrinting(as: held)
+            case .cancel: showOptions()
+            case .show: break
+            }
+        }
+    }
+
+    private func startPrinting(as held: NSPrintInfo?) {
         guard let document = badgeWindow.badgeDocument else { return }
-        let view = SheetPrintView(job: model.job)
-        run(view.makeOperation(printer: model.printer, title: BadgeExport.baseName(of: document))) { operation, isDone in
+        let view = SheetPrintView(job: model.job), operation = view.makeOperation(printer: model.printer, title: BadgeExport.baseName(of: document))
+        if let held {
+            operation.printInfo = held
+            operation.showsPrintPanel = false
+        } else if model.run.design.hasSignedCodes {
+            let panel = CardPrintPanel()
+            panel.options = operation.printPanel.options
+            panel.takeOver = { [codes] in codes.holds($0) }
+            operation.printPanel = panel
+        }
+        run(operation) { operation, isDone in
+            if let held = self.codes.takeHeld() { return self.printPages(as: held) }
             guard isDone else { return self.showOptions() }
             PrintRecorder.note(operation, of: view, in: document)
         }
@@ -159,8 +189,10 @@ final class SheetPrintFlow {
         closeSheet()
         Task {
             await badgeWindow.printWaitForSheets()
+            let run = model.run, records = run.records(model.choice), sides = model.sides.sides(of: run.design)
+            let codes = badgeWindow.watchSignedCodes(in: run) { (records, sides) }
             // Canceled, it goes back to the options.
-            switch await badgeWindow.askAboutSignedCodes(in: model.run, of: model.run.records(model.choice), on: model.sides.sides(of: model.run.design)) {
+            switch await badgeWindow.askAboutSignedCodes(in: run, of: records, on: sides) {
             case .goOn: break
             case .cancel: return showOptions()
             case .show: return
@@ -172,13 +204,19 @@ final class SheetPrintFlow {
             panel.nameFieldStringValue = BadgeExport.baseName(of: document) + " – Sheets.pdf"
             guard await panel.beginSheetModal(for: window) == .OK, let url = panel.url else { return showOptions() }
             await badgeWindow.printWaitForSheets()
-            await writePDF(to: url)
+            await writePDF(to: url, codes: codes)
         }
     }
 
-    /// Writes the sheets to a PDF, where the save panel said. Canceled, it goes back to the options.
-    func writePDF(to url: URL) async {
+    /// Writes the sheets to a PDF, where the save panel said. Canceled, it goes back to the options, and so it does when a key has gone
+    /// since `codes` were looked at and that's not to be.
+    func writePDF(to url: URL, codes: SignedCodeWatch? = nil) async {
         guard let window else { return }
+        switch await codes?.check() ?? .goOn {
+        case .goOn: break
+        case .cancel: return showOptions()
+        case .show: return
+        }
         let job = model.job
         do {
             try await OutputWork.run("Saving \(job.pages.count.formatted()) pages…", total: job.pages.count, on: window) { progress in

@@ -14,6 +14,8 @@ final class CardPrintFlow {
     private let info: NSPrintInfo
     private let title: String
     private weak var window: NSWindow?
+    /// Asks before a job is sent when a key its codes are signed with has gone: the cards can have been waiting to be turned over a while.
+    private let codes: SignedCodeWatch?
     private let note: ((SentPrint) -> Void)?
     private let copies: Int
 
@@ -25,13 +27,15 @@ final class CardPrintFlow {
 
     private enum Outcome { case done, failed(Int?), canceled }
 
-    init(_ jobs: CardJobs, of view: BadgePrintView, printer: CardPrinterModel, info: NSPrintInfo, title: String, window: NSWindow?, note: ((SentPrint) -> Void)?) {
+    init(_ jobs: CardJobs, of view: BadgePrintView, printer: CardPrinterModel, info: NSPrintInfo, title: String, window: NSWindow?, codes: SignedCodeWatch? = nil,
+         note: ((SentPrint) -> Void)?) {
         self.jobs = jobs
         whole = view
         self.printer = printer
         self.info = info
         self.title = title
         self.window = window
+        self.codes = codes
         self.note = note
         pages = view.pages
         copies = ChosenPages(count: view.pages.count, in: info).copies
@@ -63,8 +67,16 @@ final class CardPrintFlow {
         // A job of many pages has macOS's own progress. Many jobs have one sheet for all of them.
         if jobs.count > 1 { showProgress(of: jobs) }
         defer { hideProgress() }
-        for job in jobs {
+        for (index, job) in jobs.enumerated() {
             guard !isCanceled else { return .canceled }
+            if let codes, codes.hasLostAKey {
+                hideProgress()
+                guard await codes.check() == .goOn else {
+                    isCanceled = true
+                    return .canceled
+                }
+                if jobs.count > 1 { showProgress(of: Array(jobs[index...])) }
+            }
             let isDone = await send(job, byItself: jobs.count == 1)
             guard isDone else { return isCanceled ? .canceled : .failed(job.card) }
             sentPages += job.pages

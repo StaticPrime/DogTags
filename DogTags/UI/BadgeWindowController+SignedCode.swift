@@ -112,9 +112,13 @@ extension BadgeWindowController {
 
     /// Asks before an export leaves out codes that can't be signed. Unless it answers to go on, nothing is to be written: it was canceled,
     /// or someone's record is being shown instead.
-    func askAboutSignedCodes(in run: BadgeRun, of records: [BadgeRecord], on sides: [SideKind]) async -> ProblemAnswer {
+    func askAboutSignedCodes(in run: BadgeRun, of records: [BadgeRecord], on sides: [SideKind], for use: ProblemsSheet.Use = .exporting) async -> ProblemAnswer {
         guard let window, run.design.hasSignedCodes else { return .goOn }
-        if records.isEmpty { return await askAboutUnsignedCodes(run.design.unsignedCodes(on: sides), on: window, for: .exporting) }
+        if records.isEmpty {
+            let answer = await askAboutUnsignedCodes(run.design.unsignedCodes(on: sides), on: window, for: use)
+            await printWaitForSheets()
+            return answer
+        }
         await printWaitForSheets()
         // Only the codes are looked at, which is far quicker than whole badges.
         let codes = BadgeRun(design: run.design.withOnlySignedCodes, assets: run.assets, context: run.context), found: [RecordID: [RecordProblem]]
@@ -133,14 +137,76 @@ extension BadgeWindowController {
         guard !people.isEmpty else { return .goOn }
         await printWaitForSheets()
         guard isBadgeOpen, window.attachedSheet == nil else { return .cancel }
-        let answer = await ProblemsSheet.ask(on: window, people: people, total: records.count, for: .exporting)
+        let answer = await ProblemsSheet.ask(on: window, people: people, total: records.count, for: use)
         if case let .show(person) = answer { showProblems(of: person) }
         await printWaitForSheets()
         return answer
     }
+
+    /// Looks out for a key that goes between now and the moment the badges are written or sent. `what` gives whose badges those are, on
+    /// which sides, as they're chosen by then.
+    func watchSignedCodes(in run: BadgeRun, for use: ProblemsSheet.Use = .exporting, _ what: @escaping () -> (records: [BadgeRecord], sides: [SideKind])) -> SignedCodeWatch {
+        SignedCodeWatch(run.design) { [weak self] in
+            let (records, sides) = what()
+            await self?.printWaitForSheets()
+            return await self?.askAboutSignedCodes(in: run, of: records, on: sides, for: use) ?? .cancel
+        }
+    }
+}
+
+/// The keys a badge's codes could be signed with when they were looked at. One can be deleted while a panel is up, and then its codes would
+/// be left out without a word, so there's another look just before anything is written or sent.
+final class SignedCodeWatch {
+    private let design: BadgeDesign
+    private let ask: () async -> ProblemAnswer
+    private var signers: Set<SigningKeyID>
+    /// A print that was stopped as Print was pressed, as the panel left it.
+    private var held: NSPrintInfo?
+
+    init(_ design: BadgeDesign, ask: @escaping () async -> ProblemAnswer) {
+        self.design = design
+        self.ask = ask
+        signers = design.signersHere
+    }
+
+    /// Whether a key has gone since the codes were last looked at.
+    var hasLostAKey: Bool { !signers.isSubset(of: design.signersHere) }
+
+    /// They're being looked at anew, by whoever asks about everything that would print wrong.
+    func startAgain() { signers = design.signersHere }
+
+    /// What to do about the codes that can't be signed any more: to go on, when none of the keys has gone.
+    func check() async -> ProblemAnswer {
+        // Another can go while that's being asked.
+        while hasLostAKey {
+            signers = design.signersHere
+            let answer = await ask()
+            guard answer == .goOn else { return answer }
+        }
+        return .goOn
+    }
+
+    /// Whether a print is to stop as Print is pressed, to ask about it first. macOS is told that it was canceled, and `takeHeld` has the
+    /// settings to go on with.
+    func holds(_ info: NSPrintInfo) -> Bool {
+        guard hasLostAKey else { return false }
+        held = info.copy() as? NSPrintInfo
+        return true
+    }
+
+    func takeHeld() -> NSPrintInfo? {
+        defer { held = nil }
+        return held
+    }
 }
 
 extension BadgeDesign {
+    /// The keys its codes are to be signed with that are here to sign with.
+    var signersHere: Set<SigningKeyID> {
+        let keys = Set(sides.flatMap { self[$0].allLayers.compactMap { $0.barcode?.signing?.key } })
+        return keys.filter { SigningKeyring.shared.key($0)?.canSign == true }
+    }
+
     /// Whether any barcode on the card is to be signed.
     nonisolated var hasSignedCodes: Bool { sides.contains { self[$0].allLayers.contains { $0.barcode?.signing != nil } } }
 
