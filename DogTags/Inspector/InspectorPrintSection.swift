@@ -63,7 +63,7 @@ enum InspectorPrinting {
                 notes.append("Prints solid black with sharp edges, whatever color it is here, so pale lines and letters come out much darker. White isn’t printed.")
             case .resinBlack:
                 notes.append("Prints solid black with sharp edges, whatever color it is here. White isn’t printed, and light fills and pictures come out as dots. Best for text, microtext and barcodes.")
-                if layers.contains(where: \.hasHologramLook) { notes.append("The look of a hologram needs color.") }
+                if layers.contains(where: \.hasHologramLook) { notes.append("The look of a hologram is lost in black.") }
             case .uv: notes += ["Shows only under a black light.", seeUV]
             case .overlayMask:
                 notes.append("Marks where the clear coat goes.")

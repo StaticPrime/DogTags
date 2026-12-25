@@ -110,7 +110,7 @@ extension InspectorSelfCheck {
         check("the clear coat's note tells of the watermark and Preview Tilting", notes(rosette, .overlayMask).contains { $0.contains("watermark") } && notes(rosette, .overlayMask).contains { $0.contains("View ▸ Preview Tilting") }
               && !notes(hologram, .overlayMask).contains { $0.contains("watermark") } && notes(hologram, .metallic).contains { $0.contains("View ▸ Preview Tilting") })
         check("UV's tells of the black light", notes(rosette, .uv).contains { $0.contains("View ▸ Preview in Black Light") } && notes(rosette, .uv).last?.hasPrefix("No printer maker’s Mac driver") == true)
-        check("resin black's says that pale lines are solid", notes(rosette, .resinBlack).joined().contains("much darker") && notes(hologram, .resinBlack).joined().contains("needs color"))
+        check("resin black's says that pale lines are solid", notes(rosette, .resinBlack).joined().contains("much darker") && notes(hologram, .resinBlack).joined().contains("lost in black"))
         let titles = Set((NSApp.mainMenu?.items ?? []).flatMap { $0.submenu?.items ?? [] }.map(\.title))
         check("the menus have what the notes name", ["Preview Tilting", "Preview in Black Light", "Hologram Look"].allSatisfy { title in titles.contains { $0.hasSuffix(title) } }, "\(titles.sorted())")
 
@@ -132,7 +132,7 @@ extension InspectorSelfCheck {
         // What VoiceOver says.
         func said(_ id: LayerID) -> CanvasLayerDescription.Description? { layer(id).map(CanvasLayerDescription.describe) }
         check("VoiceOver says what they are", said(rosette)?.roleDescription == "rosette pattern" && said(words)?.roleDescription == "repeated words" && said(words)?.value == "AUTHENTIC"
-              && said(microtext)?.roleDescription == "microtext around its frame" && said(hologram)?.value == "Silver hologram look")
+              && said(microtext)?.roleDescription == "microtext around its frame" && said(hologram)?.value == "Pastel hologram look")
 
         // The sections themselves, by their controls.
         while controller.design != start, undo.canUndo { undo.undo() }
