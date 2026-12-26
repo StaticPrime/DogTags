@@ -414,6 +414,25 @@ extension DirectCheck {
         check("well after going on: nothing's to be looked at", await all(bench.start(), bench.print(), bench.press("Go On Anyway"), bench.isOver(), people("well after going on", bench) == [0]), what(bench))
         bench.close()
 
+        // A key that goes in the middle, with the chips' numbers on the stripes: no card can be made before its number is known.
+        SigningKeys.shared.forget()
+        defer { SigningKeys.shared.forget() }
+        guard let key = try? await SigningKeys.shared.makeKey(named: "Front Desk") else { return check("a key", false) }
+        var design = chipBadge(people: 3)
+        design.front.layers.append(Layer(name: "Signed Code", content: .barcode(BarcodeContent(symbology: .qr, value: "{Number}", signing: CodeSigning(key: key.id, keyName: "Front Desk"))),
+                                         placement: Placement(x: 50, y: 15, width: 30, height: 30), channel: .resinBlack))
+        bench = ChipBench(design, cards: deal(3))
+        bench.printer.cardCame = { [weak bench] in if $0 == 1 { bench?.printer.condition = .coverOpen } }
+        check("a key goes: it starts", await all(bench.start(), bench.print(), bench.says("cover is open")), what(bench))
+        SigningKeyring.shared.remove(key.id)
+        bench.printer.condition = .ready
+        check("a key goes: it's asked about", await bench.says("can’t be signed", "Print Anyway"), what(bench))
+        check("a key goes: the others print without it", await all(bench.press("Print Anyway"), wait { bench.printer.came.count { $0.job != nil } == 3 || bench.words.contains("The print stopped") }, !bench.words.contains("The print stopped")), what(bench))
+        check("a key goes: each on their own card", await people("a key goes", bench) == [0, 1, 2], what(bench))
+        _ = await bench.press("OK")
+        check("a key goes: it's over", await bench.isOver(), what(bench))
+        bench.close()
+
         // Cut off while a card that's written prints: it can come out all the same, so its number is kept.
         bench = ChipBench(chipBadge(people: 3), cards: deal(4))
         bench.printer.gate.cutOff(2)

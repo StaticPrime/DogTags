@@ -558,9 +558,13 @@ extension DirectPrinting {
         progress.name = names.indices.contains(place) ? names[place] : ""
         do {
             // What can go wrong with the picture does before there's a card waiting for it, unless the chip's number is in it.
-            if codes?.hasLostAKey == true || !station.printsNumber {
-                guard try await job(place, sides: sides) != nil, !progress.isStopping else { return .canceled }
+            if !station.printsNumber {
+                guard try await job(place, sides: sides) != nil else { return .canceled }
+            } else if codes?.hasLostAKey == true {
+                // It can't be made yet, and this is asked before there's a card for it.
+                guard await askAboutCodes() else { return .canceled }
             }
+            guard !progress.isStopping else { return .canceled }
         } catch {
             return .failed(place: place, why: DirectReach.words(for: error))
         }
