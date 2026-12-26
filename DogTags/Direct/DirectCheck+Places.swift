@@ -130,6 +130,15 @@ extension DirectCheck {
         bench.window.canvasController.setPreviewOn(false)
         bench.close()
 
+        // A Magicard's own watermark, and where it leaves the clear coat out.
+        if let real = realModel("magicard", "enduro") {
+            func shown(_ values: [SettingRole: String]) -> PreviewPrinter { PreviewPrinter(queue: "one", profile: real.profile, choices: PrinterChoices(values)) }
+            func says(_ values: [SettingRole: String]) -> Bool { shown(values).notes(unready: nil).contains { $0.contains("watermark") } }
+            check("previews: the watermark is spoken of when there is one", says([.watermark: "globe"]) && !says([.watermark: "globe", .frontCoat: "none", .backColors: "black"]) && !says([.watermark: "globe", .ribbon: "black"]) && !says([:]))
+            let design = BadgeDesign.blank(), places = ["stripe", "wide-stripe"].map { shown([.frontCoat: $0]).barePlaces(on: .front, of: design)?.first }
+            check("previews: a wide stripe isn't a narrow one", places[0].map { abs($0.height - 14.5) < 0.2 } == true && places[1].map { abs($0.height - 17.9) < 0.2 } == true, "\(places)")
+        }
+
         // What still said that nothing can print a clear coat.
         check("makers: only for what their printers take", DirectPanels.makers(in: DirectSamples.catalog) == [.overlay: ["Acme"]], "\(DirectPanels.makers(in: DirectSamples.catalog))")
         let mark = Layer(name: "Mark", content: .shape(ShapeContent(kind: .ellipse, fill: .solid(.black))), placement: Placement(x: 5, y: 5, width: 9, height: 9), channel: .overlayMask)

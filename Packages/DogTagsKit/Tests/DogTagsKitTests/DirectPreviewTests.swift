@@ -162,6 +162,19 @@ import Testing
         }
     }
 
+    // MARK: Watermarks
+
+    /// One is spoken of only when the job has one.
+    @Test(arguments: ["enduro", "rio-pro", "magicard-600"]) func theWatermarkIsSaidWhenItsPrinted(model: String) throws {
+        let profile = MagicardProbe.profile(model), driver = MagicardProbe.driver(model), size = try driver.raster(for: CardStock.cr80.size(in: .landscape)), mark = try #require(profile.setting(.watermark)?.choices[1])
+        for (ribbon, coat, watermark, isMarked) in [("color", "whole", mark.id, true), ("black-coat", "stripe", mark.id, true), ("color", "none", mark.id, false), ("black", "whole", mark.id, false), ("color", "whole", "none", false)] {
+            let choices = PrinterChoices([.ribbon: ribbon, .frontCoat: coat, .watermark: watermark])
+            let job = try #require(JobReading.read(try driver.job(for: DirectCard(front: MagicardProbe.corner(size.width, size.height)), choices: choices), as: .magicard)?.job)
+            #expect(job.commands.contains { $0.hasPrefix("HKT") || $0.contains("watermark-index") } == isMarked)
+            #expect(profile.watermark(in: choices, sides: [.front])?.title == (isMarked ? mark.title : nil), "\(ribbon), \(coat), \(watermark)")
+        }
+    }
+
     // MARK: One-color ribbons
 
     /// A ribbon that isn't black prints what's black on the design in its own color, and the picture and the advice say so.

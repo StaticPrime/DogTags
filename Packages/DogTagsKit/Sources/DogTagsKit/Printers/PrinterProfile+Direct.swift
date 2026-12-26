@@ -23,6 +23,14 @@ extension PrinterProfile {
         isDirect ? match?.model?.direct?.writesStripe == true : setting(track.role) != nil
     }
 
+    /// The printer's own watermark that DogTags has it press into the clear coat of these sides. Nil for none, and with no clear coat to
+    /// press it into. A maker's driver has its own ways, so it's nil there too.
+    public func watermark(in choices: PrinterChoices, sides: [SideKind]) -> DriverChoice? {
+        guard isDirect, let mark = choice(.watermark, in: choices), mark.id != "none", let plan = plan(for: choices, sides: sides),
+              sides.contains(where: { plan.panels(on: $0).contains(.overlay) }) else { return nil }
+        return mark
+    }
+
     /// That nobody has seen a card printed this way, for a driver of DogTags' own; nil once somebody has.
     public var untried: String? { isDirect ? match?.model?.untried : nil }
 }

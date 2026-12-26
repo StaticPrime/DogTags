@@ -51,7 +51,8 @@ struct DirectCardPreview: View {
     private var caption: String {
         let name = record.flatMap { model.run.people([$0]).first?.name } ?? ""
         let whose = name.isEmpty ? "" : "The first card is \(name)’s. "
-        return whose + "Colors are a guide: each ribbon prints them its own way."
+        let mark = model.printer?.profile.watermark(in: model.card.choices, sides: model.card.sides).map { " The printer’s own watermark (\($0.title)) isn’t shown." } ?? ""
+        return whose + "Colors are a guide: each ribbon prints them its own way." + mark
     }
 
     private func picture(of side: SideKind) -> some View {

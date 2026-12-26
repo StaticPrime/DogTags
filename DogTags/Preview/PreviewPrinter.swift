@@ -112,7 +112,9 @@ nonisolated struct PreviewPrinter: Equatable, Sendable {
             }
             // Printed over everything unless it's turned off, and the simulator has no picture of it. A black ribbon and a retransfer one
             // have no clear coat for it to go with.
-            if let watermark = profile.choice(.watermark, in: choices), watermark.title != "None" {
+            if profile.isDirect {
+                if let mark = profile.watermark(in: choices, sides: SideKind.allCases) { notes.append("The printer’s own watermark (\(mark.title)) is printed with the clear coat, and isn’t shown here.") }
+            } else if let watermark = profile.choice(.watermark, in: choices), watermark.title != "None" {
                 let plan = profile.plan(for: choices), isCoated = plan.map { $0.front.union($0.back).contains(.overlay) } ?? false
                 notes.append(isCoated ? "The printer’s own watermark (\(watermark.title)) is printed with the clear coat, and isn’t shown here."
                     : "The printer is set to add its own watermark (\(watermark.title)), which isn’t shown here.")
