@@ -104,7 +104,7 @@ import Testing
         ("https://münchen.example/ä", "https://xn--mnchen-3ya.example/%C3%A4"),
         ("ana@example.org", "mailto:ana@example.org"), ("mailto:ana@example.org?subject=My badge", "mailto:ana@example.org?subject=My%20badge"),
         ("+351 912 345 678", "tel:+351912345678"), ("(555) 010-1234", "tel:5550101234"), ("555.010.1234", "tel:5550101234"),
-        ("TEL:555 0100", "tel:5550100"), ("tel:*100#", "tel:*100%23"), ("sms:+1 555 0100", "sms:+15550100"), ("geo:38.7,-9.1", "geo:38.7,-9.1"),
+        ("TEL:555 0100", "tel:5550100"), ("tel:*100#", "tel:*100%23"), ("sms:+1 555 0100", "sms:+15550100"), ("sms:+1 555 0100?body=Lost badge, room #7", "sms:+15550100?body=Lost%20badge,%20room%20%237"), ("sms:+1 555 0100&body=I am late", "sms:+15550100&body=I%20am%20late"), ("geo:38.7,-9.1", "geo:38.7,-9.1"),
         ("sftp://files.example.org/a", "sftp://files.example.org/a")
     ])
     func linksAreFinished(_ typed: String, _ address: String) throws {

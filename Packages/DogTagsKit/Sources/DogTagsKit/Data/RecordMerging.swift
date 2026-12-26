@@ -176,7 +176,8 @@ struct RecordMerger {
         var chip = chip
         // Text is for whoever holds the phone, as the card's own is. Links and sectors are for machines.
         for index in chip.messages.indices {
-            chip.messages[index].words = (chip.messages[index].kind == .text ? text : code).merge(chip.messages[index].words)
+            let words = chip.messages[index].words
+            chip.messages[index].words = chip.messages[index].kind == .text ? text.merge(words) : code.merge(words, isLink: true)
         }
         for index in chip.sectors.indices { chip.sectors[index].words = code.merge(chip.sectors[index].words) }
         return chip

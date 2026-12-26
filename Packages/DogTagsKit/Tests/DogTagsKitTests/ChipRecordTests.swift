@@ -42,6 +42,22 @@ import Testing
         #expect(BadgeDesign(data: design.data).merged(with: design.data.records[0], context: context).chip == nil)
     }
 
+    /// What somebody's details are after "name=" in a link is all of it theirs: "R&D" doesn't end there, and "7#2" isn't 7, who's somebody else.
+    @Test(arguments: [
+        ("example.org/?dept={Full Name}&id={ID Number}", "https://example.org/?dept=R%26D&id=7%232%2B1"), ("mailto:ana@example.org?subject={Full Name} {ID Number}", "mailto:ana@example.org?subject=R%26D%207%232%2B1"),
+        ("sms:+15550100?body={Full Name}", "sms:+15550100?body=R%26D"), ("example.org/a{ID Number}?b=1&{Full Name}={Full Name}", "https://example.org/a7#2+1?b=1&R&D=R&D"),
+        // Before that, it can be the end of an address, or all of it, and stays as it's typed.
+        ("example.org/{Full Name}", "https://example.org/R&D"), ("example.org/?{Full Name}", "https://example.org/?R&D"), ("example.org/#a={Full Name}", "https://example.org/#a=R&D"),
+        ("example.org/?a=1#{Full Name}", "https://example.org/?a=1#R&D"), ("{Card Number}", "https://example.org/?a=b&c=d#e"), ("{Card Number}?x={Full Name}", "https://example.org/?a=b&c=d#e?x=R&D")
+    ])
+    func detailsStayWholeInALink(_ words: String, _ address: String) throws {
+        let design = design(ChipRecipe(messages: [ChipMessage(words: words), ChipMessage(kind: .text, words: words)], sectors: [ChipSector(words: words)]), ["R&D", "7#2+1", "", "https://example.org/?a=b&c=d#e"])
+        let chip = try #require(design.merged(with: design.data.records[0], context: context).chip)
+        #expect(chip.messages[0].address == address)
+        // Only a link's.
+        #expect(!chip.messages[1].words.contains("%26") && !chip.sectors[0].words.contains("%26"))
+    }
+
     /// From a card on the reader to a card written, as one step after another.
     @Test func aNumberCanGoInWhatsWritten() async throws {
         var design = design(ChipRecipe(numberField: ids[3], messages: [ChipMessage(words: "https://example.org/card/{Card Number}")]))

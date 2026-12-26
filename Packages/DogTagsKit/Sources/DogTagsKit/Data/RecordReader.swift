@@ -173,18 +173,21 @@ final class RecordReader {
         return String(value[..<value.utf8.index(value.startIndex, offsetBy: longestMerge)])
     }
 
-    /// `text` with each token that names a field replaced by its value. The values aren't looked at for tokens.
-    func merge(_ text: String) -> String {
+    /// `text` with each token that names a field replaced by its value. The values aren't looked at for tokens. In a link, one that's what
+    /// something is said to be ("?name=…") stays whole, whatever is in it.
+    func merge(_ text: String, isLink: Bool = false) -> String {
         let tokens = FieldTokens.tokens(in: text)
         guard !tokens.isEmpty else { return text }
-        var result = "", position = text.startIndex, room = Self.longestMerge
+        var result = "", position = text.startIndex, room = Self.longestMerge, place = ChipLinks.Place()
         for token in tokens {
             guard let field = index.index(named: token.name) else { continue }
             result += text[position..<token.range.lowerBound]
+            if isLink { place.pass(text[position..<token.range.lowerBound]) }
             position = token.range.upperBound
             guard room > 0 else { continue }
             // On the card, a token with no format of its own takes its field's.
-            let value = display(field, format: token.format ?? (purpose == .people ? index.fields[field].format : nil))
+            var value = display(field, format: token.format ?? (purpose == .people ? index.fields[field].format : nil))
+            if isLink { if place.isInValue { value = ChipLinks.value(value) } else { place.pass(value) } }
             if value.utf8.count <= room {
                 result += value
                 room -= value.utf8.count

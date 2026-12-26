@@ -42,9 +42,10 @@ enum ChipLinks {
     // MARK: What comes after the colon
 
     private static func number(_ rest: Substring) throws -> String {
-        let number = rest.filter { !$0.isWhitespace }
-        guard number.contains(where: isDigit) else { throw ChipError.badLink("It has no phone number.") }
-        return encoded(number.replacingOccurrences(of: "#", with: "%23"))
+        guard rest.contains(where: isDigit) else { throw ChipError.badLink("It has no phone number.") }
+        // What comes after a text message's number is its words.
+        let end = rest.firstIndex { "?&".contains($0) } ?? rest.endIndex
+        return encoded((rest[..<end].filter { !$0.isWhitespace } + rest[end...]).replacingOccurrences(of: "#", with: "%23"))
     }
 
     private static func mail(_ rest: Substring) throws -> String {
@@ -145,6 +146,34 @@ enum ChipLinks {
     private static func isDigit(_ character: Character) -> Bool { ("0"..."9").contains(character) && character.isASCII }
 
     private static func isBreak(_ scalar: Unicode.Scalar) -> Bool { scalar.properties.generalCategory == .control || scalar.value == 0x2028 || scalar.value == 0x2029 }
+
+    // MARK: Details in a link
+
+    /// How far into a link its words have got, to know what somebody's details do there.
+    struct Place {
+        private enum Part { case address, name, value, end }
+        private var part = Part.address
+
+        /// Whether what comes next is what something in the link is said to be: the "7" of "?id=7".
+        var isInValue: Bool { part == .value }
+
+        mutating func pass(_ words: some StringProtocol) {
+            for byte in words.utf8 {
+                switch (byte, part) {
+                case (_, .end): return
+                case (UInt8(ascii: "#"), _): part = .end
+                case (UInt8(ascii: "?"), .address), (UInt8(ascii: "&"), .name), (UInt8(ascii: "&"), .value): part = .name
+                case (UInt8(ascii: "="), .name): part = .value
+                default: break
+                }
+            }
+        }
+    }
+
+    /// Somebody's details as one value in a link: what would end it there has its percent sign, and so has a plus sign, which would be read as a space.
+    static func value(_ words: String) -> String {
+        words.replacingOccurrences(of: "&", with: "%26").replacingOccurrences(of: "#", with: "%23").replacingOccurrences(of: "+", with: "%2B")
+    }
 
     // MARK: Percent signs
 
