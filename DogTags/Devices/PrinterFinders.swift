@@ -90,12 +90,15 @@ final class USBFinder: PrinterFinder {
                   let profile = PrinterProfile.direct(match.model, of: match.maker) else { return nil }
             let own = PrinterNames.shown(device.name), name = match.isNamed || own.isEmpty ? PrinterNames.model(match) : own
             let serial = device.serial.flatMap { $0.isEmpty ? nil : $0 }
+            // Some makers give all their printers one serial number, which tells nothing once there are two.
+            let isShared = devices.contains { $0.id != device.id && $0.kinds.contains(7) && ($0.vendor, $0.product, $0.serial) == (device.vendor, device.product, device.serial) }
+            let port = device.port.map { String($0, radix: 16) }
             // The same whenever it's plugged in, and wherever if it has a serial number, which itself isn't kept anywhere.
-            let which = serial.map { SHA256.hash(data: Data($0.utf8)).prefix(6).map { String(format: "%02x", $0) }.joined() } ?? device.port.map { "port-" + String($0, radix: 16) } ?? "only"
+            let which = (isShared ? nil : serial).map { SHA256.hash(data: Data($0.utf8)).prefix(6).map { String(format: "%02x", $0) }.joined() } ?? port.map { "port-" + $0 } ?? "only"
             return FoundPrinter(printer: DirectPrinter(id: "usb:\(device.vendor):\(device.product):\(which)", name: name, profile: profile, way: .usb(device.id)),
                                 traces: PrinterTraces(pluggedModel: PrinterNames.id(match), serial: serial),
-                                // The end of the number on its label.
-                                detail: serial.map { "…" + PrinterNames.shown(String($0.suffix(4))) })
+                                // The end of the number on its label, or where it's plugged in, as System Information has it.
+                                detail: (isShared ? nil : serial).map { "…" + PrinterNames.shown(String($0.suffix(4))) } ?? port.map { "USB at 0x" + $0 })
         }
     }
 }

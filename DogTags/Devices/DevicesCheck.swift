@@ -334,6 +334,17 @@ enum DevicesCheck {
         var twin = devices[0]
         twin.serial = "SECRET-9999"
         check("and another like it isn't", USBFinder.printers(among: [twin], catalog: catalog).first?.printer.id != plugged[0].printer.id)
+        // Some makers give all their printers one serial number, or none.
+        for serial in ["0000", nil] {
+            var (left, right) = (devices[0], devices[0])
+            (left.id, left.port, left.serial, right.id, right.port, right.serial) = (8, 0x1410_0000, serial, 9, 0x1420_0000, serial)
+            let both = DirectPrinters.listed([USBFinder.printers(among: [left, right], catalog: catalog)])
+            check("two that say they're the same one are two", Set(both.map(\.id)).count == 2 && Set(both.map(\.name)).count == 2, "\(both.map(\.name))")
+            // The Mac was restarted, and lists them the other way around.
+            (left.id, right.id) = (11, 10)
+            let again = DirectPrinters.listed([USBFinder.printers(among: [right, left], catalog: catalog)])
+            check("and each stays the one it was", again.first { $0.way == .usb(11) }?.id == both.first { $0.way == .usb(8) }?.id && again.first { $0.way == .usb(10) }?.id == both.first { $0.way == .usb(9) }?.id)
+        }
 
         let services = [AnnouncedService(name: "Lobby", details: ["usb_MFG": "Acme", "usb_MDL": "Roadster", "adminurl": "http://lobby.local./"]),
                         AnnouncedService(name: "Lobby", details: ["USB_MFG": "Acme", "ty": "Acme Roadster"]),
