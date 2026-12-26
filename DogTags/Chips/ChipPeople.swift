@@ -40,12 +40,20 @@ nonisolated struct ChipPeople: Sendable {
     /// What keeps a person's card from being written, whichever card it is; nil when nothing's known to.
     func trouble(for record: BadgeRecord?) -> ChipError? { recipe(for: record.map(withNumber)).problems.first }
 
-    /// The names of the fields in the words that a person has nothing in. The one the chip's number goes in is filled as the card's read.
+    /// Names in braces in the words that no field has, which are written as they are on everybody's card.
+    var strayNames: [String] {
+        design.data.chipProblems(recipe, for: BadgeRecord(), context: context).compactMap { if case let .unknownField(name) = $0 { name } else { nil } }
+    }
+
+    /// The names of the fields in the words that a person has nothing in, or that this version can't work out. The one the chip's number goes in
+    /// is filled as the card's read.
     func emptyFields(for record: BadgeRecord) -> [String] {
         var seen = Set<FieldID>()
         return design.data.chipProblems(recipe, for: record, context: context).compactMap { problem in
-            guard case let .emptyField(id) = problem, seen.insert(id).inserted else { return nil }
-            return design.data.field(id: id)?.name
+            switch problem {
+            case let .emptyField(id), let .unknownFormula(id): return seen.insert(id).inserted ? design.data.field(id: id)?.name : nil
+            default: return nil
+            }
         }
     }
 

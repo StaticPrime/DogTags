@@ -157,6 +157,9 @@ final class EncodeCardsModel {
     /// What there's nobody to do for: a badge without records whose cards are each somebody's.
     var needsRecords: Bool { isForNobody && (!recipe.writes || ChipPeople(recipe, data: data).usesFields) }
 
+    /// Names in braces that no field has, which every card would have in place of somebody's own.
+    @ObservationIgnored private(set) lazy var strayNames = ChipPeople(recipe, data: data, context: run.context).strayNames
+
     var canStart: Bool { phase == .settingUp && !isStarting && reader != nil && count > 0 && !needsRecords && keys.missing(for: recipe) == nil }
 
     private func lookAtPeople() {

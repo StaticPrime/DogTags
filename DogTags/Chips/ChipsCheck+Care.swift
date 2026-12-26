@@ -34,6 +34,7 @@ extension ChipsCheck {
         await checkQuickHands()
         await checkTakenNumbers()
         await checkDoneAgain()
+        await checkStrayFields()
     }
 
     /// The Keychain can wait on somebody for as long as they like, and the sheet can be gone by the time it answers.
@@ -164,6 +165,30 @@ extension ChipsCheck {
         desk.put(card)
         check("a card that's put down twice is said to be done, and not to be somebody's", await says(same, "This card is done already.") && !same.title.contains("person"), same.title)
         same.close()
+    }
+
+    /// A field that was deleted, or misspelled, leaves its name in braces on everybody's card.
+    private static func checkStrayFields() async {
+        let bench = FieldsCheck.Bench(design() { recipe, _ in recipe.messages[1].words = "{Full Nmae}, {ID Number}" })
+        defer { bench.end() }
+        let desk = CheckDesk("Desk Reader")
+        defer { desk.putAway() }
+        bench.window.dtEncodeChips(nil)
+        _ = await wait { EncodeCardsModel.latest?.canStart == true && bench.window.window?.attachedSheet != nil }
+        check("a name in braces that no field has is said before anything begins", await wait(5, until: { ControlDriver.words(in: bench.window.window?.attachedSheet?.contentView).contains("There’s no field called “Full Nmae”") }),
+              ControlDriver.words(in: bench.window.window?.attachedSheet?.contentView))
+        if let sheet = bench.window.window?.attachedSheet { FieldsCheck.press("\u{1B}", 53, in: sheet) }
+        _ = await wait(5) { bench.window.window?.attachedSheet == nil }
+        EncodeCardsModel.latest?.close()
+
+        // One that a newer version works out is as empty here.
+        var newer = design() { recipe, _ in recipe.messages[1].words = "Until {Expires}" }
+        var expires = DataField(name: "Expires", kind: .computed)
+        expires.formula = nil
+        newer.data.fields.append(expires)
+        let people = ChipPeople(newer)
+        check("a field this version can't work out counts as empty", people.emptyFields(for: newer.data.records[0]) == ["Expires"] && people.strayNames.isEmpty
+              && ChipReport(people, records: newer.data.records, data: newer.data)?.blanks == 4, "\(people.emptyFields(for: newer.data.records[0]))")
     }
 }
 

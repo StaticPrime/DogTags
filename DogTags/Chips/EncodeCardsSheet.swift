@@ -138,6 +138,9 @@ private struct EncodeSetUp: View {
             }
         }
         if let problem = model.startProblem { FieldNote(problem, isProblem: true) }
+        if let name = model.strayNames.first {
+            FieldNote("There’s no field called “\(CodeAnswer.shown(name))”, so its name is written on the cards as it’s typed.", isProblem: true)
+        }
         if let report = model.report, !model.isForNobody {
             if let first = report.firstFailure {
                 FieldNote("\(first.title)’s card can’t be written\(report.failures > 1 ? ", nor \(report.failures == 2 ? "1 other" : "\((report.failures - 1).formatted()) others")" : ""). \(first.trouble.localizedDescription)", isProblem: true)
