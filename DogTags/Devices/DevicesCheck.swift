@@ -249,16 +249,25 @@ enum DevicesCheck {
 
     private static func checkFinders() async {
         let catalog = Support.catalog
-        let devices = [PluggedDevice(id: 1, vendor: 0x1234, product: 0x10, name: "Roadster", vendorName: "Acme", serial: "SECRET-1234", port: 0x100),
-                       PluggedDevice(id: 2, vendor: 0x1234, product: 0x20, name: "Desk\u{0}\n Thing", port: 0x200),
-                       PluggedDevice(id: 3, vendor: 0x9999, product: 0x10, name: "Roadster", vendorName: "Somebody"),
-                       PluggedDevice(id: 4, vendor: 0x1234, product: 0x99, name: "Mouse", vendorName: "Acme"),
-                       PluggedDevice(id: 5, vendor: 0x1234, product: 0x10, name: "Acme Closed")]
+        let devices = [PluggedDevice(id: 1, vendor: 0x1234, product: 0x10, name: "Roadster", vendorName: "Acme", serial: "SECRET-1234", port: 0x100, kinds: [7]),
+                       PluggedDevice(id: 2, vendor: 0x1234, product: 0x20, name: "Desk\u{0}\n Thing", port: 0x200, kinds: [3, 7]),
+                       PluggedDevice(id: 3, vendor: 0x9999, product: 0x10, name: "Roadster", vendorName: "Somebody", kinds: [7]),
+                       PluggedDevice(id: 4, vendor: 0x1234, product: 0x99, name: "Mouse", vendorName: "Acme", kinds: [7]),
+                       PluggedDevice(id: 5, vendor: 0x1234, product: 0x10, name: "Acme Closed", kinds: [7]),
+                       // A card reader inside a printer, with its name and number, and one that macOS hasn't looked at yet.
+                       PluggedDevice(id: 6, vendor: 0x1234, product: 0x10, name: "Roadster", vendorName: "Acme", kinds: [11]),
+                       PluggedDevice(id: 7, vendor: 0x1234, product: 0x10, name: "Roadster", vendorName: "Acme")]
         let plugged = USBFinder.printers(among: devices, catalog: catalog)
         check("plugged-in printers are told from everything else", plugged.map(\.printer.way) == [.usb(1), .usb(2)], "\(plugged.map(\.printer.name))")
         check("by their number, with the name they give, made fit to show", plugged.map(\.printer.name) == ["Acme Roadster", "Desk Thing"], "\(plugged.map(\.printer.name))")
         check("their profiles are DogTags' own", plugged.allSatisfy { $0.printer.profile.match?.driver?.language == .evolis })
         check("a serial number isn't in what's kept", !plugged[0].printer.id.contains("SECRET") && !plugged[0].printer.id.contains("1234:") || plugged[0].printer.id.hasPrefix("usb:4660:16:"), plugged[0].printer.id)
+        // The catalog as it is, with no product numbers for Magicard.
+        let reader = PluggedDevice(id: 1, vendor: 0x0C1F, product: 0, name: "Magicard Rio Pro", vendorName: "Magicard", kinds: [11])
+        var printer = reader, stranger = reader, unnamed = reader
+        (printer.kinds, stranger.kinds, unnamed.kinds) = ([7], [7], [7])
+        (stranger.vendor, unnamed.name) = (0x05AC, "USB Device")
+        check("a Magicard is told by its maker's number and its name, and nothing else is", USBFinder.printers(among: [reader, printer, stranger, unnamed], catalog: .standard).map(\.printer.name) == ["Magicard Rio Pro"])
         var moved = devices[0]
         (moved.id, moved.port) = (77, 0x300)
         check("a printer is the same one in another port", USBFinder.printers(among: [moved], catalog: catalog).first?.printer.id == plugged[0].printer.id)
@@ -290,8 +299,8 @@ enum DevicesCheck {
     // MARK: The list
 
     private static func checkList() async {
-        let roadster = PluggedDevice(id: 1, vendor: 0x1234, product: 0x10, name: "Roadster", vendorName: "Acme", serial: "SECRET-1234")
-        let bird = PluggedDevice(id: 2, vendor: 0x1234, product: 0x20, name: "Bird", vendorName: "Acme", serial: "SECRET-5678")
+        let roadster = PluggedDevice(id: 1, vendor: 0x1234, product: 0x10, name: "Roadster", vendorName: "Acme", serial: "SECRET-1234", kinds: [7])
+        let bird = PluggedDevice(id: 2, vendor: 0x1234, product: 0x20, name: "Bird", vendorName: "Acme", serial: "SECRET-5678", kinds: [7])
         let usb = Support.Plugged([roadster]), network = Support.Announced()
         let queues = Support.Queues([Support.queue("A", "Roadster", address: "usb://Acme/Roadster?serial=SECRET-1234"), Support.queue("B", "Bird", address: "usb://Acme/Bird?serial=SECRET-5678"),
                                      Support.queue("C", "Bird", address: "dnssd://Lobby._pdl-datastream._tcp.local./?bidi")])
@@ -456,10 +465,11 @@ enum DevicesCheck {
         print("DTDevicesCheck: macOS lists \(devices.count) USB devices")
         check("macOS's list of devices can be read in the sandbox", !devices.isEmpty && Set(devices.map(\.id)).count == devices.count && devices.allSatisfy { $0.id != 0 && $0.vendor > 0 })
         check("and says what Printer Doctor sees", devices.count == PrinterScout.usbDevices().count)
+        check("what the parts of each do is in it too", devices.contains { !$0.kinds.isEmpty } && devices.allSatisfy { $0.kinds.contains(7) == (have(7, among: [$0]) == 1) })
         check("a device in it is still there, and an invented one isn't", devices.allSatisfy { IOKitPipes.isPluggedIn($0.id) } && !IOKitPipes.isPluggedIn(1) && !IOKitPipes.isPluggedIn(.max))
         // Reading only: whether each has a part that prints, or any part.
-        func have(_ kind: Int?) -> Int {
-            devices.count { device in
+        func have(_ kind: Int?, among some: [PluggedDevice]? = nil) -> Int {
+            (some ?? devices).count { device in
                 let interface = IOKitPipes.interface(of: device.id, kind: kind)
                 defer { if interface != 0 { IOObjectRelease(interface) } }
                 return interface != 0

@@ -13,7 +13,6 @@ nonisolated final class NetworkWire: PrinterWire, @unchecked Sendable {
     /// Why it ended, once it has.
     private var ending: (any Error)?
     private var isReady = false, isLettingGo = false, hasSaidAll = false
-    private var onChange: (() -> Void)?
 
     // MARK: Reaching a printer
 

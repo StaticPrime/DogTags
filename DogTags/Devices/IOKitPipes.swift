@@ -49,17 +49,24 @@ nonisolated final class IOKitPipes: USBPipes, @unchecked Sendable {
         let service = service(device)
         guard service != 0 else { return 0 }
         defer { IOObjectRelease(service) }
-        var iterator: io_iterator_t = 0
-        guard IORegistryEntryGetChildIterator(service, kIOServicePlane, &iterator) == KERN_SUCCESS else { return 0 }
-        defer { IOObjectRelease(iterator) }
-        while case let child = IOIteratorNext(iterator), child != 0 {
-            if IOObjectConformsTo(child, "IOUSBHostInterface") != 0, let own = IORegistryEntryCreateCFProperty(child, "bInterfaceClass" as CFString, nil, 0)?.takeRetainedValue() as? Int,
-               kind == nil || own == kind {
-                return child
-            }
-            IOObjectRelease(child)
+        var found: io_service_t = 0
+        eachPart(of: service) { part, own in
+            guard found == 0, kind == nil || own == kind, IOObjectRetain(part) == KERN_SUCCESS else { return }
+            found = part
         }
-        return 0
+        return found
+    }
+
+    /// Goes through a device's parts and what each does, which macOS has written in its list.
+    static func eachPart(of device: io_service_t, _ body: (_ part: io_service_t, _ kind: Int) -> Void) {
+        var iterator: io_iterator_t = 0
+        guard IORegistryEntryGetChildIterator(device, kIOServicePlane, &iterator) == KERN_SUCCESS else { return }
+        defer { IOObjectRelease(iterator) }
+        while case let part = IOIteratorNext(iterator), part != 0 {
+            defer { IOObjectRelease(part) }
+            guard IOObjectConformsTo(part, "IOUSBHostInterface") != 0, let kind = IORegistryEntryCreateCFProperty(part, "bInterfaceClass" as CFString, nil, 0)?.takeRetainedValue() as? Int else { continue }
+            body(part, kind)
+        }
     }
 
     /// The program that has an interface open, as far as the list says.

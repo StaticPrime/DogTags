@@ -61,6 +61,8 @@ nonisolated struct PluggedDevice: Hashable, Sendable {
     var serial: String?
     /// Which of the Mac's ports it's in.
     var port: Int?
+    /// What its parts do, by USB's numbers: 7 for one that prints. Empty until macOS has looked at them.
+    var kinds: Set<Int> = []
 }
 
 /// Finds card printers that are plugged in. It only reads macOS's list: no device is opened, or asked anything.
@@ -83,7 +85,8 @@ final class USBFinder: PrinterFinder {
 
     nonisolated static func printers(among devices: [PluggedDevice], catalog: PrinterCatalog) -> [FoundPrinter] {
         devices.compactMap { device in
-            guard let match = catalog.direct(vendor: device.vendor, product: device.product, name: device.name, makerName: device.vendorName),
+            // A maker's other things have its number too, and can have a printer's name: a card reader inside one, say.
+            guard device.kinds.contains(7), let match = catalog.direct(vendor: device.vendor, product: device.product, name: device.name, makerName: device.vendorName),
                   let profile = PrinterProfile.direct(match.model, of: match.maker) else { return nil }
             let own = PrinterNames.shown(device.name), name = match.isNamed || own.isEmpty ? PrinterNames.model(match) : own
             let serial = device.serial.flatMap { $0.isEmpty ? nil : $0 }
@@ -102,6 +105,8 @@ final class IOKitList: PluggedList {
     private var port: IONotificationPortRef?
     private var iterators: [io_iterator_t] = []
     private var changed: (() -> Void)?
+    /// A device comes with all its parts, one after another: that's told once.
+    private var telling: Task<Void, Never>?
 
     func devices() -> [PluggedDevice] { Self.read() }
 
@@ -113,10 +118,11 @@ final class IOKitList: PluggedList {
         while case let service = IOIteratorNext(iterator), service != 0 {
             defer { IOObjectRelease(service) }
             func value(_ key: String) -> Any? { IORegistryEntryCreateCFProperty(service, key as CFString, nil, 0)?.takeRetainedValue() }
-            var id: UInt64 = 0
+            var id: UInt64 = 0, kinds: Set<Int> = []
+            IOKitPipes.eachPart(of: service) { _, kind in kinds.insert(kind) }
             guard IORegistryEntryGetRegistryEntryID(service, &id) == KERN_SUCCESS, let vendor = value("idVendor") as? Int, let product = value("idProduct") as? Int else { continue }
             devices.append(PluggedDevice(id: id, vendor: vendor, product: product, name: value("USB Product Name") as? String ?? "", vendorName: value("USB Vendor Name") as? String ?? "",
-                                         serial: value("USB Serial Number") as? String, port: value("locationID") as? Int))
+                                         serial: value("USB Serial Number") as? String, port: value("locationID") as? Int, kinds: kinds))
         }
         return devices
     }
@@ -129,13 +135,14 @@ final class IOKitList: PluggedList {
         IONotificationPortSetDispatchQueue(port, .main)
         // `stopWatching` runs before this goes, and nothing is told after that: both are on the main queue.
         let context = Unmanaged.passUnretained(self).toOpaque()
-        for kind in [kIOFirstMatchNotification, kIOTerminatedNotification] {
+        // What a device's parts do is known only a moment after the device.
+        for (kind, what) in [(kIOFirstMatchNotification, "IOUSBHostInterface"), (kIOFirstMatchNotification, "IOUSBHostDevice"), (kIOTerminatedNotification, "IOUSBHostDevice")] {
             var iterator: io_iterator_t = 0
-            let result = IOServiceAddMatchingNotification(port, kind, IOServiceMatching("IOUSBHostDevice"), { context, iterator in
+            let result = IOServiceAddMatchingNotification(port, kind, IOServiceMatching(what), { context, iterator in
                 // Each has to be taken off, or the next isn't told.
                 while case let service = IOIteratorNext(iterator), service != 0 { IOObjectRelease(service) }
                 guard let context else { return }
-                MainActor.assumeIsolated { Unmanaged<IOKitList>.fromOpaque(context).takeUnretainedValue().changed?() }
+                MainActor.assumeIsolated { Unmanaged<IOKitList>.fromOpaque(context).takeUnretainedValue().tell() }
             }, context, &iterator)
             guard result == KERN_SUCCESS else { continue }
             while case let service = IOIteratorNext(iterator), service != 0 { IOObjectRelease(service) }
@@ -143,10 +150,21 @@ final class IOKitList: PluggedList {
         }
     }
 
+    private func tell() {
+        guard telling == nil else { return }
+        telling = Task { [weak self] in
+            guard (try? await Task.sleep(for: .milliseconds(50))) != nil, let self else { return }
+            telling = nil
+            changed?()
+        }
+    }
+
     /// Whether macOS agreed to tell of changes.
-    var isWatching: Bool { iterators.count == 2 }
+    var isWatching: Bool { iterators.count == 3 }
 
     func stopWatching() {
+        telling?.cancel()
+        telling = nil
         iterators.forEach { _ = IOObjectRelease($0) }
         iterators = []
         if let port { IONotificationPortDestroy(port) }
