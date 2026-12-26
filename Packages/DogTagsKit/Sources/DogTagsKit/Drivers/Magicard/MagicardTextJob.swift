@@ -139,10 +139,11 @@ struct MagicardTextJob {
 
     // MARK: Dots
 
-    /// The panels a page sends: only those with something on them. A card with nothing on it has an empty black one, which has it come
-    /// through the printer; a stripe to write does that by itself.
+    /// The panels a page sends: only those with something on them. A page with nothing on it has an empty black one, which has the card come
+    /// through the printer. It has one with a stripe to write too: the words would end with a comma without it, and the printer can fail at
+    /// one right before 1C.
     private func panels(of page: MagicardPage) -> [(letter: String, dots: Data)] {
-        if page.isBlank { return tracks.isEmpty ? [("K", Data(count: Self.width * Self.rowBytes))] : [] }
+        if page.isBlank { return [("K", Data(count: Self.width * Self.rowBytes))] }
         let place = places
         var panels = zip(["B", "G", "R"], page.dyes).filter { !$1.isEmpty }.map { ($0, Self.colorRows($1, place)) }
         if !page.black.isEmpty { panels.append(("K", Self.blackRows(page.black, place))) }

@@ -312,7 +312,8 @@ private struct TextReader {
             default: side.resinBlack = dots
             }
         }
-        if page.panels.isEmpty, job.tracks.isEmpty { problem("a page with no panels") }
+        // The words then end with a comma, which the printer can fail at, with a stripe to write or without.
+        if page.panels.isEmpty { problem("a page with no panels") }
 
         if isDuplex, index == 0 {
             // The front says what's on the back.

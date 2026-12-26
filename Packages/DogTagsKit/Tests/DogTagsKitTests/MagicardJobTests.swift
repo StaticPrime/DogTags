@@ -80,9 +80,14 @@ struct MagicardJobTests {
         let empty = try driver.job(for: DirectCard(front: blank), choices: PrinterChoices([.frontCoat: "none"]))
         #expect(MagicardProbe.words(empty).hasSuffix(",PAG1,IMFK,XCO0,YCO0,WID1016,HGT642,OVROFF,ICC0,DDD50,SZK97536"))
         #expect(empty.suffix(97_540) == Data(count: 97_536) + [0x1C, 0x4B, 0x3A, 3])
-        // Writing its stripe does too.
+        // So does one with a stripe. Without a panel the words would end with a comma, which the printer can fail at.
         let written = try driver.job(for: DirectCard(front: blank, stripe: stripe), choices: PrinterChoices([.frontCoat: "none"]))
-        #expect(MagicardProbe.words(written).hasSuffix(",OVROFF,ICC0,DDD50,") && written.suffix(2) == Data([0x1C, 3]))
+        #expect(MagicardProbe.words(written).hasSuffix(",MAG2,;123?,KGE2,DPXOFF,PAG1,IMFK,XCO0,YCO0,WID1016,HGT642,OVROFF,ICC0,DDD50,SZK97536"))
+        #expect(written.suffix(97_540) == Data(count: 97_536) + [0x1C, 0x4B, 0x3A, 3])
+        for (front, back) in [(color, blank), (blank, color), (blank, blank)] {
+            let both = try driver.job(for: DirectCard(front: front, back: back, stripe: stripe), choices: PrinterChoices(turnsCards: true))
+            #expect(!MagicardProbe.words(both).hasSuffix(",") && !MagicardProbe.words(both, page: 1).hasSuffix(","))
+        }
         // With no sides, the job stops at the head's name.
         let alone = try driver.job(for: DirectCard(stripe: stripe, copies: 2), choices: PrinterChoices())
         #expect(MagicardProbe.words(alone) == "NOC2,VER1.4.0-,LANENG,TDT*,RSPDEF,COEH,MAG2,;123?,KGE2" && alone.suffix(2) == Data([0x1C, 3]))

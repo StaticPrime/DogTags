@@ -69,6 +69,14 @@ struct MagicardStrictnessTests {
         #expect(try Self.problems(words) == ["ink past the card’s edge"])
     }
 
+    /// Without a panel, a page's words end with a comma, whether or not there's a stripe to write.
+    @Test func aPageNeedsAPanel() throws {
+        for stripe in [nil, MagneticStripe(track2: "8675309")] {
+            let words = try Self.job("enduro", stripe: stripe), end = try #require(words.firstIndex(of: 0x1C)), sizes = try #require(words.range(of: Data("SZ".utf8)))
+            #expect(try Self.problems(words[..<sizes.lowerBound] + [0x1C, 3]).contains("a page with no panels") && words[end - 1] != UInt8(ascii: ","))
+        }
+    }
+
     /// Stripes are checked for what they can hold, and nothing said about one repeats what's on it.
     @Test func stripesThatArentRight() throws {
         let words = try Self.job("enduro", stripe: MagneticStripe(track1: "CHEN/BO, 7", track2: "8675309"))
