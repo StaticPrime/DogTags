@@ -51,6 +51,8 @@ public struct PrinterTraces: Hashable, Sendable {
     /// For one on the network.
     public var hosts: Set<String> = []
     public var announcedName: String?
+    /// Where one that announced itself says it is, which can be anywhere: nobody has checked.
+    public var claimedHosts: Set<String> = []
 
     public init() {}
 
@@ -62,6 +64,12 @@ public struct PrinterTraces: Hashable, Sendable {
     public init(hosts: [String], announcedName: String? = nil) {
         self.hosts = Set(hosts.map(Self.plain))
         self.announcedName = announcedName?.lowercased()
+    }
+
+    /// For one that announced itself on the network, and where it says it is.
+    public init(announcedName: String, claiming hosts: [String]) {
+        self.init(hosts: [], announcedName: announcedName)
+        claimedHosts = Set(hosts.map(Self.plain))
     }
 
     /// From where a queue sends: "usb://Maker/Model?serial=1", "socket://192.168.1.40:9100", "dnssd://Name._pdl-datastream._tcp.local./".
@@ -84,12 +92,14 @@ public struct PrinterTraces: Hashable, Sendable {
         }
     }
 
+    /// Whether the other leads to the same printer, and this one can take its place. What only says that it's at an address doesn't take the
+    /// place of what's known to be there: a stranger could have somebody's cards sent to it.
     public func isSamePrinter(as other: PrinterTraces) -> Bool {
         if let pluggedModel, let model = other.pluggedModel {
             if let serial, let another = other.serial { return serial == another }
             return pluggedModel == model
         }
-        return !hosts.isDisjoint(with: other.hosts) || (announcedName != nil && announcedName == other.announcedName)
+        return !hosts.isDisjoint(with: other.hosts.union(other.claimedHosts)) || (announcedName != nil && announcedName == other.announcedName)
     }
 
     private static func plain(_ host: String) -> String {

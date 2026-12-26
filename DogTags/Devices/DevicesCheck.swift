@@ -421,6 +421,12 @@ enum DevicesCheck {
         (second.id, second.serial) = (9, "SECRET-4321")
         let names = DirectPrinters.listed([USBFinder.printers(among: [roadster, second], catalog: Support.catalog)]).map(\.name)
         check("two of the same are told apart", names == ["Acme Roadster (…1234)", "Acme Roadster (…4321)"], "\(names)")
+
+        // Anything on the network can say it's at any address.
+        let claiming = AnnouncedService(name: "Desk", details: ["ty": "Acme Roadster", "adminurl": "http://192.168.1.40/"])
+        let all = DirectPrinters.listed([[], [], NetworkFinder.printers(among: [claiming], catalog: Support.catalog),
+                                         QueueFinder.printers(among: [Support.queue("Desk", "Roadster", address: "socket://192.168.1.40:9100")], catalog: Support.catalog)])
+        check("one that says it's at the address of somebody's own printer doesn't take its place", all.contains { $0.way == .queue("Desk") } && all.count == 2, "\(all.map(\.name))")
     }
 
     private static func checkAdded() async {

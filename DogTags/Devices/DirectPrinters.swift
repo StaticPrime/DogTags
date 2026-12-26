@@ -149,7 +149,8 @@ final class DirectPrinters {
         if printers != listed { listed = printers }
     }
 
-    /// Each printer once, by the first way it was found, with names that tell them apart.
+    /// Each printer once, by the first way it was found, with names that tell them apart. One that announces itself and only says that it's at
+    /// the address of a queue's printer is listed next to that: nobody has checked that it is.
     nonisolated static func listed(_ ways: [[FoundPrinter]]) -> [DirectPrinter] {
         var kept: [FoundPrinter] = []
         for way in ways {

@@ -96,12 +96,21 @@ struct DirectFindingTests {
         #expect(!queue("usb://Acme/Bird", "bird").isSamePrinter(as: plugged))
         #expect(!queue("socket://192.168.1.40").isSamePrinter(as: plugged))
 
-        let typed = PrinterTraces(hosts: ["Printer.local."]), announced = PrinterTraces(hosts: ["printer.local"], announcedName: "Front Desk")
+        let typed = PrinterTraces(hosts: ["Printer.local."]), announced = PrinterTraces(announcedName: "Front Desk", claiming: ["printer.local"])
         #expect(typed.isSamePrinter(as: announced) && queue("socket://PRINTER.local:9100/").isSamePrinter(as: typed) && queue("ipp://me@printer.local/ipp").isSamePrinter(as: typed))
         #expect(queue("dnssd://Front%20Desk._pdl-datastream._tcp.local./?bidi").isSamePrinter(as: announced))
         #expect(!queue("dnssd://Back%20Desk._pdl-datastream._tcp.local./").isSamePrinter(as: announced) && !queue("lpd://192.168.1.41/queue").isSamePrinter(as: typed))
         #expect(!PrinterTraces().isSamePrinter(as: PrinterTraces()), "nothing known isn't the same as nothing known")
         for address in ["", "://", "usb://", "usb://?serial", "dnssd://", "dnssd://%ZZ._x", "x://%%%", "socket://[", String(repeating: "usb://?&", count: 10_000)] { #expect(!queue(address).isSamePrinter(as: typed)) }
+    }
+
+    /// Anything on the network can announce that it's at any address.
+    @Test func sayingWhereItIsDoesntTakeAnothersPlace() {
+        let claiming = PrinterTraces(announcedName: "Front Desk", claiming: ["192.168.1.40"]), queue = PrinterTraces(queueAddress: "socket://192.168.1.40:9100", model: "roadster")
+        let typed = PrinterTraces(hosts: ["192.168.1.40"])
+        #expect(!claiming.isSamePrinter(as: queue) && !claiming.isSamePrinter(as: typed), "a stranger isn't taken for somebody's own printer")
+        #expect(typed.isSamePrinter(as: claiming), "it can only give up its own place")
+        #expect(!claiming.isSamePrinter(as: PrinterTraces(announcedName: "Back Desk", claiming: ["192.168.1.40"])), "nor hide another that announces itself")
     }
 
     @Test func picksTheSettingThatAnswers() {

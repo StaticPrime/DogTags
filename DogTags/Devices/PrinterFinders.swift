@@ -236,11 +236,11 @@ final class NetworkFinder: PrinterFinder {
         let details = service.details.mapValues { String($0.prefix(200)) }
         guard let match = catalog.direct(announced: String(service.name.prefix(200)), details: details), let profile = PrinterProfile.direct(match.model, of: match.maker) else { return nil }
         let own = PrinterNames.shown(service.name)
-        // Its settings page is on the printer itself.
+        // Its settings page is on the printer itself, if it's what it says.
         let page = details.first { $0.key.caseInsensitiveCompare("adminurl") == .orderedSame }.flatMap { PrinterAddress(typed: $0.value)?.host }
         return FoundPrinter(printer: DirectPrinter(id: "network:\(service.name).\(service.type).\(service.domain)", name: own.isEmpty ? PrinterNames.model(match) : own, profile: profile,
                                                    way: .announced(name: service.name, type: service.type, domain: service.domain)),
-                            traces: PrinterTraces(hosts: page.map { [$0] } ?? [], announcedName: service.name),
+                            traces: PrinterTraces(announcedName: service.name, claiming: page.map { [$0] } ?? []),
                             detail: match.model.name)
     }
 }
