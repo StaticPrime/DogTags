@@ -273,7 +273,10 @@ final class PrintDirectlyFlow {
             let progress = DirectProgress(title: job.title(of: sides), printer: printer.name, total: places.count * job.copies)
             self.progress = progress
             let printing = DirectPrinting(progress, to: printer, maker: maker, records: job.records, names: job.names, copies: job.copies, finder: model.finder,
-                                          codes: codes, askAboutCodes: { await self.askAboutCodes(progress) }, askAboutCard: { await self.askAboutCard(in: printer, progress) },
+                                          codes: codes,
+                                          // The badge can be closed, and saved, before the next is noted.
+                                          askAboutCodes: { job.note(sides); return await self.askAboutCodes(progress) },
+                                          askAboutCard: { job.note(sides); return await self.askAboutCard(in: printer, progress) },
                                           cardSent: { job.cardSent(sides) })
             job.printing = printing
             outcome = await show(progress) ? await printing.run(places, sides: sides, waiting: number > 0) : .canceled
@@ -424,16 +427,19 @@ final class DirectJob {
     func cardSent(_ pass: [SideKind]) {
         sentCount += 1
         sinceNoted += 1
-        guard sinceNoted >= max(25, sentCount / 20) else { return }
+        if sinceNoted >= max(25, sentCount / 20) { note(pass) }
+    }
+
+    /// Notes all that's been sent so far.
+    func note(_ pass: [SideKind]) {
         take(pass)
         keepNote()
     }
 
     func passEnded(_ pass: [SideKind]) {
-        take(pass)
         doubtful.formUnion(printing?.doubtful ?? [])
         cutShort = printing?.cutShort
-        keepNote()
+        note(pass)
     }
 
     private func take(_ pass: [SideKind]) {

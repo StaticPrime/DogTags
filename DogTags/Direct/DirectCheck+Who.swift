@@ -420,7 +420,8 @@ extension DirectCheck {
         }
         check("gaps: there are some, and they've all been tried", number > 4 && number < 12, "\(number)")
 
-        // After some of the cards, when the printer jams and then says no more, on both sides of the question about it.
+        // After some of the cards, when the printer jams and then says no more: closed before anybody is asked about it, the badge is saved with
+        // the ones that went.
         var one = DirectSamples.badge(people: 4)
         one.back = nil
         for number in [2, 3] {
@@ -432,10 +433,15 @@ extension DirectCheck {
                 _ = await wait(20) { if case .stopped = flow?.progress?.state { true } else { false } }
                 printer.isMute = true
             }
-            let result = await follow(flow, on: window, pressing: presses, gap: number) { bench.close() }
+            var words = ""
+            let result = await follow(flow, on: window, pressing: presses, gap: number) {
+                words = "\(noted(bench).sorted())"
+                bench.close()
+            }
             let isOver = await wait(12) { flow?.isOver != false && printer.connections.now == 0 }
             await mute.value
             check("a jam, then gap \(number): it's over, and nothing more went", result.found && !result.unseen && isOver && printer.jobCount == 2, "\(result) \(isOver) \(printer.jobCount)")
+            check("a jam, then gap \(number): what went was in the history as it closed", words == "\(["\(PrintBench.name(0)) front 1", "\(PrintBench.name(1)) front 1"].sorted())", words)
         }
 
         // Put in the Dock in a gap: it's back, with something to press, before a card goes.
