@@ -121,7 +121,8 @@ nonisolated final class USBWire: PrinterWire, @unchecked Sendable {
                 }
             }
             if isDone { return }
-            try? await Task.sleep(for: .milliseconds(turn < 10 ? 2 : 22))
+            // Not a task's sleep: that's over at once for somebody who has given up, and a wait can still be about to begin.
+            await withCheckedContinuation { done in DispatchQueue.global().asyncAfter(deadline: .now() + .milliseconds(turn < 10 ? 2 : 22)) { done.resume() } }
         }
     }
 }

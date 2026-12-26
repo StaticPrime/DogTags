@@ -150,6 +150,21 @@ enum DevicesCheck {
         check("half a job isn't followed by another", await Support.outcome { try await way.send(job, sent: nil) }.error as? DirectError == .cutOff)
         check("and the printer's given back", await isLetGo(way, pipes))
 
+        // Let go of by somebody who has given up, just as it begins to wait for what the printer says.
+        pipes = Support.Pipes()
+        pipes.hesitate(0.2)
+        let wire = USBWire(pipes), listening = Task.detached { try? await wire.read() }
+        check("(it's about to wait)", await Support.wait { pipes.isAboutToWait })
+        let quitter = Task.detached {
+            while !Task.isCancelled { await Task.yield() }
+            await wire.letGo()
+        }
+        quitter.cancel()
+        await quitter.value
+        check("a wait that had only just begun is ended too", await Support.wait(5) { pipes.isLetGo } && !pipes.wasMistreated)
+        if !pipes.isLetGo { pipes.turn(.unplugged) }
+        _ = await listening.value
+
         // Closed while it waits.
         pipes = Support.Pipes()
         way = await plug(pipes)
