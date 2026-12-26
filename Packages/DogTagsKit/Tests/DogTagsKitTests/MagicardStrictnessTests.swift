@@ -79,7 +79,8 @@ struct MagicardStrictnessTests {
 
     /// Stripes are checked for what they can hold, and nothing said about one repeats what's on it.
     @Test func stripesThatArentRight() throws {
-        let words = try Self.job("enduro", stripe: MagneticStripe(track1: "CHEN/BO, 7", track2: "8675309"))
+        // DogTags sends no commas in a track, but the maker's driver does.
+        let words = try Self.replacing("CHEN/BO 77", "CHEN/BO, 7", in: Self.job("enduro", stripe: MagneticStripe(track1: "CHEN/BO 77", track2: "8675309")))
         #expect(try #require(JobReading.read(words, as: .magicard)).job.tracks == [.one: "CHEN/BO, 7", .two: "8675309"])
         for (old, new, problem) in [("%CHEN", "CHEN", "track 1 has no start or end mark"), ("8675309?", "8675309", "track 2 has no end mark"), ("8675309?,", "8675309?8675309,", "track 2 goes on after its end mark"),
                                     ("8675309", "86A5309", "track 2 has a character it can’t hold"), ("8675309", String(repeating: "8675309", count: 6), "track 2 is too long"), ("8675309", "", "track 2 has nothing in it"),

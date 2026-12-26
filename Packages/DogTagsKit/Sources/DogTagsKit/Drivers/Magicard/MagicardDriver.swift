@@ -70,6 +70,9 @@ struct MagicardDriver: DirectDriver {
         return try StripeTrack.allCases.compactMap { track in
             do {
                 let text = try track.marked(stripe[track])
+                // Commas are what stands between an Enduro's or a Rio Pro's words. The maker's filter sends one as it is, but nothing says the
+                // printer keeps it with the text, and what comes after it could be taken for a word: another number of copies, say.
+                if dialect != .xml, text.contains(",") { throw StripeError.characterNotAllowed(",", track) }
                 return text.isEmpty ? nil : (track, text)
             } catch let error as StripeError { throw DirectError.stripe(error) }
         }

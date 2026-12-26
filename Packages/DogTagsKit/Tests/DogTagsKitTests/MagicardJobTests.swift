@@ -31,10 +31,10 @@ struct MagicardJobTests {
     @Test func everythingAtOnce() throws {
         let driver = MagicardProbe.driver("enduro-plus")
         let choices = PrinterChoices([.backColors: "color", .frontCoat: "chip", .backCoat: "wide-stripe", .watermark: "waves", .quality: "best"], turnsCards: true)
-        let stripe = MagneticStripe(track1: "SILVA, ANA", track2: "1234567", track3: "42", coercivity: .low)
+        let stripe = MagneticStripe(track1: "SILVA/ANA", track2: "1234567", track3: "42", coercivity: .low)
         let card = DirectCard(front: color, back: color, stripe: stripe, copies: 3, setup: ["head": "KEE4", "head-position": "50", "firmware": "2.13"])
         let job = try driver.job(for: card, choices: choices)
-        #expect(MagicardProbe.words(job) == "NOC3,VER1.4.0-2.13,LANENG,TDT*,RSPHQ,COEL,MAG1,%SILVA, ANA?,MAG2,;1234567?,MAG3,;42?,KEE4,DPXON,BACCKO,PAG1,IMFBGRK,"
+        #expect(MagicardProbe.words(job) == "NOC3,VER1.4.0-2.13,LANENG,TDT*,RSPHQ,COEL,MAG1,%SILVA/ANA?,MAG2,;1234567?,MAG3,;42?,KEE4,DPXON,BACCKO,PAG1,IMFBGRK,"
             + "XCO0,YCO0,WID1016,HGT642,OVRON,NNNOFF,USFON,HKT4,CKION,HKMFFFFFF,TRO0,PCT0,0,1015,641,NCT90,295,260,450,ICC0,DDD50," + sizes)
         #expect(MagicardProbe.words(job, page: 1) == "NOC3,KEE4,DPXON,PAG2,IMFBGRK,XCO0,YCO0,WID1016,HGT642,"
             + "OVRON,NNNOFF,USFON,HKT4,CKION,HKMFFFFFF,TRO0,PCT0,0,1015,641,NCT0,400,1025,610,ICC0,DDD50," + sizes)
@@ -229,6 +229,11 @@ struct MagicardJobTests {
         let driver = MagicardProbe.driver("enduro")
         #expect(throws: DirectError.stripe(.characterNotAllowed("A", .two))) { try driver.job(for: DirectCard(front: blank, stripe: MagneticStripe(track2: "12A")), choices: PrinterChoices()) }
         #expect(throws: DirectError.stripe(.characterNotAllowed("?", .one))) { try driver.job(for: DirectCard(front: blank, stripe: MagneticStripe(track1: "A?,REJON")), choices: PrinterChoices()) }
+        // The printers whose words have commas between them can't have one in a track; those that take XML can.
+        for text in ["SILVA, ANA", "A,CPS99", ","] {
+            #expect(throws: DirectError.stripe(.characterNotAllowed(",", .one))) { try driver.job(for: DirectCard(front: blank, stripe: MagneticStripe(track1: text)), choices: PrinterChoices()) }
+            #expect(throws: Never.self) { try MagicardProbe.driver("magicard-300").job(for: DirectCard(stripe: MagneticStripe(track1: text)), choices: PrinterChoices()) }
+        }
         var use = driver.use
         use.writesStripe = false
         let without = MagicardDriver(model: driver.model, use: use, profile: driver.profile)
