@@ -263,10 +263,21 @@ struct WiredConnectionTests {
         for _ in 0..<160 { wire.say(Data(repeating: 1, count: 1 << 16)) }
         #expect(await eventually { await way.unheard.count >= 1 << 16 })
         try await Task.sleep(for: .milliseconds(50))
-        #expect(await way.unheard.count <= 1 << 17, "ten megabytes stay with the printer")
+        #expect(await way.unheard.count <= 1 << 17, "ten megabytes aren't kept")
         // It can still be sent to, and asked.
         try await way.send(job(10), sent: nil)
         #expect(try await way.ask(Data("?".utf8), within: .milliseconds(300)) { _ in false } == nil)
+        await way.close()
+    }
+
+    @Test func oneThatTalksWhileItPrintsIsAlwaysListenedTo() async throws {
+        // It says something for each piece it takes, and takes no more until that's been heard, as over a cable.
+        let wire = FakeWire(), way = await connection(wire)
+        wire.reply = { _ in Data(repeating: 65, count: 100) }
+        wire.mostUnread = 20
+        for _ in 0..<200 { try await way.send(job(10_000), sent: nil) }
+        #expect(wire.taken.count == 2_000_000)
+        #expect(await way.unheard.count <= 1 << 17)
         await way.close()
     }
 

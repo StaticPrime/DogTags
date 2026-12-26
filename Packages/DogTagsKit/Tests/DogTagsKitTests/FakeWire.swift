@@ -14,6 +14,8 @@ final class FakeWire: PrinterWire, @unchecked Sendable {
     private var goes = 0, lookCount = 0, overlaps = 0
     /// What's said back to a piece.
     var reply: (@Sendable (Data) -> Data?)?
+    /// How many things it says can wait to be heard before it takes no more.
+    var mostUnread = Int.max
     /// How many bytes it has room for that haven't really reached the printer.
     var holdsBack = false
 
@@ -28,6 +30,7 @@ final class FakeWire: PrinterWire, @unchecked Sendable {
     var looks: Int { lock.withLock { lookCount } }
     /// How often something was asked of it before it had finished.
     var clashes: Int { lock.withLock { overlaps } }
+    var isAllHeard: Bool { lock.withLock { said.isEmpty } }
     var isWaiting: Bool { lock.withLock { writer != nil || drainer != nil } }
 
     /// Takes nothing more, like a printer that's out of cards.
@@ -81,6 +84,7 @@ final class FakeWire: PrinterWire, @unchecked Sendable {
     }
 
     func write(_ piece: Data) async throws {
+        while lock.withLock({ said.count > mostUnread && !isGone }) { try? await Task.sleep(for: .milliseconds(1)) }
         try await withCheckedThrowingContinuation { (writer: CheckedContinuation<Void, any Error>) in
             let now: Result<Void, any Error>? = lock.withLock {
                 if self.writer != nil || drainer != nil { overlaps += 1 }

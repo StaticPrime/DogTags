@@ -19,7 +19,7 @@ public actor WiredConnection: DirectConnection {
         public init() {}
     }
 
-    /// What it says is no longer taken once this much hasn't been heard.
+    /// About this much is kept of what it says and nobody asks for, the last of it.
     private static let mostUnheard = 1 << 16
 
     public nonisolated let hearsAnswers: Bool
@@ -177,23 +177,24 @@ public actor WiredConnection: DirectConnection {
     private func listen() {
         guard hearsAnswers else { return }
         listening = Task { [weak self, wire, pace] in
+            var count = 0
             while !Task.isCancelled {
                 guard let said = try? await wire.read() else { break }
-                if said.isEmpty {
+                if !said.isEmpty { await self?.heard(said) }
+                // One that never stops talking is only heard so fast.
+                count += said.count
+                if said.isEmpty || count >= Self.mostUnheard {
+                    count = 0
                     try? await Task.sleep(for: pace.rest)
-                    continue
                 }
-                await self?.heard(said)
-                while await self?.isFull == true, !Task.isCancelled { try? await Task.sleep(for: pace.rest) }
             }
             if !Task.isCancelled { await self?.hungUp() }
         }
     }
 
-    private var isFull: Bool { unheard.count >= Self.mostUnheard }
-
     private func heard(_ said: Data) {
         unheard.append(said)
+        if unheard.count > 2 * Self.mostUnheard { unheard = Data(unheard.suffix(Self.mostUnheard)) }
         wakeAll()
     }
 
