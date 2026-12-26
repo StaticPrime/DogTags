@@ -61,8 +61,11 @@ struct PrintDirectlySheet: View {
                     ForEach(OutputSides.allCases, id: \.self) { Text($0.title).tag($0) }
                 }
             }
-            LabeledContent("Copies") { WholeNumberField(title: "Copies", value: $model.copies, range: 1...PrintDirectlyModel.mostCopies) }
-                .help("How many cards print for each badge")
+            LabeledContent("Copies") {
+                WholeNumberField(title: "Copies", value: model.station.isOneEach ? .constant(1) : $model.copies, range: 1...PrintDirectlyModel.mostCopies)
+            }
+            .disabled(model.station.isOneEach)
+            .help(model.station.isOneEach ? "One card prints for each badge, since the number of its chip is kept in the person’s record" : "How many cards print for each badge")
             if let people = model.peopleWithProblems, !people.isEmpty {
                 HStack(alignment: .firstTextBaseline) {
                     Label(people.count == 1 ? "1 badge has a problem" : "\(people.count.formatted()) badges have problems", systemImage: "exclamationmark.triangle")
@@ -117,6 +120,7 @@ struct PrintDirectlySheet: View {
                         note(model.card.noStripeReason ?? "Each card’s stripe is written as it prints, if there’s a stripe encoder in the printer.")
                     }
                 }
+                if model.station.isRelevant { DirectStationRows(model: model) }
                 CardPrinterAdvice(model: model.card)
             }
         }

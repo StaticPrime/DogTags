@@ -16,6 +16,8 @@ final class PrintDirectlyModel {
     let problems: ProblemCheck
     /// For Printer Doctor's test card, which is nobody's badge.
     let isTestCard: Bool
+    /// Whether each card's chip is written in the printer first, and with which reader.
+    let station: DirectStationChoice
     var copies = 1
 
     /// The printer picked, by id: somebody's choice, or the one it settled on.
@@ -35,8 +37,11 @@ final class PrintDirectlyModel {
         card.redesign = redesign
         problems = ProblemCheck(run: run)
         isTestCard = redesign != nil
+        station = DirectStationChoice(run: run)
         choice = pages.badges
         expected = printer?.id ?? DirectPreferences.printer
+        station.choose(run.records(choice))
+        station.changed = { [weak self] in self?.useCard() }
     }
 
     var run: BadgeRun { card.run }
@@ -48,6 +53,7 @@ final class PrintDirectlyModel {
         guard !isOpen else { return }
         isOpen = true
         finder.look()
+        station.open()
         follow()
         guard expected != nil else { return }
         Task { [weak self] in
@@ -62,6 +68,7 @@ final class PrintDirectlyModel {
         isOpen = false
         watch.stop()
         problems.stop()
+        station.close()
         finder.stop()
     }
 
@@ -89,7 +96,8 @@ final class PrintDirectlyModel {
         card.use(printer.map { CardPrinters.Printer(queue: Self.queue(of: $0), profile: $0.profile) })
         writesStripe = !DirectPreferences.leavesStripe(printerID ?? "")
         problems.leavesStripes = !writesStripe
-        let printing = ProblemCheck.Printing(dotsPerInch: printer?.profile.match?.model?.dotsPerInch, stripes: stripeLimits)
+        station.use(printer, driver: driver)
+        let printing = ProblemCheck.Printing(dotsPerInch: printer?.profile.match?.model?.dotsPerInch, stripes: stripeLimits, chipNumber: station.sample)
         if problems.printing != printing { problems.printing = printing }
         problems.check(run.records(choice))
     }
@@ -139,6 +147,7 @@ final class PrintDirectlyModel {
             card.pages.badges = choice
             card.pages.pagesChanged?()
             problems.check(run.records(choice))
+            station.choose(run.records(choice))
         }
     }
 
@@ -178,7 +187,7 @@ final class PrintDirectlyModel {
 
     /// How many badges print, a card each.
     var badgeCount: Int { max(run.records(choice).count, choice == .design ? 1 : 0) }
-    var cardCount: Int { badgeCount * copies }
+    var cardCount: Int { badgeCount * cardCopies }
 
     var peopleWithProblems: [PersonProblems]? {
         let records = run.records(choice)
@@ -227,7 +236,7 @@ final class PrintDirectlyModel {
         }
     }
 
-    var canPrint: Bool { badgeCount > 0 && maker != nil }
+    var canPrint: Bool { badgeCount > 0 && maker != nil && stationProblem == nil }
 
     /// What will print, in a few words.
     var summary: String {
@@ -252,13 +261,23 @@ final class PrintDirectlyModel {
 
 /// What Print Directly keeps on this Mac for next time.
 enum DirectPreferences {
-    private static let printerKey = "DirectPrinter", stripeKey = "DirectWithoutStripe"
+    private static let printerKey = "DirectPrinter", stripeKey = "DirectWithoutStripe", readerKey = "DirectReaders"
     private static var store: UserDefaults { PrinterRegistry.shared.store }
 
     /// The printer used last, by id.
     static var printer: String? {
         get { store.string(forKey: printerKey) }
         set { store.set(newValue, forKey: printerKey) }
+    }
+
+    /// The reader somebody said is the one in a printer, by name.
+    static func reader(in printer: String) -> String? { (store.dictionary(forKey: readerKey) as? [String: String])?[printer] }
+
+    static func setReader(_ name: String, in printer: String) {
+        var readers = store.dictionary(forKey: readerKey) as? [String: String] ?? [:]
+        guard readers[printer] != name else { return }
+        readers[printer] = name
+        store.set(readers, forKey: readerKey)
     }
 
     /// Whether stripes are left alone on a printer that could write them.

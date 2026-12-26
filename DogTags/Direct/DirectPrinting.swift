@@ -17,6 +17,8 @@ final class DirectProgress {
         case lost(String)
         /// Every card has been sent, and the last one is still coming out.
         case finishing
+        /// A card is on its way to the reader in the printer, is there, or is put out with nothing printed on it.
+        case takingCard, readingChip, writingChip, puttingOut
     }
 
     let title: String
@@ -24,8 +26,10 @@ final class DirectProgress {
     /// How many cards there are in this pass, and how many have been sent.
     let total: Int
     fileprivate(set) var sent = 0
+    /// How many weren't printed, as their chips couldn't be written.
+    fileprivate(set) var passedOver = 0
     /// Whether there's nothing left to send, only the last card to wait for.
-    var isAllSent: Bool { sent >= total && !isSending }
+    var isAllSent: Bool { sent + passedOver >= total && !isSending }
     /// Whose card is printing; empty for a card that's nobody's.
     fileprivate(set) var name = ""
     fileprivate(set) var state = State.connecting
@@ -93,7 +97,7 @@ final class DirectPrinting {
     private let maker: DirectCardMaker
     private let finder: any DirectPrinterFinding
     /// Nobody, for a card that's nobody's.
-    private let records: [BadgeRecord]
+    private var records: [BadgeRecord]
     private let names: [String]
     private let copies: Int
     /// Whether a key the codes are signed with has gone, and what to do about it: false to stop.
@@ -103,6 +107,8 @@ final class DirectPrinting {
     private let askAboutCard: () async -> Bool
     /// Told as each card has been sent.
     private let cardSent: () -> Void
+    /// Writes each card's chip in the printer first; nil to leave them alone.
+    private let station: DirectStation?
 
     private var connection: (any DirectConnection)?
     private var making: [Int: Task<Data, any Error>] = [:]
@@ -116,8 +122,8 @@ final class DirectPrinting {
     private var silences = 0
     /// Whether a card may still be in the printer that didn't come out right. The next one would print on it.
     private var mayHoldCard: Bool
-    /// What this print knows of the cards inside: nothing yet, that one has gone in since, or that none is there.
-    private enum Inside { case unsure, sent, empty }
+    /// What this print knows of the cards inside: nothing yet, that one has gone in since, that none is there, or that one was taken to the reader.
+    private enum Inside { case unsure, sent, empty, atReader }
     private var inside = Inside.unsure
 
     /// Whether the printer had stopped when it was last asked, and not only to cool down.
@@ -137,7 +143,7 @@ final class DirectPrinting {
 
     init(_ progress: DirectProgress, to printer: DirectPrinter, maker: DirectCardMaker, records: [BadgeRecord], names: [String], copies: Int,
          finder: any DirectPrinterFinding, codes: SignedCodeWatch?, askAboutCodes: @escaping () async -> Bool,
-         askAboutCard: @escaping () async -> Bool, cardSent: @escaping () -> Void) {
+         askAboutCard: @escaping () async -> Bool, cardSent: @escaping () -> Void, station: DirectStation? = nil) {
         self.progress = progress
         self.printer = printer
         self.maker = maker
@@ -150,6 +156,7 @@ final class DirectPrinting {
         self.askAboutCard = askAboutCard
         mayHoldCard = DirectReach.mayHoldCard(printer, among: finder.printers)
         self.cardSent = cardSent
+        self.station = station
     }
 
     /// Prints some sides of the cards at these places, in this order. When cards are `waiting` for it, a printer that can't be reached is
@@ -158,6 +165,7 @@ final class DirectPrinting {
         let outcome = await print(places, sides: sides, waiting: waiting)
         doubtful.formUnion(sentAnyway)
         dropCards()
+        await station?.finish(for: self)
         await letGo()
         if mayHoldCard { DirectReach.noteCard(in: printer) }
         return outcome
@@ -172,6 +180,10 @@ final class DirectPrinting {
                 }
                 hasBegun = false
                 nextTurned = waiting && places.count > 1 ? place : nil
+                if let station {
+                    if let outcome = await print(place, sides: sides, with: station, next: index + 1 < places.count ? places[index + 1] : nil) { return outcome }
+                    continue
+                }
                 do {
                     guard await isReady(), let job = try await job(place, sides: sides), !progress.isStopping else { return .canceled }
                     if index + 1 < places.count { make(places[index + 1], sides: sides) }
@@ -446,7 +458,7 @@ final class DirectPrinting {
         case .sent: if problems.isEmpty || problems.contains(where: \.canLeaveACard) { noteLeftInside() }
         // From a print before this one, that nobody waited for.
         case .unsure: if problems.contains(.cardStuck) { mayHoldCard = true }
-        case .empty: break
+        case .empty, .atReader: break
         }
         if let whose = whoseIsNext(problems) { words.append(whose) }
         guard progress.state != .stopped(words) else { return }
@@ -524,6 +536,150 @@ final class DirectPrinting {
         guard let window = NSApp.keyWindow ?? NSApp.mainWindow else { return }
         NSAccessibility.post(element: window, notification: .announcementRequested, userInfo: [.announcement: words, .priority: NSAccessibilityPriorityLevel.high.rawValue])
     }
+}
+
+// MARK: - With a chip
+
+extension DirectPrinting {
+    /// Writes somebody's chip in the printer, and then prints on that card. Nil once the print can go on with the next one.
+    private func print(_ place: Int, sides: [SideKind], with station: DirectStation, next: Int?) async -> Outcome? {
+        guard await isReady() else { return .canceled }
+        progress.name = names.indices.contains(place) ? names[place] : ""
+        do {
+            // What can go wrong with the picture does before there's a card waiting for it, unless the chip's number is in it.
+            if codes?.hasLostAKey == true || !station.printsNumber {
+                guard try await job(place, sides: sides) != nil, !progress.isStopping else { return .canceled }
+            }
+        } catch {
+            return .failed(place: place, why: DirectReach.words(for: error))
+        }
+        if station.printsNumber { making[place] = nil }
+
+        switch await station.write(place, for: self) {
+        case .written: break
+        case .canceled:
+            progress.isSending = false
+            return .canceled
+        case let .refused(why, goesOn):
+            progress.isSending = false
+            guard goesOn else { return .failed(place: place, why: why) }
+            progress.passedOver += 1
+            return nil
+        }
+
+        // From here the card has its print, whatever is asked, unless it's to stop at once: it's written, and somebody's.
+        if records.indices.contains(place) { records[place] = station.records[place] }
+        if let next, !station.printsNumber { make(next, sides: sides) }
+        var isOnItsWay = false
+        do {
+            guard !progress.stopsNow, let job = try await job(place, sides: sides), !progress.stopsNow else {
+                progress.isSending = false
+                station.notPrinted(place)
+                return .canceled
+            }
+            if let why = await station.whyNotPrinted() {
+                progress.isSending = false
+                station.notPrinted(place)
+                return .failed(place: place, why: why)
+            }
+            isOnItsWay = true
+            try await send(job, tracks: maker.writesStripe(with: sides) ? maker.sharedTracks ?? [] : [])
+        } catch {
+            progress.isSending = false
+            if isOnItsWay, hasBegun || progress.stopsNow {
+                (cutShort, mayHoldCard) = (place, true)
+                station.cutOff(place)
+            } else {
+                // Still at the reader, with nothing of its print.
+                inside = .atReader
+                station.notPrinted(place)
+            }
+            return progress.stopsNow ? .canceled : .failed(place: place, why: DirectReach.words(for: error))
+        }
+        // It comes out by itself at the end of its print.
+        mayHoldCard = false
+        DirectReach.noteEmpty(printer, among: finder.printers)
+        station.sent(place)
+        if isStopped { sentAnyway.formUnion([last ?? place, place]) }
+        last = place
+        sent[place, default: 0] += 1
+        progress.sent += 1
+        cardSent()
+        return nil
+    }
+
+    // MARK: What the station asks of the printer
+
+    /// Whether the printer says how it is.
+    func isHeard() async -> Bool {
+        guard connection?.hearsAnswers != false, !maker.driver.questions.isEmpty else { return false }
+        if progress.hasAnswered, silences == 0 { return true }
+        for _ in 0..<3 {
+            guard !progress.isStopping, let status = await ask() else { return false }
+            if status.state != .unknown {
+                (progress.hasAnswered, silences) = (true, 0)
+                return true
+            }
+            await rest(Self.pace.stopped)
+        }
+        return false
+    }
+
+    /// Notes that a card is about to be taken to the reader. It's one that may be left inside from now on, even if DogTags is quit.
+    func takesCard() {
+        (mayHoldCard, inside) = (true, .atReader)
+        DirectReach.noteCard(in: printer)
+        show(.takingCard)
+    }
+
+    /// Whether a card was taken to the reader, and nothing has printed on it nor put it out.
+    var holdsCardAtReader: Bool { mayHoldCard && inside == .atReader }
+
+    func cardIsOut() {
+        (mayHoldCard, inside) = (false, .empty)
+        DirectReach.noteEmpty(printer, among: finder.printers)
+    }
+
+    /// Something's about to be written to the card, so it's finished before the print stops.
+    func beginsCard() { progress.isSending = true }
+
+    /// Tells the printer to do something that does no harm twice. False when it can't be told.
+    func tell(_ command: Data) async -> Bool {
+        for _ in 0..<2 {
+            if connection == nil { try? await connect() }
+            guard let connection else { continue }
+            let telling = Task.detached { try await connection.send(command, sent: nil) }
+            if case .success = await DirectReach.within(.seconds(20), { await telling.result }) { return true }
+            telling.cancel()
+            // It may have let go of DogTags since it was last spoken to.
+            await letGo()
+        }
+        return false
+    }
+
+    /// How the printer is; nil while it can't be reached, which is said.
+    func look() async -> DirectStatus? { await ask() }
+
+    func show(_ state: DirectProgress.State) {
+        progress.offersToGoOn = false
+        if progress.state != state { progress.state = state }
+    }
+
+    /// Says what the printer needs before it can bring a card. The card before was done already, so there's nothing to look at on that one.
+    func showStopped(by problems: [DirectProblem]) {
+        let known = doubtful
+        stopped(by: problems)
+        doubtful = known
+        progress.offersToGoOn = true
+    }
+
+    /// Whether somebody has said to go on whatever the printer says, once.
+    func takesGoingOn() -> Bool {
+        defer { progress.goesOn = false }
+        return progress.goesOn
+    }
+
+    func rest(_ time: Duration) async { await pause(time) }
 }
 
 private extension DirectProblem {

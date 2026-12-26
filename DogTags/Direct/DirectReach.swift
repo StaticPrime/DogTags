@@ -141,6 +141,9 @@ enum DirectReach {
         left.mayBeIn(printer.id, model: model(of: printer), others: others(than: printer, among: printers))
     }
 
+    /// Whether one was left in this very printer, by its id.
+    static func isKnownToHoldCard(_ id: String) -> Bool { left.mayBeIn(id, model: "") }
+
     static func noteCard(in printer: DirectPrinter) { left.note(in: printer.id, model: model(of: printer)) }
 
     /// It says nothing of the others there are, or of one that's away: a card can be in that one still.

@@ -192,13 +192,17 @@ final class PrintDirectlyFlow {
         case .show: return end()
         }
         guard isOpen, let printer = model.printer, var maker = model.maker else { return showOptions() }
+        var heldBack: Set<Int> = []
+        if model.station.isOn {
+            guard let window, let held = await model.station.askWhoPrints(names: names(of: model.run.records(model.choice)), on: window) else { return showOptions() }
+            heldBack = held
+        }
         model.watch.stop()
         // Before anything's asked about it: another print could begin while the question is up, and make the answer wrong.
         guard await DirectReach.take(printer) else {
             await say("DogTags is already printing to the \(printer.name).", "Wait until that print is over, or choose another printer.")
             return showOptions()
         }
-        var heldBack: Set<Int> = []
         if maker.driver.keepsTracks, model.passes.contains(where: maker.writesStripe) {
             guard let shared = await askAboutStripes(maker, printer) else {
                 DirectReach.giveBack(printer)
@@ -211,31 +215,71 @@ final class PrintDirectlyFlow {
                 return showOptions()
             }
             maker.sharedTracks = shared.written
-            heldBack = Set(shared.gaps.map(\.place))
+            heldBack.formUnion(shared.gaps.map(\.place))
+        }
+        // Nobody left is no card at all, and not one that's nobody's.
+        guard heldBack.isEmpty || heldBack.count < model.badgeCount else {
+            DirectReach.giveBack(printer)
+            await say("None of these cards can print together.", "Some can’t have their chips written, and the others don’t have the same tracks on their magnetic stripes.")
+            return showOptions()
         }
         // The Mac sleeping would leave a print half done.
         let activity = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .idleSystemSleepDisabled], reason: "Printing badges")
         let job = DirectJob(model: model, without: heldBack, document: badgeWindow?.badgeDocument)
+        if model.station.isOn, let words = await startStation(job, printer, maker) {
+            ProcessInfo.processInfo.endActivity(activity)
+            DirectReach.giveBack(printer)
+            await say("The chips can’t be written.", words)
+            return showOptions()
+        }
         let outcome = await send(job, to: printer, with: maker)
         ProcessInfo.processInfo.endActivity(activity)
         DirectReach.giveBack(printer)
+        endStation(job)
         if !NSApp.isActive { NSApp.requestUserAttention(.informationalRequest) }
         switch outcome {
         case let .unreached(why):
             await say("DogTags couldn’t reach the \(printer.name).", why)
             showOptions()
         case .canceled where !job.hasSent && job.cutShort == nil:
+            if let words = job.wordsWithNothingSent { await say(words.title, words.detail) }
             showOptions()
         case .canceled, .failed, .done:
-            if let words = job.words(for: outcome) { await say(words.title, words.detail) }
+            if let words = job.closingWords(for: outcome) { await say(words.title, words.detail) }
+            // Another reader can be chosen there, say.
+            if job.station != nil, !job.hasSent, job.cutShort == nil { return showOptions() }
             end()
         }
+    }
+
+    /// Gets ready to write the cards' chips in the printer. Why it can't, in words; nil when it can.
+    private func startStation(_ job: DirectJob, _ printer: DirectPrinter, _ maker: DirectCardMaker) async -> String? {
+        let print = UUID()
+        do {
+            job.station = try await model.station.start(job, with: maker, mayHoldCard: DirectReach.mayHoldCard(printer, among: model.printers)) { [weak badgeWindow] number, field, record in
+                // One that's closed has nowhere to keep it.
+                guard let badgeWindow, badgeWindow.isBadgeOpen, badgeWindow.controller.keepPrintedChipNumber(number, in: field, of: record, print: print) else { return false }
+                UndoSteps.end()
+                return true
+            }
+            return nil
+        } catch {
+            return (error as? DirectStationChoice.Trouble)?.words ?? error.localizedDescription
+        }
+    }
+
+    private func endStation(_ job: DirectJob) {
+        guard let station = job.station else { return }
+        station.end()
+        EncodeCardsModel.letGo(by: station)
+        // What's changed next is a step of its own.
+        badgeWindow?.controller.stopContinuousEdit()
     }
 
     /// For a printer that may still have an earlier card's magnetic stripe: asks about cards that leave out a track another one writes, and
     /// about a track that an earlier print left there. Which cards go together, or nil when none are to print.
     private func askAboutStripes(_ maker: DirectCardMaker, _ printer: DirectPrinter) async -> SharedTracks? {
-        let records = model.run.records(model.choice), shared = await DirectStripes.shared(by: records, with: maker)
+        let records = model.station.filled(model.run.records(model.choice)), shared = await DirectStripes.shared(by: records, with: maker)
         guard isOpen, let window else { return nil }
         if !shared.gaps.isEmpty {
             guard await DirectStripes.ask(about: shared, names: names(of: records), on: window) else { return nil }
@@ -262,11 +306,17 @@ final class PrintDirectlyFlow {
         for (number, sides) in job.passes.enumerated() {
             var places = Array(0..<job.cardCount)
             if number > 0 {
-                // A front that may not have come out isn't in the stack that's turned over. Its back would go on the next card, and so on.
-                places.removeAll(where: job.doubtful.contains)
+                // A card that wasn't printed isn't turned over, and a front that may not have come out isn't in the stack either. Its back would go
+                // on the next card, and so on.
+                let blank = job.withoutFronts
+                places.removeAll { blank.contains($0) || job.doubtful.contains($0) }
                 guard !places.isEmpty else {
                     job.leaveOutBacks()
                     return .done
+                }
+                if !blank.isEmpty {
+                    let words = StationWords.turning(without: blank.sorted().map { job.names.indices.contains($0) ? job.names[$0] : "" }, count: places.count * job.copies)
+                    await say(words.title, words.detail)
                 }
                 guard let isReversed = await askForBacks(job, of: places, on: printer) else { return .canceled }
                 job.leaveOutBacks()
@@ -274,12 +324,9 @@ final class PrintDirectlyFlow {
             }
             let progress = DirectProgress(title: job.title(of: sides), printer: printer.name, total: places.count * job.copies)
             self.progress = progress
-            let printing = DirectPrinting(progress, to: printer, maker: maker, records: job.records, names: job.names, copies: job.copies, finder: model.finder,
-                                          codes: codes,
-                                          // The badge can be closed, and saved, before the next is noted.
-                                          askAboutCodes: { job.note(sides); return await self.askAboutCodes(progress) },
-                                          askAboutCard: { job.note(sides); return await self.askAboutCard(in: printer, progress) },
-                                          cardSent: { job.cardSent(sides) })
+            let printing = DirectPrinting(progress, to: printer, maker: maker, records: job.station?.records ?? job.records, names: job.names, copies: job.copies, finder: model.finder,
+                                          codes: codes, askAboutCodes: { await self.askAboutCodes(progress) }, askAboutCard: { await self.askAboutCard(in: printer, progress) },
+                                          cardSent: { job.cardSent(sides) }, station: number == 0 ? job.station : nil)
             job.printing = printing
             outcome = await show(progress) ? await printing.run(places, sides: sides, waiting: number > 0) : .canceled
             job.passEnded(sides)
@@ -381,6 +428,8 @@ final class DirectJob {
     private let printerName: String
     /// The pass under way, or the last one.
     var printing: DirectPrinting?
+    /// Writes the cards' chips in the printer; nil when they're left alone.
+    var station: DirectStation?
     /// How many copies of each card's sides have been sent, by its place.
     private var sent: [SideKind: [Int: Int]] = [:]
     /// The cards that may not have come out right.
@@ -399,7 +448,7 @@ final class DirectJob {
         names = records.map { people[$0.id] ?? "" }
         sides = model.card.sides
         passes = model.passes
-        copies = model.copies
+        copies = model.cardCopies
         isTestCard = model.isTestCard
         printerName = model.printer?.name ?? ""
         self.document = document

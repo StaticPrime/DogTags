@@ -19,7 +19,7 @@ struct DirectProgressSheet: View {
                 Text(progress.printer).font(.callout).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
             }
             VStack(alignment: .leading, spacing: 4) {
-                ProgressView(value: Double(min(progress.sent, progress.total)), total: Double(progress.total)).accessibilityLabel(progress.title)
+                ProgressView(value: Double(min(progress.sent + progress.passedOver, progress.total)), total: Double(progress.total)).accessibilityLabel(progress.title)
                 HStack(alignment: .firstTextBaseline) {
                     Text(activity).lineLimit(1).truncationMode(.middle)
                     Spacer(minLength: 12)
@@ -57,7 +57,7 @@ struct DirectProgressSheet: View {
     }
 
     /// Which card it's at, counting from 1.
-    private var place: Int { min(progress.sent + (progress.isSending ? 1 : 0), progress.total) }
+    private var place: Int { min(progress.sent + progress.passedOver + (progress.isSending ? 1 : 0), progress.total) }
 
     private var activity: String {
         let card = progress.name.isEmpty ? "The card" : "\(progress.name)’s card"
@@ -69,6 +69,10 @@ struct DirectProgressSheet: View {
         case .stopped: "The printer has stopped"
         case .lost: "Trying to reach the printer again…"
         case .finishing: "The last card is coming out…"
+        case .takingCard: "Bringing \(progress.name.isEmpty ? "a card" : card) to the reader…"
+        case .readingChip: "Reading \(progress.name.isEmpty ? "the chip" : "\(progress.name)’s chip")…"
+        case .writingChip: "Writing \(progress.name.isEmpty ? "the chip" : "\(progress.name)’s chip")…"
+        case .puttingOut: "Putting the card out…"
         }
     }
 
