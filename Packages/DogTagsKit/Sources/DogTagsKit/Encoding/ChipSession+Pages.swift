@@ -43,7 +43,10 @@ extension ChipSession {
 
         var tail: [UInt8] = []
         func readTail(of chip: PagedChip) async throws {
-            if let page = chip.lockPage { tail = try await ifAnswered { try await pages(page, count: 4) } ?? [] }
+            guard let page = chip.lockPage else { return }
+            tail = try await ifAnswered { try await pages(page, count: 4) } ?? []
+            // Settings that a password keeps from being read come back as the chip's first pages. What takes a password starts at them, then.
+            if chip.locks != .ultralightC, tail.count >= 16, tail[4..<8] == head[0..<4] { tail.replaceSubrange(4..<16, with: [0, 0, 0, UInt8(page + 1)] + [UInt8](repeating: 0, count: 8)) }
         }
         /// The chip its name says it is, or else it says itself, or else it must be.
         func ask(orElse usual: PagedChip) async throws -> PagedChip.Version {
@@ -52,7 +55,7 @@ extension ChipSession {
         }
         var version: PagedChip.Version?
         switch claimed {
-        case _ where isNew: version = try await ask(orElse: .ultralight)
+        case _ where isNew: version = try await newChip(named, startingWith: Array(head[0..<4]))
         case PagedChip.ntag216.messageBytes: version = .known(.ntag216)
         case PagedChip.ntag215.messageBytes: version = .known(.ntag215)
         case PagedChip.ntag213.messageBytes:
@@ -78,6 +81,28 @@ extension ChipSession {
         card.start = isNew ? 0 : ChipMessageArea.start(in: area)
         card.openPages = Set((PagedCard.settingsPage..<PagedCard.firstPage + card.bytes / 4).filter { !chip.isClosed($0, head: head, tail: tail) })
         return card
+    }
+
+    /// Which chip one is that was never set up for messages. How much room it has is written on it once, for good, so that's never guessed:
+    /// one that can't be told isn't written to.
+    ///
+    /// Reading goes on from a chip's first page after its last, which shows where it ends. That asks nothing an old chip doesn't know, and for
+    /// no page that isn't there.
+    private func newChip(_ named: PagedChip?, startingWith first: [UInt8]) async throws -> PagedChip.Version {
+        for chip in PagedChip.all where first.contains(where: { $0 != 0 }) {
+            guard let end = try await ifAnswered({ try await exchange(ReaderCommand.read(chip.readableCount - 3, count: 16)) }) else { break }
+            if end.isDone, end.data.count >= 16 {
+                if end.data[12..<16].elementsEqual(first) { return .known(chip) }
+                continue
+            }
+            // A reader that gives a page at a time doesn't show it. Only the smallest has no page after its sixteenth.
+            if end.isDone || end.status == 0x6700, try await ifAnswered({ try await pages(15, count: 1) }) != nil, try await ifAnswered({ try await pages(16, count: 1) }) == nil {
+                return .known(.ultralight)
+            }
+            break
+        }
+        if let named { return .known(named) }
+        return try await askVersion() ?? .other(nil)
     }
 
     /// Asks the chip what it is, through a reader that hands questions on; nil when it or the reader can't say.

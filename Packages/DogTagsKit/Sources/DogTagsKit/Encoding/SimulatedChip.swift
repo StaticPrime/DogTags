@@ -199,8 +199,7 @@ public actor SimulatedChip: ChipChannel {
     private func readPages(_ page: Int, _ count: UInt8) -> [UInt8] {
         guard let chip else { return Self.unknown }
         guard count <= 16 else { return [0x6C, 0x10] }
-        // An Ultralight C's last pages have its secret, which nobody can read.
-        let pageCount = chip == .ultralightC ? 44 : chip.pageCount
+        let pageCount = chip.readableCount
         guard page < pageCount else { return Self.failed }
         // Reading past the end goes on from the start.
         let bytes = (page..<page + 4).flatMap { bytes(ofPage: $0 % pageCount) }

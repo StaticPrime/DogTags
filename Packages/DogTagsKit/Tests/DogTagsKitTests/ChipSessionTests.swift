@@ -64,14 +64,13 @@ import Testing
             #expect(S.words(await card.messages) == ["text \(words)"])
             return reading
         }
-        let canAsk = reader != .simple
         #expect(try await reading(.ultralightC, [0xE1, 0x10, 0x12, 0]).room == 142)
-        #expect(try await reading(.ultralightC).room == 46)
+        #expect(try await reading(.ultralightC).room == 142)
         #expect(try await reading(.ultralightC, name: 0x3A).room == 142)
         #expect(try await reading(.ultralightSmall).room == 46)
-        #expect(try await reading(.ultralightLarge).room == (canAsk ? 126 : 46))
+        #expect(try await reading(.ultralightLarge).room == 126)
         #expect(try await reading(.ultralightLarge, [0xE1, 0x10, 0x10, 0]).room == 126)
-        #expect(try await reading(.ntag215, [0, 0, 0, 0]) == ChipReading(kind: canAsk ? .ntag215 : .ultralight, number: S.number, room: canAsk ? 492 : 46))
+        #expect(try await reading(.ntag215, [0, 0, 0, 0]) == ChipReading(kind: .ntag215, number: S.number, room: 492))
     }
 
     @Test func whatAChipSaysOfItselfIsRead() {

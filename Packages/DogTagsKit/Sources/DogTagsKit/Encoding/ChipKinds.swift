@@ -88,6 +88,12 @@ struct PagedChip: Hashable, Sendable {
     static let ntag215 = PagedChip(kind: .ntag215, pageCount: 135, messageBytes: 496, lockPage: 130, locks: .every(16))
     static let ntag216 = PagedChip(kind: .ntag216, pageCount: 231, messageBytes: 872, lockPage: 226, locks: .every(16))
 
+    /// Every one there is here, from the smallest.
+    static let all = [ultralight, ultralightSmall, ultralightLarge, ultralightC, ntag213, ntag215, ntag216]
+
+    /// How many pages can be read, which is all but an Ultralight C's last four: they have its secret. Reading goes on from the first after them.
+    var readableCount: Int { locks == .ultralightC ? pageCount - 4 : pageCount }
+
     /// Whether a page can't be written, going by the card's first 16 bytes and the 16 from `lockPage`: it's locked for good, or it
     /// takes a password.
     func isClosed(_ page: Int, head: [UInt8], tail: [UInt8]) -> Bool {
@@ -120,7 +126,8 @@ struct PagedChip: Hashable, Sendable {
             case (4, 2, 0x0F): self = .known(.ntag213)
             case (4, 2, 0x11): self = .known(.ntag215)
             case (4, 2, 0x13): self = .known(.ntag216)
-            case (3, _, 0x0B): self = .known(.ultralightSmall)
+            // The Ultralight Nano says the same of its size, and has less. It's the second of its kind.
+            case (3, _, 0x0B) where answer[4] == 1: self = .known(.ultralightSmall)
             case (3, _, 0x0E): self = .known(.ultralightLarge)
             case (4, _, _): self = .other("NTAG")
             default: self = .other(nil)
