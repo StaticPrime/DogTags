@@ -212,7 +212,6 @@ final class EncodeCardsModel {
             : records.enumerated().map { Person(id: $0, record: $1, name: CodeAnswer.shown(names[$1.id] ?? "")) }
         owners = [:]
         if let field = numberField { numbers = Dictionary(data.records.filter { !$0[field.id].isEmpty }.map { ($0[field.id].uppercased(), $0.id) }) { first, _ in first } }
-        last = nil
         await go()
     }
 
@@ -233,6 +232,7 @@ final class EncodeCardsModel {
         isStarting = true
         defer { isStarting = false }
         startProblem = nil
+        last = nil
         let encoding: ChipEncoding
         do {
             encoding = try await ChipEncoding(run.design, context: run.context, keys: keys, readers: readers)
@@ -393,7 +393,7 @@ final class EncodeCardsModel {
 
     /// Stops a card that's somebody else's from being written over, before anything is.
     private func refuseAnothers(_ reading: ChipReading, _ number: String?, for index: Int) throws {
-        if let bytes = reading.number, let owner = owners[bytes], owner != index { throw CardIsTaken(name: people[owner].name ?? "another person", isJustDone: true) }
+        if let bytes = reading.number, let owner = owners[bytes], owner != index { throw CardIsTaken(name: people[owner].name, isJustDone: true) }
         guard let number, let owner = numbers[number.uppercased()], owner != people[index].record?.id, let record = data.record(id: owner) else { return }
         throw CardIsTaken(name: CodeAnswer.shown(data.title(of: record, context: run.context)), isJustDone: false)
     }

@@ -33,6 +33,7 @@ extension ChipsCheck {
         await checkTwoBatches()
         await checkQuickHands()
         await checkTakenNumbers()
+        await checkDoneAgain()
     }
 
     /// The Keychain can wait on somebody for as long as they like, and the sheet can be gone by the time it answers.
@@ -129,6 +130,40 @@ extension ChipsCheck {
         check("a number's taken out of somebody's record however it's written there", number(bench, 1) == "04C3000000000C" && number(bench, 2).isEmpty, "\((0..<4).map { number(bench, $0) })")
         bench.controller.keepChipNumber("04D4000000000D", in: field, of: records[3].id, takingFrom: [records[1].id])
         check("and another number is left there", number(bench, 1) == "04C3000000000C" && number(bench, 3) == "04D4000000000D")
+    }
+
+    private static func checkDoneAgain() async {
+        let desk = CheckDesk("Desk Reader"), model = await model(design())
+        defer { desk.putAway() }
+        await begin(model)
+        for person in 0..<4 {
+            _ = await isAt(model, person, .waiting)
+            if person == 0 { model.skip() } else {
+                desk.put(CheckCard(cards[person]))
+                _ = await isAt(model, person, .done)
+                desk.takeAway()
+            }
+        }
+        check("everybody but the first is done", await wait(10, until: { model.phase == .finished }) && model.undone.map(\.id) == [0], "\(model.people.map(\.outcome))")
+        await begin(model, again: true)
+        _ = await isAt(model, 0, .waiting)
+        check("nobody from before is offered to be done again in place of the first", !model.canDoAgain && model.againName == nil, model.againName ?? "nil")
+        model.again()
+        try? await Task.sleep(for: .milliseconds(100))
+        check("and whoever's done stays done", model.undone.map(\.id) == [0], "\(model.people.map(\.outcome))")
+        model.close()
+
+        // Cards that are the same for everybody aren't anybody's.
+        let same = await self.model(design([]) { recipe, _ in recipe = ChipRecipe(messages: [ChipMessage(words: "https://example.com/visit")]) }), card = CheckCard(cards[0])
+        same.copies = 2
+        await begin(same)
+        desk.put(card)
+        _ = await isAt(same, 0, .done)
+        desk.takeAway()
+        _ = await isAt(same, 1, .waiting)
+        desk.put(card)
+        check("a card that's put down twice is said to be done, and not to be somebody's", await says(same, "This card is done already.") && !same.title.contains("person"), same.title)
+        same.close()
     }
 }
 

@@ -268,7 +268,7 @@ enum ChipsCheck {
         let errors: [any Error] = [ChipError.cardGone, ChipError.wrongKind(.classic1K), ChipError.wrongKind(.other(nil)), ChipError.tooLong(count: 200, most: 137), ChipError.badLink("It’s empty."), ChipError.sectorsOverlap(2), ChipError.messagesAndSectors,
                                    ChipError.sectorTooLong(sector: 2, count: 60, most: 48), ChipError.badSector(20), ChipError.wrongKey(sector: 3), ChipError.missingKey("Front Door"), ChipError.isLocked, ChipError.notKept,
                                    ChipError.refused(0x6300), ChipReaderError.inUse, ChipReaderError.noReader, ChipEncodingError.noNumber, ChipEncodingError.words(.badLink("It’s empty.")), SectorKeyProblem(KeyStoreError.locked),
-                                   CardIsTaken(name: "Bo Chen", isJustDone: true), CardIsTaken(name: "Bo Chen", isJustDone: false), CocoaError(.fileNoSuchFile)]
+                                   CardIsTaken(name: "Bo Chen", isJustDone: true), CardIsTaken(name: "Bo Chen", isJustDone: false), CardIsTaken(name: nil, isJustDone: true), CocoaError(.fileNoSuchFile)]
         var said = Set<String>()
         for error in errors {
             let problem = EncodeWords.problem(error, for: "Ana Silva"), nobody = EncodeWords.problem(error, for: nil)

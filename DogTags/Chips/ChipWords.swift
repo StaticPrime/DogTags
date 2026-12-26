@@ -68,8 +68,8 @@ struct EncodeProblem: Equatable {
 
 /// The card somebody put down is another person's.
 struct CardIsTaken: Error, Equatable {
-    /// Whose.
-    var name: String
+    /// Whose; nil for a card that's the same for everybody.
+    var name: String?
     /// Whether it was done in this batch, rather than known by the number in their record.
     var isJustDone: Bool
 }
@@ -82,10 +82,12 @@ enum EncodeWords {
         let whose = name.map { "\($0)’s" } ?? "the"
         switch error {
         case let error as CardIsTaken where error.isJustDone:
-            return EncodeProblem(title: "This is \(error.name)’s card, which is done.", detail: "Take it away, and put \(whose) card on the reader.", way: .giveCard)
+            guard let owner = error.name else { return EncodeProblem(title: "This card is done already.", detail: "Take it away, and put another on the reader.", way: .giveCard) }
+            return EncodeProblem(title: "This is \(owner)’s card, which is done.", detail: "Take it away, and put \(whose) card on the reader.", way: .giveCard)
         case let error as CardIsTaken:
-            return EncodeProblem(title: "This card is \(error.name)’s, going by the number in their record.",
-                                 detail: "Take it away, and put \(whose) card on the reader. If you use it anyway, the number is taken out of \(error.name)’s record.", way: .giveCard)
+            let owner = error.name ?? "somebody else"
+            return EncodeProblem(title: "This card is \(owner)’s, going by the number in their record.",
+                                 detail: "Take it away, and put \(whose) card on the reader. If you use it anyway, the number is taken out of \(owner)’s record.", way: .giveCard)
         case ChipReaderError.inUse:
             return EncodeProblem(title: "Another app is using the card.", detail: "Wait until it’s done, or quit it, then try again.", way: .tryAgain)
         case ChipReaderError.noReader:
