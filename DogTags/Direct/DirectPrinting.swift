@@ -257,7 +257,8 @@ final class DirectPrinting {
             if let result = await ending.value(within: .milliseconds(200)) { return try result.get() }
             if progress.stopsNow {
                 sending.cancel()
-                _ = await ending.value(within: Self.pace.lettingGo)
+                // It can have had all of the card by then, and prints it.
+                if case .success = await ending.value(within: Self.pace.lettingGo) { return }
                 throw CancellationError()
             }
             let isStalled = taken.idle > Self.pace.stalled

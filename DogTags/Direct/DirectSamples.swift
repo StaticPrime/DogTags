@@ -215,6 +215,8 @@ nonisolated final class HeronPrinter: @unchecked Sendable {
     var isGone = false
     /// Whether it stops taking anything, after some of a card.
     var isStuck = false
+    /// Whether it has all of a card by the time it's called off, and prints it.
+    var finishesAnyway = false
     /// Why the card with this number, counting from 1, goes wrong halfway.
     var fails: (card: Int, error: DirectError)?
     /// Whether what it's sent is kept, and read. A thousand cards would fill the memory.
@@ -309,6 +311,7 @@ nonisolated final class HeronPrinter: @unchecked Sendable {
             do {
                 while printer.isStuck { try await Task.sleep(for: .milliseconds(5)) }
             } catch {
+                if printer.finishesAnyway { return printer.take(data) }
                 printer.holdsCard = true
                 throw error
             }

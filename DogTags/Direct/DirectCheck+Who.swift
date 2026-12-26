@@ -11,6 +11,7 @@ extension DirectCheck {
         await checkLostOnTheWay()
         await checkFrontsLost()
         await checkSilentForAWhile()
+        await checkStoppedTooLate()
     }
 
     /// Whether something's said, and soon: all of it is a matter of moments here.
@@ -107,6 +108,24 @@ extension DirectCheck {
         check("silent for four cards: whose it was", await soon(bench, "Look at \(PrintBench.name(4))’s card before you use it"), bench.words)
         if bench.sheet != nil { _ = await bench.press("OK") }
         check("silent for four cards: everybody's was sent", await bench.isOver() && fronts(bench) == Array(0..<8), "\(fronts(bench))")
+        bench.close()
+    }
+
+    // MARK: Stop Now, too late
+
+    /// The card had all gone by the time it was called off. It's printed, so it isn't to be printed again.
+    private static func checkStoppedTooLate() async {
+        let bench = Bench(DirectSamples.badge(people: 3))
+        bench.printer.cardCame = { [printer = bench.printer] in if $0 == 1 { printer.isStuck = true } }
+        bench.printer.finishesAnyway = true
+        _ = await all(bench.open(), bench.print(), soon(bench, "\(PrintBench.name(1))’s card is printing"), bench.press("Cancel"))
+        check("Stop Now, too late: canceled", await all(bench.press("Stop Now"), soon(bench, "Printing was canceled.")), bench.words)
+        check("Stop Now, too late: two came", fronts(bench) == [0, 1], "\(fronts(bench))")
+        check("Stop Now, too late: both count as sent", bench.words.contains("\(PrintBench.name(0)) and \(PrintBench.name(1)) were already sent") && !bench.words.contains("cut off"), bench.words)
+        check("Stop Now, too late: and are in the history", noted(bench) == Set((0..<2).map { "\(PrintBench.name($0)) front+back 1" }), "\(noted(bench))")
+        (bench.printer.cardCame, bench.printer.isStuck, bench.printer.finishesAnyway) = (nil, false, false)
+        _ = await bench.press("OK")
+        check("Stop Now, too late: it's over", await bench.isOver())
         bench.close()
     }
 }
