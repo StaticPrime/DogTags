@@ -192,10 +192,10 @@ extension DirectCheck {
         design.chip?.messages[0].words = "{Note}"
         for index in [0, 2] { design.data.records[index][note.id] = "Card \(String(format: "%04d", index + 1))" }
         bench = ChipBench(design, cards: deal(3))
-        // The empty field is a problem by itself, wherever its words go, and that's asked about before.
-        check("nothing to write: it's said first", await all(bench.start(), bench.print(), bench.press("Print Anyway"), bench.says("1 of these 3 cards can’t be written.", "\(PrintBench.name(1)): There’s nothing to write for them")), bench.words)
+        // The empty field is a problem by itself, wherever its words go. It's their only one, so they're asked about once.
+        check("nothing to write: it's said first", await all(bench.start(), bench.print(), bench.says("1 of these 3 cards can’t be written.", "\(PrintBench.name(1)): There’s nothing to write for them")), bench.words)
         check("nothing to write: Cancel goes back", await all(bench.press("Cancel"), bench.says("Badges"), bench.printer.taken == 0), bench.words)
-        check("nothing to write: the others print", await all(bench.print(), bench.press("Print Anyway"), bench.press("Print the Other 2"), bench.isOver(), people("nothing to write", bench) == [0, 2]), bench.words)
+        check("nothing to write: the others print", await all(bench.print(), bench.press("Print the Other 2"), bench.isOver(), people("nothing to write", bench) == [0, 2]), bench.words)
         bench.close()
 
         // Only the one with nothing to write has something on another track. That one doesn't print, so the others lack nothing.

@@ -131,11 +131,19 @@ final class DirectStationChoice {
 
     // MARK: Going
 
+    /// How everybody's chips come out, once that's known.
+    private func wholeOutlook() async -> StationOutlook? {
+        looking?.cancel()
+        if outlook == nil { outlook = await StationOutlook.look(at: records, with: people) }
+        return outlook
+    }
+
+    /// The people `askWhoPrints` is about to ask about, by their places: whatever else is wrong with their cards doesn't matter.
+    func whoIsHeldBack() async -> Set<Int> { isOn ? await wholeOutlook()?.heldBack ?? [] : [] }
+
     /// Asks about the people whose chips can't be written. Whose cards don't print, by their places; nil to go back.
     func askWhoPrints(names: [String], on window: NSWindow) async -> Set<Int>? {
-        looking?.cancel()
-        guard let outlook = if let outlook { outlook } else { await StationOutlook.look(at: records, with: people) } else { return nil }
-        self.outlook = outlook
+        guard let outlook = await wholeOutlook() else { return nil }
         guard !outlook.heldBack.isEmpty else { return [] }
         return await StationWords.ask(about: outlook, names: names, on: window) ? outlook.heldBack : nil
     }

@@ -166,12 +166,15 @@ final class PrintDirectlyFlow {
         closeSheet()
         Task {
             await window?.waitForSheets()
-            if let badgeWindow, let codes {
+            let heldBack = await model.station.whoIsHeldBack(), everybody = model.run.records(model.choice)
+            let records = everybody.enumerated().filter { !heldBack.contains($0.offset) }.map(\.element)
+            // With nobody left, all there's to ask about is their chips.
+            if let badgeWindow, let codes, !records.isEmpty || everybody.isEmpty {
                 // What was found while the options were up can be from before a key went.
                 let problems = codes.hasLostAKey ? ProblemCheck(run: model.run, printing: model.problems.printing) : model.problems
                 problems.leavesStripes = model.problems.leavesStripes
                 codes.startAgain()
-                switch await badgeWindow.askAboutProblems(of: model.run.records(model.choice), on: model.card.sides, found: problems) {
+                switch await badgeWindow.askAboutProblems(of: records, on: model.card.sides, found: problems) {
                 case .goOn: break
                 case .cancel: return showOptions()
                 case .show: return end()
