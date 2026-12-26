@@ -204,7 +204,7 @@ final class PrintDirectlyFlow {
             return showOptions()
         }
         if maker.driver.keepsTracks, model.passes.contains(where: maker.writesStripe) {
-            guard let shared = await askAboutStripes(maker, printer) else {
+            guard let (shared, gaps) = await askAboutStripes(maker, printer, without: heldBack) else {
                 DirectReach.giveBack(printer)
                 return showOptions()
             }
@@ -215,7 +215,7 @@ final class PrintDirectlyFlow {
                 return showOptions()
             }
             maker.sharedTracks = shared.written
-            heldBack.formUnion(shared.gaps.map(\.place))
+            heldBack.formUnion(gaps)
         }
         // Nobody left is no card at all, and not one that's nobody's.
         guard heldBack.isEmpty || heldBack.count < model.badgeCount else {
@@ -277,16 +277,18 @@ final class PrintDirectlyFlow {
     }
 
     /// For a printer that may still have an earlier card's magnetic stripe: asks about cards that leave out a track another one writes, and
-    /// about a track that an earlier print left there. Which cards go together, or nil when none are to print.
-    private func askAboutStripes(_ maker: DirectCardMaker, _ printer: DirectPrinter) async -> SharedTracks? {
-        let records = model.station.filled(model.run.records(model.choice)), shared = await DirectStripes.shared(by: records, with: maker)
+    /// about a track that an earlier print left there. Which cards go together, and the places of those that don't, or nil when none are to
+    /// print. The ones that are `heldBack` already don't count: what they'd write isn't in the printer.
+    private func askAboutStripes(_ maker: DirectCardMaker, _ printer: DirectPrinter, without heldBack: Set<Int>) async -> (shared: SharedTracks, gaps: [Int])? {
+        let everybody = model.station.filled(model.run.records(model.choice)), places = everybody.indices.filter { !heldBack.contains($0) }
+        let records = places.map { everybody[$0] }, shared = await DirectStripes.shared(by: records, with: maker)
         guard isOpen, let window else { return nil }
         if !shared.gaps.isEmpty {
             guard await DirectStripes.ask(about: shared, names: names(of: records), on: window) else { return nil }
         }
         while true {
             let left = DirectStripes.leftOut(by: shared.written, in: printer, among: model.printers), prints = DirectReach.stripePrints
-            guard !left.isEmpty else { return shared }
+            guard !left.isEmpty else { return (shared, shared.gaps.map { places[$0.place] }) }
             guard isOpen, await DirectStripes.askForRestart(of: printer, left: left, on: window) else { return nil }
             // Another print can have written to it while that was up, by another of its names. Whether it was before or after nobody can say.
             if prints == DirectReach.stripePrints { DirectStripes.restarted(printer) }

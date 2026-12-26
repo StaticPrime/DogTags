@@ -197,6 +197,18 @@ extension DirectCheck {
         check("nothing to write: Cancel goes back", await all(bench.press("Cancel"), bench.says("Badges"), bench.printer.taken == 0), bench.words)
         check("nothing to write: the others print", await all(bench.print(), bench.press("Print Anyway"), bench.press("Print the Other 2"), bench.isOver(), people("nothing to write", bench) == [0, 2]), bench.words)
         bench.close()
+
+        // Only the one with nothing to write has something on another track. That one doesn't print, so the others lack nothing.
+        let place = DataField(name: "Place")
+        design.data.fields.append(place)
+        design.data.records[1][place.id] = "HALL 1"
+        design.stripe?[.one] = "{Place}"
+        bench = ChipBench(design, cards: deal(3))
+        check("nothing to write, another track: the others print", await all(bench.start(), bench.print(), bench.press("Print Anyway"), bench.press("Print the Other 2"),
+                                                                            wait { bench.sheet == nil || bench.words.contains("track") }, bench.sheet == nil, bench.isOver()), bench.words)
+        check("nothing to write, another track: each with their own", await people("nothing to write, another track", bench) == [0, 2])
+        bench.close()
+        bench.close()
     }
 
     // MARK: Somebody stops it
