@@ -6,7 +6,8 @@ import DogTagsKit
 /// are `CardComposer.panels`' own dots, the flow from the menu's command to the history, everything a printer can do in the middle of it,
 /// cards turned over, signed codes, Add by Address…, the keyboard and VoiceOver, five thousand people, and what Printer Doctor and the
 /// previews say (`DirectCheck+Places.swift`). DogTags' real drivers print whole batches too, which are read back and compared with what was
-/// drawn for each person, and no stripe gets on the wrong card (`DirectCheck+Makers.swift`).
+/// drawn for each person, and no stripe gets on the wrong card (`DirectCheck+Makers.swift`). With `Tools/check-direct.sh`, all of it's done
+/// over real connections as well, to virtual printers (`DirectCheck+Wire.swift`).
 ///
 /// No real printer is looked for, opened or sent to. It prints a line for anything wrong, then `DTDirectCheck: n of m checks, passed`, and exits
 /// 1 if any failed. `-DTDirectCheckOnly flow,trouble` runs only some sections.
@@ -50,7 +51,8 @@ enum DirectCheck {
         let only = UserDefaults.standard.string(forKey: "DTDirectCheckOnly")?.components(separatedBy: ",")
         let sections: [(String, () async -> Void)] = [("choices", checkChoices), ("cards", checkCards), ("sheet", checkSheet), ("flow", checkFlow), ("trouble", checkTrouble), ("inside", checkLeftInside), ("stopping", checkStopping),
                                                       ("backs", checkBacks), ("questions", checkQuestions), ("adding", checkAdding), ("keyboard", checkKeyboard), ("many", checkMany), ("doctor", checkDoctor),
-                                                      ("test card", checkTestCard), ("previews", checkPreviews), ("magicard", checkMagicard), ("evolis", checkEvolis), ("stripes", checkStripes), ("drivers", checkDrivers)]
+                                                      ("test card", checkTestCard), ("previews", checkPreviews), ("magicard", checkMagicard), ("evolis", checkEvolis), ("stripes", checkStripes), ("drivers", checkDrivers),
+                                                      ("wire", checkWire)]
         for (name, section) in sections where only?.contains(name) ?? true {
             let start = Date(), before = failed
             await section()
