@@ -73,6 +73,15 @@ extension DirectCheck {
         bench.printer.isGone = false
         check("unreached: and it prints from there", await all(bench.print(), bench.isOver(), bench.printer.jobCount == 4))
 
+        // How it's set up is in its cards, and one that's changed in the middle is believed.
+        bench.printer.forget()
+        bench.printer.answer = "ready|Color ribbon|120|1.4|7"
+        bench.printer.cardCame = { [printer = bench.printer] in if $0 == 2 { printer.answer = "ready|Color ribbon|120|1.4|9" } }
+        check("set up: it prints", await all(bench.open(), bench.print(), bench.isOver()))
+        let heads = bench.printer.jobs.map { $0.commands.filter { $0.hasPrefix("setup") } }
+        check("set up: each card is made for how it is", heads == [["setup head=7"], ["setup head=7"], ["setup head=9"], ["setup head=9"]], "\(heads)")
+        (bench.printer.cardCame, bench.printer.answer) = (nil, "ready")
+
         // It takes half a card and no more.
         bench.printer.forget()
         bench.printer.isStuck = true
@@ -87,15 +96,45 @@ extension DirectCheck {
         check("in use: the options come back", await all(bench.press("OK"), bench.says("Badges"), bench.press("Cancel")))
         bench.close()
 
-        // One that never says how it is, and one that can't.
-        for hears in [true, false] {
+        // One that never says how it is, one that can't, and one whose answers can't be read. None of them is waited for: a pause here would
+        // be longer than the check's patience.
+        let pace = DirectPrinting.pace
+        var told: [String] = []
+        DirectPrinting.announced = { told.append($0) }
+        defer { (DirectPrinting.pace, DirectPrinting.announced) = (pace, nil) }
+        (DirectPrinting.pace.busy, DirectPrinting.pace.stopped) = (.seconds(200), .seconds(200))
+        let silent = DirectProgressSheet.silence(ofOneThatAnswers: false), quiet = DirectProgressSheet.silence(ofOneThatAnswers: true)
+        for (name, hears, isMute, answer) in [("says nothing", true, true, "ready"), ("only takes", false, true, "ready"), ("says nonsense", true, false, "E42|Color ribbon|50|1.4|7")] {
             bench = Bench(DirectSamples.badge(people: 6))
-            (bench.printer.hears, bench.printer.isMute, bench.printer.pace) = (hears, true, .milliseconds(200))
-            check("silent: it starts", await all(bench.open(), bench.print()))
-            check("silent: it's said", await bench.says("The printer can’t tell DogTags how it is this way"), bench.words)
-            check("silent: every card goes", await bench.isOver() && bench.people == names(0..<6), "\(bench.people)")
+            (bench.printer.hears, bench.printer.isMute, bench.printer.answer, bench.printer.pace) = (hears, isMute, answer, .milliseconds(200))
+            told = []
+            check("\(name): it starts", await all(bench.open(), bench.print()))
+            check("\(name): it's said", await bench.says(silent), bench.words)
+            check("\(name): every card goes, with no pause", await all(wait { bench.printer.jobCount == 6 }, bench.isOver(), bench.people == names(0..<6)), "\(bench.people)")
+            check("\(name): VoiceOver has it once", told.count { $0 == silent } == 1 && !told.contains(quiet), "\(told)")
             bench.close()
         }
+        // One that answers now and then: that's said once as well, and stays.
+        bench = Bench(DirectSamples.badge(people: 6))
+        bench.printer.pace = .milliseconds(200)
+        told = []
+        bench.printer.cardCame = { [printer = bench.printer] in printer.answer = $0.isMultiple(of: 2) ? "ready" : "E42" }
+        check("now and then: it's said", await all(bench.open(), bench.print(), bench.says(quiet)), bench.words)
+        check("now and then: every card goes, with no pause", await all(wait { bench.printer.jobCount == 6 }, bench.isOver(), bench.people == names(0..<6)), "\(bench.people)")
+        check("now and then: VoiceOver has it once", told.count { $0 == quiet || $0 == silent } == 1, "\(told)")
+        bench.printer.cardCame = nil
+        bench.close()
+        DirectPrinting.pace = pace
+        // What it had stopped for isn't taken to be over for one answer that's lost.
+        bench = Bench(DirectSamples.badge(people: 2))
+        bench.printer.answer = "stopped cover"
+        check("lost answers: it's stopped", await all(bench.open(), bench.print(), bench.says("cover is open")), bench.words)
+        bench.printer.willAnswer(["???", "???"])
+        try? await Task.sleep(for: .milliseconds(200))
+        check("lost answers: it still is", bench.printer.jobCount == 0 && bench.words.contains("cover is open"), bench.words)
+        bench.printer.answer = "???"
+        check("lost answers: but it doesn't hang on it", await bench.isOver() && bench.printer.jobCount == 2, "\(bench.printer.jobCount)")
+        bench.close()
     }
 
     // MARK: Somebody stops it

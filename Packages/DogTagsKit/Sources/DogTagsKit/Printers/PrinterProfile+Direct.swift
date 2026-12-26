@@ -46,6 +46,20 @@ extension StripeTrack {
     }
 }
 
+// MARK: - What a printer is called
+
+extension PrinterMaker {
+    /// A model with its maker's name in front: "Magicard Enduro". One that has it already, or that's sold under another name, keeps its own.
+    public func title(of model: PrinterModel) -> String {
+        model.brand != nil || model.name.lowercased().hasPrefix(name.lowercased() + " ") ? model.name : "\(name) \(model.name)"
+    }
+}
+
+extension CatalogMatch {
+    /// The maker and model, when the model is known.
+    public var title: String? { model.map(maker.title) }
+}
+
 // MARK: - What DogTags drives itself
 
 extension PrinterCatalog {
@@ -56,10 +70,14 @@ extension PrinterCatalog {
 
         public var id: String { maker.id }
 
-        /// "Magicard Pronto, Enduro and Rio Pro".
+        /// Whether there are too many to name in a sentence.
+        public var areMany: Bool { models.count > 6 }
+
+        /// "Magicard Pronto, Enduro and Rio Pro", or "83 Magicard models" when naming them would fill the screen.
         public var words: String {
-            let names = models.map(\.name)
-            return maker.name + " " + (names.count < 2 ? names.first ?? "" : names.dropLast().joined(separator: ", ") + " and " + names[names.count - 1])
+            if areMany { return "\(models.count) \(maker.name) models" }
+            let names = models.enumerated().map { $0 == 0 ? maker.title(of: $1) : $1.name }
+            return names.count < 2 ? names.first ?? "" : names.dropLast().joined(separator: ", ") + " and " + names[names.count - 1]
         }
     }
 

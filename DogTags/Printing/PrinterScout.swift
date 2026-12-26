@@ -172,7 +172,7 @@ nonisolated enum PrinterScout {
         devices.compactMap { device in
             let identity = PrinterIdentity(manufacturer: device.vendorName, model: device.name, usbVendor: device.vendor)
             guard let match = catalog.match(identity), !isQueued(device, in: reports) else { return nil }
-            let name = match.model.map { "\(match.maker.name) \($0.name)" } ?? (device.name.isEmpty ? match.maker.name : device.name)
+            let name = match.title ?? (device.name.isEmpty ? match.maker.name : device.name)
             var report = PrinterReport(name: name, identity: identity)
             report.isConnected = true
             report.description = installedDescription(for: match, catalog: catalog)

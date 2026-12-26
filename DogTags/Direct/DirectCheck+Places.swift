@@ -171,7 +171,7 @@ extension DirectCheck {
         var made = 0, missing: Set<String> = []
         for kind in PrinterCatalog.standard.direct {
             for model in kind.models {
-                let name = "\(kind.maker.name) \(model.name)"
+                let name = kind.maker.title(of: model)
                 guard let profile = PrinterProfile.direct(model, of: kind.maker), let language = profile.match?.driver?.language, let driver = profile.directDriver else {
                     check("\(name): has a driver", false)
                     continue

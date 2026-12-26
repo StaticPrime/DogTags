@@ -78,9 +78,10 @@ enum DirectCheck {
         var flow: PrintDirectlyFlow? { PrintDirectlyFlow.latest }
         var words: String { PrintBench.words(in: sheet) }
 
-        init(_ design: BadgeDesign, on printers: [DirectPrinter] = [DirectSamples.printer("Heron 2 Duo")]) {
+        init(_ design: BadgeDesign, on printers: [DirectPrinter] = [DirectSamples.printer("Heron 2 Duo")], speaking tongue: RealTongue? = nil) {
             finder = HeronFinder(printers)
-            DirectSamples.begin(finder)
+            finder.printer.tongue = tongue
+            DirectSamples.begin(finder, drivers: tongue != nil)
             (document, window) = PrintBench.open(design)
         }
 
@@ -264,7 +265,7 @@ enum DirectCheck {
         bench.printer.answer = "busy"
         check("busy is said", await bench.says("Busy"))
         bench.printer.answer = "???"
-        check("nonsense is no answer", await bench.says("It didn’t say how it is."), bench.words)
+        check("nonsense is no answer", await bench.says("It doesn’t say how it is."), bench.words)
         bench.printer.isGone = true
         check("out of reach is said", await bench.says("Nothing answers there."), bench.words)
         bench.printer.isGone = false

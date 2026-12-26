@@ -32,14 +32,14 @@ nonisolated struct DirectCardMaker: Sendable {
         return panels
     }
 
-    /// Everything the printer needs to make one card, for the sides that print together.
+    /// Everything the printer needs to make one card, for the sides that print together. `setup` is what it said of how it's set up.
     ///
     /// Nothing is kept of the person whose card it is, so a print of thousands takes no more room than one of a few.
-    func job(for record: BadgeRecord?, sides: [SideKind]) throws -> Data {
+    func job(for record: BadgeRecord?, sides: [SideKind], setup: [String: String] = [:]) throws -> Data {
         try autoreleasepool {
             let badge = run.badge(for: record)
             guard let plan = plan(for: sides) else { throw DirectError.nothingToPrint }
-            var card = DirectCard()
+            var card = DirectCard(setup: setup)
             for side in sides {
                 let panels = try panels(side, of: badge, plan: plan)
                 if side == .back { card.back = panels } else { card.front = panels }
@@ -51,9 +51,9 @@ nonisolated struct DirectCardMaker: Sendable {
     }
 
     /// The same, away from the main thread.
-    @concurrent func made(for record: BadgeRecord?, sides: [SideKind]) async throws -> Data {
+    @concurrent func made(for record: BadgeRecord?, sides: [SideKind], setup: [String: String] = [:]) async throws -> Data {
         try Task.checkCancellation()
-        return try job(for: record, sides: sides)
+        return try job(for: record, sides: sides, setup: setup)
     }
 
     /// A card's side as it will look, from the very dots that are sent.

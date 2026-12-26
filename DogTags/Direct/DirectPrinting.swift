@@ -29,8 +29,11 @@ final class DirectProgress {
     /// Whose card is printing; empty for a card that's nobody's.
     fileprivate(set) var name = ""
     fileprivate(set) var state = State.connecting
-    /// Whether the printer can't say how it is, so nobody but the person beside it knows when something's wrong.
+    /// Whether it has been asked how the printer is and got nothing that says so, so only somebody beside it knows when something's wrong.
+    /// It's said from the first time on, and doesn't hold anything up.
     fileprivate(set) var isSilent = false
+    /// Whether it has said how it is at other times.
+    fileprivate(set) var hasAnswered = false
     /// Whether the printer has taken nothing for a while of the card it's being sent.
     fileprivate(set) var isStalled = false
     /// Whether it has waited so long that going on without the printer's word is offered.
@@ -101,10 +104,11 @@ final class DirectPrinting {
 
     private var connection: (any DirectConnection)?
     private var making: [Int: Task<Data, any Error>] = [:]
+    /// How the printer said it's set up, which can be in its cards.
+    private var setup: [String: String] = [:]
     /// The card sent last, by its place.
     private var last: Int?
-    private var hasAnswered = false
-    /// Cards in a row it said nothing before.
+    /// Cards in a row it said nothing at all before.
     private var silences = 0
 
     /// How many copies of each card have been sent, by its place.
@@ -172,7 +176,7 @@ final class DirectPrinting {
     private func make(_ place: Int, sides: [SideKind]) {
         guard making[place] == nil else { return }
         let record = records.indices.contains(place) ? records[place] : nil
-        making[place] = Task.detached(priority: .userInitiated) { [maker] in try await maker.made(for: record, sides: sides) }
+        making[place] = Task.detached(priority: .userInitiated) { [maker, setup] in try await maker.made(for: record, sides: sides, setup: setup) }
     }
 
     /// Lets go of the cards made ahead.
@@ -272,7 +276,7 @@ final class DirectPrinting {
         defer { (progress.offersToGoOn, progress.goesOn) = (false, false) }
         // One that has said nothing for three cards has nothing to say.
         guard connection?.hearsAnswers != false, silences < 3 else {
-            progress.isSilent = true
+            noteSilence()
             return !progress.isStopping
         }
         return await wait(for: .nextCard)
@@ -280,7 +284,7 @@ final class DirectPrinting {
 
     /// Waits for the last card to come out, so whatever goes wrong with it is said too.
     private func waitForLastCard() async {
-        guard hasAnswered, silences == 0, !progress.isStopping else { return }
+        guard progress.hasAnswered, silences == 0, !progress.isStopping else { return }
         progress.state = .finishing
         progress.goesOn = false
         _ = await wait(for: .lastCard)
@@ -302,31 +306,38 @@ final class DirectPrinting {
                 await pause(Self.pace.stopped)
                 continue
             }
-            if status.state != .unknown { (hasAnswered, silences, progress.isSilent) = (true, 0, false) }
+            if !status.setup.isEmpty, status.setup != setup {
+                // What was made ahead was made for how it was before.
+                setup = status.setup
+                dropCards()
+            }
             switch status.state {
             case .ready:
+                (progress.hasAnswered, silences) = (true, 0)
                 resume(reason)
                 return true
             case .busy:
-                quiet = 0
+                (progress.hasAnswered, silences, quiet) = (true, 0, 0)
                 resume(reason)
                 if ContinuousClock.now - began > Self.pace.goingOn { progress.offersToGoOn = true }
                 await pause(Self.pace.busy)
             case let .stopped(problems):
-                quiet = 0
+                (progress.hasAnswered, silences, quiet) = (true, 0, 0)
                 stopped(by: problems)
                 if ContinuousClock.now - began > Self.pace.goingOn { progress.offersToGoOn = true }
                 await pause(Self.pace.stopped)
             case .unknown:
                 quiet += 1
-                // One that has answered before may only be busy.
-                guard hasAnswered, quiet < 3 else {
-                    if !hasAnswered || reason == .nextCard { silences += 1 }
-                    progress.isSilent = true
-                    resume(reason)
-                    return true
+                // What it had stopped for isn't put right by an answer that's lost, so it's asked a few times more.
+                if case .stopped = progress.state, quiet < 3 {
+                    await pause(Self.pace.stopped)
+                    continue
                 }
-                await pause(Self.pace.busy)
+                // Not knowing holds nothing up. An answer that only leaves out how it is still says how it's set up, so it's asked again.
+                silences = status == DirectStatus() ? silences + 1 : 0
+                noteSilence()
+                resume(reason)
+                return true
             }
         }
     }
@@ -366,6 +377,13 @@ final class DirectPrinting {
         callAttention(words.joined(separator: " "))
     }
 
+    /// Says that the printer doesn't tell how it is, once in a print.
+    private func noteSilence() {
+        guard !progress.isSilent else { return }
+        progress.isSilent = true
+        Self.announce(DirectProgressSheet.silence(ofOneThatAnswers: progress.hasAnswered))
+    }
+
     /// Shows that it's printing, or waiting to, once nothing's wrong any more.
     private func resume(_ reason: Reason) {
         let state: DirectProgress.State = reason == .lastCard ? .finishing : last == nil ? .waiting : .printing
@@ -393,8 +411,16 @@ final class DirectPrinting {
         Self.announce(words)
     }
 
+    #if DEBUG
+    /// Told what VoiceOver is given to say, for checks.
+    static var announced: ((String) -> Void)?
+    #endif
+
     /// Says something with VoiceOver, when it's on.
     static func announce(_ words: String) {
+        #if DEBUG
+        announced?(words)
+        #endif
         guard let window = NSApp.keyWindow ?? NSApp.mainWindow else { return }
         NSAccessibility.post(element: window, notification: .announcementRequested, userInfo: [.announcement: words, .priority: NSAccessibilityPriorityLevel.high.rawValue])
     }

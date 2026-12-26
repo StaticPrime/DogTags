@@ -45,11 +45,12 @@ enum DirectSamples {
         DirectPrinter(id: "acme:\(title ?? name)", name: title ?? "Acme \(name)", profile: profile(name), way: way)
     }
 
-    /// Puts all this in place of the Mac's own printers, everywhere anything could look for one, until `end()`.
-    static func begin(_ finder: HeronFinder) {
+    /// Puts all this in place of the Mac's own printers, everywhere anything could look for one, until `end()`. With `drivers`, the
+    /// catalog and the drivers are DogTags' real ones, and only the printers are invented.
+    static func begin(_ finder: HeronFinder, drivers: Bool = false) {
         DirectReach.standIn = finder
-        DirectReach.catalogStandIn = catalog
-        DirectReach.driverStandIn = { HeronDriver(profile: $0) }
+        DirectReach.catalogStandIn = drivers ? nil : catalog
+        DirectReach.driverStandIn = drivers ? nil : { HeronDriver(profile: $0) }
         DirectPrinters.standIn = (printers: finder.printers, connect: { try await finder.connect(to: $0) })
     }
 
@@ -90,6 +91,7 @@ nonisolated struct HeronDriver: DirectDriver {
         var tracks: [String: String] = [:]
         var copies = 1
         var choices: [String: String] = [:]
+        var setup: [String: String] = [:]
     }
 
     static let start = Data("HERON ".utf8), question = Data("HOW ARE YOU?\n".utf8)
@@ -111,7 +113,7 @@ nonisolated struct HeronDriver: DirectDriver {
         }
         guard !header.sides.isEmpty else { throw DirectError.nothingToPrint }
         for track in StripeTrack.allCases { if let text = card.stripe?[track], !text.isEmpty { header.tracks["\(track.rawValue)"] = text } }
-        header.copies = card.copies
+        (header.copies, header.setup) = (card.copies, card.setup)
         header.choices = Dictionary(uniqueKeysWithValues: choices.values.map { ($0.key.rawValue, $0.value) })
         let encoder = JSONEncoder()
         encoder.outputFormatting = .sortedKeys
@@ -121,7 +123,7 @@ nonisolated struct HeronDriver: DirectDriver {
     var questions: [Data] { [Self.question] }
     func isWhole(_ answer: Data) -> Bool { answer.last == 0x0A }
 
-    /// "stopped cards,cover|Color ribbon|12|1.4": how it is, its ribbon, the cards left on it, and its version.
+    /// "stopped cards,cover|Color ribbon|12|1.4|7": how it is, its ribbon, the cards left on it, its version, and where its head sits.
     func status(from answers: [Data?]) -> DirectStatus {
         guard let answer = answers.first ?? nil else { return DirectStatus() }
         let parts = String(decoding: answer.prefix(500), as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines).components(separatedBy: "|"), words = parts[0].split(separator: " ")
@@ -131,7 +133,7 @@ nonisolated struct HeronDriver: DirectDriver {
         case "stopped": .stopped(words.dropFirst().joined(separator: " ").split(separator: ",").map { Self.problems[String($0)] ?? .other(String($0)) })
         default: .unknown
         }
-        return DirectStatus(state, ribbon: parts.count > 1 && !parts[1].isEmpty ? parts[1] : nil, cardsLeft: parts.count > 2 ? Int(parts[2]) : nil, firmware: parts.count > 3 ? parts[3] : nil)
+        return DirectStatus(state, ribbon: parts.count > 1 && !parts[1].isEmpty ? parts[1] : nil, cardsLeft: parts.count > 2 ? Int(parts[2]) : nil, firmware: parts.count > 3 ? parts[3] : nil, setup: parts.count > 4 ? ["head": parts[4]] : [:])
     }
 
     static let problems: [String: DirectProblem] = ["cards": .noCards, "cover": .coverOpen, "jam": .cardStuck, "ribbon": .ribbonOut, "noribbon": .ribbonMissing, "wrong": .wrongRibbon,
@@ -164,7 +166,21 @@ nonisolated struct HeronDriver: DirectDriver {
         if place != job.count { reading.problems.append("\(job.count - place) bytes too many") }
         for track in StripeTrack.allCases { reading.tracks[track] = header.tracks["\(track.rawValue)"] }
         reading.copies = header.copies
-        reading.commands = header.choices.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }
+        reading.commands = header.choices.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" } + header.setup.map { "setup \($0.key)=\($0.value)" }
+        return reading
+    }
+}
+
+/// How a stand-in for a real maker's printer is spoken to, in place of a Heron's language: what it says to its driver's questions, and what
+/// its jobs are read as.
+nonisolated struct RealTongue: Sendable {
+    var answers: [Data: Data]
+    var language: DirectLanguage
+
+    func read(_ job: Data) -> JobReading? {
+        guard let (read, length) = JobReading.read(job, as: language) else { return nil }
+        var reading = read
+        if length != job.count { reading.problems.append("\(job.count - length) bytes too many") }
         return reading
     }
 }
@@ -183,6 +199,7 @@ nonisolated final class HeronPrinter: @unchecked Sendable {
     func willAnswer(_ answers: [String]) { lock.withLock { script = answers } }
 
     /// What a check changes. They're set before a print and read by it.
+    var tongue: RealTongue?
     var hears = true
     /// Whether it answers at all.
     var isMute = false
@@ -219,6 +236,11 @@ nonisolated final class HeronPrinter: @unchecked Sendable {
         return Connection(printer: self)
     }
 
+    fileprivate func say(_ answer: Data) -> Data {
+        lock.withLock { asked += 1 }
+        return answer
+    }
+
     fileprivate func ask() -> Data {
         lock.withLock {
             asked += 1
@@ -227,7 +249,7 @@ nonisolated final class HeronPrinter: @unchecked Sendable {
     }
 
     fileprivate func take(_ job: Data) {
-        let reading = keepsJobs ? HeronDriver.read(job) ?? { var bad = JobReading(); bad.problems = ["can't be read"]; return bad }() : nil
+        let reading = keepsJobs ? (tongue.map { $0.read(job) } ?? HeronDriver.read(job)) ?? { var bad = JobReading(); bad.problems = ["can't be read"]; return bad }() : nil
         let number = lock.withLock {
             count += 1
             sizes += job.count
@@ -250,6 +272,10 @@ nonisolated final class HeronPrinter: @unchecked Sendable {
 
         func send(_ data: Data, sent: (@Sendable (Int) -> Void)?) async throws {
             guard !lock.withLock({ isClosed }), !printer.isGone else { throw DirectError.cutOff }
+            if let answer = printer.tongue?.answers[data] {
+                if !printer.isMute { lock.withLock { answers += printer.say(answer) } }
+                return
+            }
             if data == HeronDriver.question {
                 if !printer.isMute { lock.withLock { answers += printer.ask() } }
                 return
@@ -301,7 +327,7 @@ final class HeronFinder: DirectPrinterFinding {
 
     func add(address: String, model: PrinterModel, of maker: PrinterMaker) throws -> DirectPrinter {
         guard !address.contains(" "), address.contains(".") else { throw DirectError.notReached("“\(address)” isn’t a network address. Type one like 192.168.1.40.") }
-        let added = DirectPrinter(id: "net:\(address)", name: "\(maker.name) \(model.name)", profile: PrinterProfile.direct(model, of: maker)!, way: .address(address, port: 9100))
+        let added = DirectPrinter(id: "net:\(address)", name: maker.title(of: model), profile: PrinterProfile.direct(model, of: maker)!, way: .address(address, port: 9100))
         printers.append(added)
         return added
     }

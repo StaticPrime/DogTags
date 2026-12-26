@@ -86,6 +86,10 @@ struct PrinterExamination {
                 "DogTags prints to it through the printer macOS has for it, and nothing comes back that way. Look at its own screen or lights while it prints.")
             return
         }
+        guard way.isAsked else {
+            add("direct.silent", .note, "It can’t tell DogTags how it is.", "DogTags has nothing it can ask this model. Look at its own screen or lights while it prints.")
+            return
+        }
         guard let status = way.status else { return }
         checkAnswer(status)
     }

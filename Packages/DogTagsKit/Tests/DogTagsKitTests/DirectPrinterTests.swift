@@ -72,6 +72,25 @@ import Testing
         maker.models += [second, PrinterSamples.match().model!]
         let found = PrinterCatalog(makers: [maker, PrinterSamples.match().maker]).direct
         #expect(found.map(\.words) == ["Acme Badger 7 and Badger 9"])
+        // Naming dozens would fill the screen.
+        maker.models = (1...9).map { number in
+            var model = own.model
+            (model.id, model.name) = ("badger-\(number)", "Badger \(number)")
+            return model
+        }
+        #expect(PrinterCatalog(makers: [maker]).direct.map(\.words) == ["9 Acme models"])
+    }
+
+    @Test func aModelsNameHasItsMakersOnce() {
+        let own = printer()
+        var model = own.model
+        #expect(own.maker.title(of: model) == "Acme Badger 7" && CatalogMatch(maker: own.maker, model: model).title == "Acme Badger 7" && CatalogMatch(maker: own.maker).title == nil)
+        model.name = "ACME 300"
+        #expect(own.maker.title(of: model) == "ACME 300")
+        model.name = "Acmeon"
+        #expect(own.maker.title(of: model) == "Acme Acmeon")
+        (model.name, model.brand) = ("Bolt 5", "Bolt")
+        #expect(own.maker.title(of: model) == "Bolt 5")
     }
 
     // MARK: What prints where

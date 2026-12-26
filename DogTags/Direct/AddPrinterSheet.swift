@@ -59,9 +59,10 @@ struct AddPrinterSheet: View {
                 Picker("Model:", selection: $model.kindID) {
                     Text("Choose a Model").tag(String?.none)
                     ForEach(model.kinds) { group in
-                        Section(group.maker.name) {
-                            ForEach(group.models) { Text($0.name).tag(String?.some(AddPrinterModel.Kind(maker: group.maker, model: $0).id)) }
-                        }
+                        let own = group.models.filter { $0.brand == nil }, branded = group.models.filter { $0.brand != nil }
+                        if !own.isEmpty { Section(group.maker.name) { choices(own, of: group.maker) } }
+                        // The same printers with another name on them.
+                        if !branded.isEmpty { Section("\(group.maker.name) Under Other Names") { choices(branded, of: group.maker) } }
                     }
                 }
             }
@@ -79,5 +80,9 @@ struct AddPrinterSheet: View {
         .padding(20)
         .frame(width: 420)
         .onAppear { isTyping = true }
+    }
+
+    private func choices(_ models: [PrinterModel], of maker: PrinterMaker) -> some View {
+        ForEach(models) { Text($0.name).tag(String?.some(AddPrinterModel.Kind(maker: maker, model: $0).id)) }
     }
 }

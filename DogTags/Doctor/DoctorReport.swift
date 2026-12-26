@@ -32,7 +32,7 @@ struct DoctorReport {
         case .others: printer.isScanner ? "scanner" : "printer"
         case .notAdded: "plugged in, not added"
         }
-        if let match = printer.profile.match, let model = match.model { return "\(match.maker.name) \(model.name) (\(kind))" }
+        if let title = printer.profile.match?.title { return "\(title) (\(kind))" }
         let description = printer.report.description, privacy = DoctorPrivacy(printer.report, names: names)
         let said = [description?.nickName, description?.modelName, printer.report.identity.model].lazy.compactMap { $0 }.map(privacy.clean).first { !$0.isEmpty }
         return "\(said ?? "Unknown") (\(kind); DogTags doesn’t know this model)"

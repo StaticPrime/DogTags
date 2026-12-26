@@ -143,8 +143,7 @@ struct DoctorPrinter: Identifiable, Equatable {
 
     /// The maker and model, when they say more than its name: "IDP SMART-21".
     var kind: String? {
-        guard let match = profile.match, let model = match.model else { return nil }
-        let kind = "\(match.maker.name) \(model.name)"
+        guard let kind = profile.match?.title else { return nil }
         return kind.caseInsensitiveCompare(name) == .orderedSame ? nil : kind
     }
 
@@ -197,7 +196,7 @@ extension DoctorPrinter {
         let isQueue = if case .queue = direct.way { true } else { false }
         return switch heard {
         case nil: .init(hearsAnswers: !isQueue)
-        case .onlySends: .init(hearsAnswers: false)
+        case .onlySends: .init(hearsAnswers: !isQueue, isAsked: isQueue)
         case let .said(status): .init(hearsAnswers: true, status: status)
         case let .unreached(why): .init(hearsAnswers: !isQueue, trouble: why)
         }

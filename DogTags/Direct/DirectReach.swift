@@ -24,7 +24,7 @@ extension DirectPrinters: DirectPrinterFinding {}
 /// What a printer said of itself, or why it said nothing.
 enum DirectHearing: Equatable, Sendable {
     case said(DirectStatus)
-    /// It's only sent to this way: nothing it says comes back.
+    /// It can only be sent to: nothing it says comes back this way, or there's nothing its driver could ask it.
     case onlySends
     /// It couldn't be reached, with what to do about it.
     case unreached(String)
@@ -116,7 +116,7 @@ enum DirectReach {
                 let answer = await Task.detached { () -> Result<DirectHearing, any Error> in
                     let answer: Result<DirectHearing, any Error>
                     do {
-                        answer = .success(connection.hearsAnswers ? .said(try await connection.status(with: driver)) : .onlySends)
+                        answer = .success(connection.hearsAnswers && !driver.questions.isEmpty ? .said(try await connection.status(with: driver)) : .onlySends)
                     } catch {
                         answer = .failure(error)
                     }
@@ -190,7 +190,7 @@ final class DirectWatch {
                 let heard = await DirectReach.ask(printer)
                 guard !Task.isCancelled, let self else { return }
                 if let heard, heard != hearing { hearing = heard }
-                // One that can't answer this way never will.
+                // One that can't answer never will.
                 if heard == .onlySends { return }
                 try? await Task.sleep(for: Self.pause)
             }

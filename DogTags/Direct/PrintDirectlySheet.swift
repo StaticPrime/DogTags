@@ -159,7 +159,7 @@ private struct NoDirectPrinter: View {
             VStack(spacing: 8) {
                 Text("Plug a card printer into this Mac and turn it on, or look for one on your network. DogTags prints to it by itself, with nothing to install.")
                 let kinds = DirectReach.catalog.direct
-                if !kinds.isEmpty { Text("It can print this way to \(DirectWords.list(kinds.map(\.words))).") }
+                if !kinds.isEmpty { Text("It can print this way to \(DirectWords.list(kinds.map(\.words))).\(kinds.contains(where: \.areMany) ? " Add by Address… lists them all." : "")") }
                 Text("For any other printer, use Print Badges with its maker’s driver. Printer Doctor says which one that is.")
             }
             .font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
@@ -177,7 +177,7 @@ struct DirectStatusRow: View {
     var body: some View {
         LabeledContent("Status") {
             VStack(alignment: .trailing, spacing: 3) {
-                let words = DirectWords.lines(for: watch.hearing)
+                let words = DirectWords.lines(for: watch.hearing, by: watch.printer?.way)
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     if watch.hearing == nil {
                         ProgressView().controlSize(.small).accessibilityHidden(true)
@@ -197,17 +197,19 @@ struct DirectStatusRow: View {
 /// What Print Directly says about printers.
 enum DirectWords {
     /// What was heard from a printer: how it is, and then what it says of its ribbon.
-    static func lines(for hearing: DirectHearing?) -> [String] {
+    static func lines(for hearing: DirectHearing?, by way: DirectPrinter.Way?) -> [String] {
         switch hearing {
         case nil: return ["Asking the printer…"]
-        case .onlySends: return ["DogTags prints to it through the printer macOS has for it, so it can’t say how it is."]
+        case .onlySends:
+            if case .queue = way { return ["DogTags prints to it through the printer macOS has for it, so it can’t say how it is."] }
+            return ["DogTags can’t ask this model how it is. Look at its own lights or screen."]
         case let .unreached(why): return [why]
         case let .said(status):
             let state = switch status.state {
             case .ready: ["Ready"]
             case .busy: ["Busy"]
             case let .stopped(problems): problems.isEmpty ? ["It needs attention. Look at the printer."] : problems.map(\.words)
-            case .unknown: ["It didn’t say how it is. It may be asleep, or busy with a card."]
+            case .unknown: ["It doesn’t say how it is. Look at its own lights or screen."]
             }
             return state + [ribbon(status)].compactMap(\.self)
         }
@@ -250,7 +252,9 @@ enum DirectWords {
     }
 
     static func list(_ parts: [String]) -> String {
-        // The parts have commas and an “and” of their own.
-        parts.count < 2 ? parts.first ?? "" : parts.dropLast().joined(separator: "; ") + "; and " + parts[parts.count - 1]
+        guard parts.count > 1 else { return parts.first ?? "" }
+        // A part that names models has commas and an “and” of its own.
+        let isPlain = !parts.contains { $0.contains(" and ") }
+        return parts.dropLast().joined(separator: isPlain ? ", " : "; ") + (isPlain ? " and " : "; and ") + parts[parts.count - 1]
     }
 }

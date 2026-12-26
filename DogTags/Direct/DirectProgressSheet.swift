@@ -7,6 +7,11 @@ struct DirectProgressSheet: View {
 
     static let stalled = "The printer has taken nothing for a while. Check that it has cards and ribbon, and that its cover is closed."
 
+    /// What's said when the printer doesn't tell how it is: not at all, or not this time.
+    static func silence(ofOneThatAnswers answers: Bool) -> String {
+        "\(answers ? "The printer doesn’t always tell DogTags how it is" : "The printer can’t tell DogTags how it is"), so keep an eye on it for cards and ribbon."
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
@@ -24,7 +29,7 @@ struct DirectProgressSheet: View {
             }
             if let trouble { TroubleBox(words: trouble, goesOnByItself: !progress.isAllSent && trouble != [DirectProblem.headTooHot.words]) }
             if progress.isSilent, trouble == nil {
-                Text("The printer can’t tell DogTags how it is this way, so keep an eye on it for cards and ribbon.")
+                Text(Self.silence(ofOneThatAnswers: progress.hasAnswered))
                     .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             HStack {

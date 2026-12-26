@@ -45,13 +45,16 @@ public struct PrinterReport: Hashable, Sendable {
     public struct Direct: Hashable, Sendable {
         /// Whether what the printer says comes back that way. A queue macOS has for it only passes cards on.
         public var hearsAnswers: Bool
+        /// Whether its driver has anything to ask it. Some models take cards and nothing else.
+        public var isAsked: Bool
         /// How it said it is; nil while it hasn't been asked.
         public var status: DirectStatus?
         /// Why it couldn't be reached, in a sentence.
         public var trouble: String?
 
-        public init(hearsAnswers: Bool, status: DirectStatus? = nil, trouble: String? = nil) {
+        public init(hearsAnswers: Bool, isAsked: Bool = true, status: DirectStatus? = nil, trouble: String? = nil) {
             self.hearsAnswers = hearsAnswers
+            self.isAsked = isAsked
             self.status = status
             self.trouble = trouble
         }
