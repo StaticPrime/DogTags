@@ -263,7 +263,11 @@ final class DirectPrinting {
         inside = .sent
         defer { (progress.isSending, progress.isStalled) = (false, false) }
         for attempt in 1... {
-            if connection == nil { try await connect() }
+            if connection == nil {
+                try await connect()
+                // While it was away it can have let go of the card that's written, and it would take a new one for this print.
+                if let why = await station?.whyNotPrinted() { throw why }
+            }
             guard let connection else { throw DirectError.notReached("") }
             let taken = Taken()
             let sending = Task.detached(priority: .userInitiated) { try await connection.send(job) { taken.count($0) } }

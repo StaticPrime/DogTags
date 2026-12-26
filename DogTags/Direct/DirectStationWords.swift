@@ -2,7 +2,7 @@ import AppKit
 import DogTagsKit
 
 /// Why somebody's card couldn't be written in a printer. None of them has a chip's number, a key or what's on a card in it.
-enum StationProblem: Error, Equatable {
+enum StationProblem: LocalizedError, Equatable {
     /// The printer doesn't say how it is.
     case silent
     case noStation
@@ -44,6 +44,8 @@ enum StationProblem: Error, Equatable {
         case .unreadable, .anotherCard, .cardLeft, .sameCard, .inUse, .noNumber, .chip, .somebodyElses, .stripe, .notInBadge: true
         }
     }
+
+    var errorDescription: String? { words }
 
     /// What went wrong, and what to look at.
     var words: String {

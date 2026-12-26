@@ -383,6 +383,19 @@ extension DirectCheck {
         check("gone before its print: nothing printed, and nobody has its number", await all(bench.press("OK"), bench.says("Badges"), bench.press("Cancel"), bench.isOver(), bench.printer.came.count == 1, bench.printer.came[0].job == nil, bench.numbers.allSatisfy(\.isEmpty)))
         bench.close()
 
+        // The printer hangs up before any of the print has gone, and lets go of the card.
+        bench = ChipBench(chipBadge(people: 2), cards: deal(3))
+        bench.printer.gate.refuse { [weak printer = bench.printer] in await printer?.loseCard() }
+        check("gone as the printer's reached again: it's said", await all(bench.start(), bench.print(), bench.says("The print stopped at \(PrintBench.name(0))’s badge.", "The card was gone from the reader before it could print.")), what(bench))
+        check("gone as the printer's reached again: nothing printed", bench.printer.came.allSatisfy { $0.job == nil } && bench.numbers.allSatisfy(\.isEmpty), what(bench))
+        check("gone as the printer's reached again: it's over", await all(bench.press("OK"), bench.says("Badges"), bench.press("Cancel"), bench.isOver(), isClean(bench)), what(bench))
+        bench.close()
+        // When it's still there, it gets its print.
+        bench = ChipBench(chipBadge(people: 2), cards: deal(2))
+        bench.printer.gate.refuse {}
+        check("still there as the printer's reached again: it prints", await all(bench.start(), bench.print(), bench.isOver(), people("reached again", bench) == [0, 1], isClean(bench)), what(bench))
+        bench.close()
+
         // Cut off while a card that's written prints: it can come out all the same, so its number is kept.
         bench = ChipBench(chipBadge(people: 3), cards: deal(4))
         bench.printer.gate.cutOff(2)

@@ -150,12 +150,15 @@ extension DirectCheck {
     /// Holds up a card's print, or cuts it off, partway.
     nonisolated final class Gate: @unchecked Sendable {
         private let lock = NSLock()
-        private var count = 0, held: Int?, cut: Int?, isWaiting = false
+        private var count = 0, held: Int?, cut: Int?, isWaiting = false, refusing: (@Sendable () async -> Void)?
 
         /// The print of the card with this number, counting from 1, waits until `open()`, or is cut off.
         func hold(_ card: Int) { lock.withLock { (count, held) = (0, card) } }
         func cutOff(_ card: Int) { lock.withLock { (count, cut) = (0, card) } }
         func open() { lock.withLock { (held, cut, isWaiting) = (nil, nil, false) } }
+        /// The next print is cut off before any of it has gone, once `lost` is done.
+        func refuse(_ lost: @escaping @Sendable () async -> Void) { lock.withLock { refusing = lost } }
+        fileprivate func takesRefusal() -> (@Sendable () async -> Void)? { lock.withLock { defer { refusing = nil }; return refusing } }
         /// Whether a card's print is partway there.
         var isHolding: Bool { lock.withLock { isWaiting } }
 
@@ -180,6 +183,10 @@ extension DirectCheck {
         var pieceSize: Int { wire.pieceSize }
         func write(_ piece: Data) async throws {
             pieces += 1
+            if pieces == 1, piece.count == pieceSize, let refusal = gate.takesRefusal() {
+                await refusal()
+                throw DirectError.cutOff
+            }
             if pieces == 2 { gate.startsCard() }
             if pieces == 3 {
                 if gate.isCut { throw DirectError.cutOff }
