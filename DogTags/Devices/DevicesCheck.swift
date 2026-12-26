@@ -328,6 +328,8 @@ enum DevicesCheck {
         (printer.kinds, stranger.kinds, unnamed.kinds) = ([7], [7], [7])
         (stranger.vendor, unnamed.name) = (0x05AC, "USB Device")
         check("a Magicard is told by its maker's number and its name, and nothing else is", USBFinder.printers(among: [reader, printer, stranger, unnamed], catalog: .standard).map(\.printer.name) == ["Magicard Rio Pro"])
+        printer.name = "Magicard 600"
+        check("one with its maker's name in its own isn't given that twice", USBFinder.printers(among: [printer], catalog: .standard).map(\.printer.name) == ["Magicard 600"])
         var moved = devices[0]
         (moved.id, moved.port) = (77, 0x300)
         check("a printer is the same one in another port", USBFinder.printers(among: [moved], catalog: catalog).first?.printer.id == plugged[0].printer.id)
@@ -446,6 +448,10 @@ enum DevicesCheck {
         check("what isn't an address is refused", refusal("not an address", maker.models[0]).contains("address") && refusal("", maker.models[0]).contains("address"))
         check("and so is a model DogTags doesn't print to", refusal("printer.local", maker.models[2]).contains("Acme Closed"))
         check("which changes nothing", printers.printers.count == 1)
+        if let magicard = PrinterCatalog.standard.makers.first(where: { $0.id == "magicard" }), let model = magicard.models.first(where: { $0.name == "Magicard 600" }) {
+            let name = (try? DirectPrinters(store: nil, usb: nil, network: nil, queues: nil).add(address: "printer.local", model: model, of: magicard))?.name
+            check("a model with its maker's name in its own isn't given that twice", name == "Magicard 600 at printer.local", "\(name ?? "")")
+        } else { check("(there's a Magicard 600)", false) }
         printers.looksOnNetwork = true
         check("looking on the network is remembered", make().looksOnNetwork)
         if let printer = printers.printers.first { printers.remove(printer) }

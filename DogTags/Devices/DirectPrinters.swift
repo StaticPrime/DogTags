@@ -187,7 +187,7 @@ final class DirectPrinters {
             throw DirectError.notReached("That isn’t a printer’s address. It looks like 192.168.1.40 or printer.local, and the printer’s own screen or settings page has it.")
         }
         let new = Added(address: place, maker: maker.id, model: model.id)
-        guard let printer = Self.printer(at: place, model: model, of: maker) else { throw DirectError.notReached("DogTags can’t print to the \(maker.name) \(model.name) by itself.") }
+        guard let printer = Self.printer(at: place, model: model, of: maker) else { throw DirectError.notReached("DogTags can’t print to the \(maker.title(of: model)) by itself.") }
         var all = added.filter { $0.address != place }
         guard all.count < Self.mostAdded else { throw DirectError.notReached("There are \(Self.mostAdded) printers already. Remove one first.") }
         all.append(new)
@@ -216,7 +216,7 @@ final class DirectPrinters {
 
     private nonisolated static func printer(at address: PrinterAddress, model: PrinterModel, of maker: PrinterMaker) -> FoundPrinter? {
         guard let profile = PrinterProfile.direct(model, of: maker) else { return nil }
-        let printer = DirectPrinter(id: "address:\(address.host):\(address.port)", name: "\(maker.name) \(model.name) at \(address.text)", profile: profile, way: .address(address.host, port: address.port))
+        let printer = DirectPrinter(id: "address:\(address.host):\(address.port)", name: "\(maker.title(of: model)) at \(address.text)", profile: profile, way: .address(address.host, port: address.port))
         return FoundPrinter(printer: printer, traces: PrinterTraces(hosts: [address.host]))
     }
 

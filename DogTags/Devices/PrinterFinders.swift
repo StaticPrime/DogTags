@@ -35,7 +35,7 @@ nonisolated enum PrinterNames {
         return words.count > 60 ? words.prefix(59) + "…" : words
     }
 
-    static func model(_ match: PrinterCatalog.DirectMatch) -> String { "\(match.maker.name) \(match.model.name)" }
+    static func model(_ match: PrinterCatalog.DirectMatch) -> String { match.maker.title(of: match.model) }
 
     /// The same model found two ways has to be the same here.
     static func id(_ match: PrinterCatalog.DirectMatch) -> String { "\(match.maker.id)/\(match.model.id)" }
