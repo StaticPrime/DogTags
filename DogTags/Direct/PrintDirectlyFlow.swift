@@ -225,7 +225,14 @@ final class PrintDirectlyFlow {
         for (number, sides) in job.passes.enumerated() {
             var places = Array(0..<job.cardCount)
             if number > 0 {
-                guard let isReversed = await askForBacks(job, on: printer) else { return .canceled }
+                // A front that may not have come out isn't in the stack that's turned over. Its back would go on the next card, and so on.
+                places.removeAll(where: job.doubtful.contains)
+                guard !places.isEmpty else {
+                    job.leaveOutBacks()
+                    return .done
+                }
+                guard let isReversed = await askForBacks(job, of: places, on: printer) else { return .canceled }
+                job.leaveOutBacks()
                 if isReversed { places.reverse() }
             }
             let progress = DirectProgress(title: job.title(of: sides), printer: printer.name, total: places.count * job.copies)
@@ -278,11 +285,14 @@ final class PrintDirectlyFlow {
     }
 
     /// Says how to turn the cards over, once their fronts have printed: whether the last card goes first. Nil when the backs aren't to print.
-    private func askForBacks(_ job: DirectJob, on printer: DirectPrinter) async -> Bool? {
+    /// `places` are the cards that are turned over.
+    private func askForBacks(_ job: DirectJob, of places: [Int], on printer: DirectPrinter) async -> Bool? {
         guard isOpen, let window, await window.isReadyForSheet() else { return nil }
         let queue = PrintDirectlyModel.queue(of: printer)
-        let turning = TurnCardsModel(count: job.cardCount * job.copies, first: job.names.first, last: job.names.last, isOneBadge: job.cardCount == 1,
+        func name(_ place: Int?) -> String? { place.flatMap { job.names.indices.contains($0) ? job.names[$0] : nil } }
+        let turning = TurnCardsModel(count: places.count * job.copies, first: name(places.first), last: name(places.last), isOneBadge: places.count == 1,
                                      lastCardFirst: BackOrder.lastCardFirst(forQueue: queue))
+        turning.leftOut = (job.doubtful.sorted().map(job.whoseFront), job.doubtful.count * job.copies)
         guard await TurnCardsSheet.ask(turning, on: window) else { return nil }
         BackOrder.set(lastCardFirst: turning.lastCardFirst, forQueue: queue)
         return turning.lastCardFirst
@@ -317,7 +327,10 @@ final class DirectJob {
     var printing: DirectPrinting?
     /// How many copies of each card's sides have been sent, by its place.
     private var sent: [SideKind: [Int: Int]] = [:]
-    private var doubtful: Set<Int> = []
+    /// The cards that may not have come out right.
+    private(set) var doubtful: Set<Int> = []
+    /// The ones that got no back for that.
+    private var withoutBacks: Set<Int> = []
     private(set) var cutShort: Int?
     private var noted: [PrintJob] = []
     private var sinceNoted = 0, sentCount = 0
@@ -337,6 +350,17 @@ final class DirectJob {
     }
 
     var hasSent: Bool { sentCount > 0 }
+
+    /// Whose front one is, to find it among the cards that came out. Visitors' badges, say, can all have one name, so those have their number.
+    func whoseFront(_ place: Int) -> String {
+        guard names.indices.contains(place) else { return "the card" }
+        let first = (place * copies + 1).formatted(), last = ((place + 1) * copies).formatted(), isShared = names.count { $0 == names[place] } > 1
+        if copies > 1 { return "all of \(names[place])’s cards" + (isShared ? " (fronts \(first) to \(last))" : "") }
+        return "\(names[place])’s card" + (isShared ? " (front \(first))" : "")
+    }
+
+    /// The backs print without the fronts that may not have come out right.
+    func leaveOutBacks() { (withoutBacks, doubtful) = (doubtful, []) }
 
     func title(of pass: [SideKind]) -> String {
         let count = cardCount * copies, number = count.formatted()
@@ -392,8 +416,9 @@ final class DirectJob {
     /// How far it came, when that isn't to the end or some of it may not have come out right; nil when there's nothing to say.
     func words(for outcome: DirectPrinting.Outcome) -> (title: String, detail: String)? {
         if outcome == .done {
-            guard let look = look(at: doubtful) else { return nil }
-            return ("Every card was sent to the printer.", look)
+            let look = [withoutBacksWords, look(at: doubtful)].compactMap(\.self).joined(separator: "\n\n")
+            guard !look.isEmpty else { return nil }
+            return (withoutBacks.isEmpty ? "Every card was sent to the printer." : withoutBacks.count == cardCount ? "The backs weren’t printed." : "Some backs weren’t printed.", look)
         }
         var failedAt: String?, why: String?
         if case let .failed(place, words) = outcome { (failedAt, why) = (names.indices.contains(place) ? names[place] : "", words) }
@@ -412,8 +437,16 @@ final class DirectJob {
             // Part of a card isn't nothing.
             words.detail = (done.isEmpty ? [why, cut] : [words.detail, cut]).compactMap(\.self).joined(separator: "\n\n")
         }
-        if let look = look(at: doubtful) { words.detail += "\n\n" + look }
+        for more in [withoutBacksWords, look(at: doubtful)].compactMap(\.self) { words.detail += "\n\n" + more }
         return words
+    }
+
+    /// Who has only a front, as it may not have come out right.
+    private var withoutBacksWords: String? {
+        guard !withoutBacks.isEmpty else { return nil }
+        let names = withoutBacks.sorted().filter(self.names.indices.contains).map { self.names[$0] }
+        guard names.count > 1 else { return "\(names.first.map { "\($0)’s" } ?? "The") front may not have come out right, so that badge has no back. Print it again, on both sides." }
+        return "The fronts of \(CardPrintFlow.list(names)) may not have come out right, so those badges have no backs. Print them again, on both sides."
     }
 
     /// Whose cards to look at, since the printer stopped while they were in it.

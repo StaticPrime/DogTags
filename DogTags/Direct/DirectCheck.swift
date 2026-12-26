@@ -54,7 +54,7 @@ enum DirectCheck {
         setvbuf(stdout, nil, _IOLBF, 0)
         prepare()
         let only = UserDefaults.standard.string(forKey: "DTDirectCheckOnly")?.components(separatedBy: ",")
-        let sections: [(String, () async -> Void)] = [("choices", checkChoices), ("cards", checkCards), ("sheet", checkSheet), ("flow", checkFlow), ("trouble", checkTrouble), ("inside", checkLeftInside), ("stopping", checkStopping),
+        let sections: [(String, () async -> Void)] = [("choices", checkChoices), ("cards", checkCards), ("sheet", checkSheet), ("flow", checkFlow), ("trouble", checkTrouble), ("inside", checkLeftInside), ("stopping", checkStopping), ("who", checkWho),
                                                       ("backs", checkBacks), ("questions", checkQuestions), ("adding", checkAdding), ("keyboard", checkKeyboard), ("many", checkMany), ("doctor", checkDoctor),
                                                       ("test card", checkTestCard), ("previews", checkPreviews), ("magicard", checkMagicard), ("evolis", checkEvolis), ("stripes", checkStripes), ("drivers", checkDrivers),
                                                       ("wire", checkWire)]

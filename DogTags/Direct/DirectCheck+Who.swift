@@ -1,0 +1,61 @@
+#if DEBUG
+import AppKit
+import DogTagsKit
+
+// The part of `DirectCheck` about who gets which card when something goes wrong on the way: a card that never came out, cards turned over by
+// hand after one was lost, copies that were cut short, a printer that's silent for a while, and one that's found in two ways. Whoever has no
+// card, or half of one, has to be told of, and nobody may get a side or a stripe that's somebody else's.
+
+extension DirectCheck {
+    static func checkWho() async {
+        await checkFrontsLost()
+    }
+
+    /// Whether something's said, and soon: all of it is a matter of moments here.
+    private static func soon(_ bench: Bench, _ words: String...) async -> Bool { await wait(6) { words.allSatisfy(bench.words.contains) } }
+
+    /// Whose backs these jobs are, by their dots; -1 for nobody's. Backs have no number to go by.
+    private static func backs(_ bench: Bench, on name: String = "Heron 1") -> [Int] {
+        let run = BadgeRun(design: bench.document.design, assets: AssetStore()), profile = DirectSamples.profile(name)
+        let maker = try? DirectCardMaker(run: run, profile: profile, driver: HeronDriver(profile: profile), choices: PrinterChoices())
+        let own = bench.document.design.data.records.map { person in (try? maker?.job(for: person, sides: [.back])).flatMap(HeronDriver.read)?.sides[0].magenta }
+        return bench.printer.jobs.map { job in own.firstIndex { $0 == job.sides[0].magenta } ?? -1 }
+    }
+
+    /// Who's in the history, with their sides and how many of each.
+    private static func noted(_ bench: Bench) -> Set<String> {
+        Set(bench.history.flatMap { job in job.records.map { "\($0.name) \(job.sides.map(\.rawValue).joined(separator: "+")) \(job.copies)" } })
+    }
+
+    // MARK: Turned over by hand
+
+    /// A front that got stuck isn't in the stack that's turned over. Its back would print on the next person's card, and so on to the end.
+    private static func checkFrontsLost() async {
+        for card in 1...4 {
+            let bench = Bench(DirectSamples.badge(people: 4), on: [DirectSamples.printer("Heron 1")]), who = PrintBench.name(card - 1), others = (0..<4).filter { $0 != card - 1 }
+            bench.printer.cardCame = { [printer = bench.printer] in if $0 == card { printer.answer = "stopped jam" } }
+            check("front \(card) lost: it's said", await all(bench.open(), bench.print(), soon(bench, "A card is stuck in the printer.")), bench.words)
+            (bench.printer.cardCame, bench.printer.answer) = (nil, "ready")
+            check("front \(card) lost: the stack is to be without it", await soon(bench, "Turn the Cards Over", "Take out \(who)’s card, if it’s there", "That has to leave 3 cards."), bench.words)
+            check("front \(card) lost: whose are first and last", await soon(bench, "\(PrintBench.name(others[2])), the last card printed", "\(PrintBench.name(others[0])), the first card printed"), bench.words)
+            bench.printer.forget()
+            check("front \(card) lost: the backs", await all(bench.press("Print Backs"), soon(bench, "Some backs weren’t printed.", "\(who)’s front may not have come out right, so that badge has no back.")), bench.words)
+            check("front \(card) lost: the backs are of the cards in the stack", backs(bench) == others.reversed(), "\(backs(bench))")
+            check("front \(card) lost: that one has no back in the history", noted(bench) == Set(others.map { "\(PrintBench.name($0)) front+back 1" } + ["\(who) front 1"]), "\(noted(bench))")
+            _ = await bench.press("OK")
+            check("front \(card) lost: it's over", await bench.isOver())
+            bench.close()
+        }
+        // The only one there was: there's nothing to turn over.
+        let bench = Bench(DirectSamples.badge(people: 1), on: [DirectSamples.printer("Heron 1")])
+        bench.printer.cardCame = { [printer = bench.printer] in if $0 == 1 { printer.answer = "stopped jam" } }
+        _ = await all(bench.open(), bench.print(), soon(bench, "A card is stuck in the printer."))
+        (bench.printer.cardCame, bench.printer.answer) = (nil, "ready")
+        check("the only front lost: it's said, and no back is asked for", await soon(bench, "The backs weren’t printed.", "\(PrintBench.name(0))’s front may not have come out right"), bench.words)
+        check("the only front lost: nothing more was sent", bench.printer.jobCount == 1)
+        _ = await bench.press("OK")
+        check("the only front lost: it's over", await bench.isOver())
+        bench.close()
+    }
+}
+#endif

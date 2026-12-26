@@ -12,6 +12,8 @@ final class TurnCardsModel {
     let first: String?, last: String?
     /// Whose back prints first: the last card's, on a printer that takes the bottom card of the stack first.
     var lastCardFirst: Bool
+    /// Whose cards aren't to be in the stack, as their fronts may not have come out. Each card after one of them would get the wrong back.
+    var leftOut: (whose: [String], cards: Int) = ([], 0)
     /// Whether every card in the stack is the same badge, so it doesn't matter which goes first.
     private let isOneBadge: Bool
 
@@ -35,6 +37,7 @@ final class TurnCardsModel {
     }
 
     var steps: [String] {
+        if leftOut.cards > 0 { return stepsWithoutSome }
         if count == 1 {
             return ["Wait until the front has printed, and take the card out.", "Turn it over like the page of a book, so its top edge stays at the top.",
                     "Put it back in the printer, by itself. Take out any other cards first."]
@@ -42,6 +45,16 @@ final class TurnCardsModel {
         return ["Wait until all \(count.formatted()) fronts have printed, and take the cards out in one stack, in the order they came out.",
                 "Turn the whole stack over at once, like the page of a book, so every card’s top edge stays at the top.",
                 "Put the stack back in the printer, by itself. Take out any other cards first."]
+    }
+
+    private var stepsWithoutSome: [String] {
+        let isOne = leftOut.cards == 1, whose = leftOut.whose.formatted(.list(type: .and).locale(Locale(identifier: "en_US")))
+        return ["Wait until all the fronts have printed, and take the cards out in one stack, in the order they came out.",
+                "Take out \(whose), if \(isOne ? "it’s" : "they’re") there: \(isOne ? "that front" : "those fronts") may not have come out right, so \(isOne ? "it gets no back" : "they get no backs"). "
+                    + "That has to leave \(count == 1 ? "1 card" : "\(count.formatted()) cards").",
+                count == 1 ? "Turn that card over like the page of a book, so its top edge stays at the top."
+                    : "Turn the whole stack over at once, like the page of a book, so every card’s top edge stays at the top.",
+                "Put \(count == 1 ? "it" : "the stack") back in the printer, by itself. Take out any other cards first."]
     }
 }
 
