@@ -14,6 +14,8 @@ final class TurnCardsModel {
     var lastCardFirst: Bool
     /// Whose cards aren't to be in the stack, as their fronts may not have come out. Each card after one of them would get the wrong back.
     var leftOut: (whose: [String], cards: Int) = ([], 0)
+    /// Whether a front may be missing without anybody knowing, as the printer doesn't say how it is: then the cards are to be counted.
+    var needsCount = false
     /// Whether every card in the stack is the same badge, so it doesn't matter which goes first.
     private let isOneBadge: Bool
 
@@ -26,6 +28,12 @@ final class TurnCardsModel {
     }
 
     var hasOrder: Bool { count > 1 && first != nil && last != nil && !isOneBadge }
+
+    /// What to count, when nothing else would tell that a card is missing.
+    var countCheck: String? {
+        guard needsCount, count > 1 else { return nil }
+        return "Count the cards first: there have to be \(count.formatted()). If one is missing, cancel, as each back after it would be on the wrong card."
+    }
 
     /// The first card to come out, and whose it has to be.
     var check: String {
@@ -84,6 +92,7 @@ struct TurnCardsSheet: View {
                 .pickerStyle(.radioGroup)
                 .help("Most printers take the bottom card of the stack first, which is the last one printed once the stack is turned over")
             }
+            if let count = model.countCheck { Label(count, systemImage: "number").font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
             Label(model.check, systemImage: "eye").font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             HStack {
                 Spacer()

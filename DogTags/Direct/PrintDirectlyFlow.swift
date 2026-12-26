@@ -330,6 +330,7 @@ final class PrintDirectlyFlow {
         let turning = TurnCardsModel(count: places.count * job.copies, first: name(places.first), last: name(places.last), isOneBadge: places.count == 1,
                                      lastCardFirst: BackOrder.lastCardFirst(forQueue: queue))
         turning.leftOut = (job.doubtful.sorted().map(job.whoseFront), job.doubtful.count * job.copies)
+        turning.needsCount = job.printing?.progress.isSilent == true
         guard await TurnCardsSheet.ask(turning, on: window) else { return nil }
         BackOrder.set(lastCardFirst: turning.lastCardFirst, forQueue: queue)
         return turning.lastCardFirst

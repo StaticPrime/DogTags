@@ -89,6 +89,15 @@ extension DirectCheck {
             check("front \(card) lost: it's over", await bench.isOver())
             bench.close()
         }
+        // A printer that says nothing can lose one without anybody knowing, so the cards are counted. One that answers would have said so.
+        for isMute in [true, false] {
+            let bench = Bench(DirectSamples.badge(people: 3), on: [DirectSamples.printer("Heron 1")])
+            bench.printer.isMute = isMute
+            check("fronts, silent \(isMute): the stack is turned over", await all(bench.open(), bench.print(), bench.says("Turn the Cards Over")), bench.words)
+            check("fronts, silent \(isMute): whether they're to be counted", bench.words.contains("Count the cards first: there have to be 3.") == isMute, bench.words)
+            check("fronts, silent \(isMute): it's over", await all(bench.press("Print Backs"), bench.isOver(), bench.printer.jobCount == 6), bench.words)
+            bench.close()
+        }
         // The only one there was: there's nothing to turn over.
         let bench = Bench(DirectSamples.badge(people: 1), on: [DirectSamples.printer("Heron 1")])
         bench.printer.cardCame = { [printer = bench.printer] in if $0 == 1 { printer.answer = "stopped jam" } }
