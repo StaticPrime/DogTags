@@ -49,8 +49,11 @@ struct EvolisCatalogTests {
     @Test func namesFindTheRightPrinter() {
         for (name, id) in [("Dualys 3", "dualys-3"), ("Dualys", "dualys"), ("Pebble", "new-pebble"), ("New Pebble", "new-pebble"), ("Tattoo", "tattoo"),
                            ("Tattoo RW 2", "tattoo-rw-2"), ("Tattoo RW", "tattoo-rw-2"), ("Quantum", "quantum"), ("Quantum2", "quantum2"), ("Kiosk", "kiosk"),
-                           ("Primacy", "primacy"), ("Zenius", "zenius")] {
+                           ("Primacy", "primacy"), ("Zenius", "zenius"), ("Pebble 4", "pebble-4"), ("Pebble4", "pebble-4"), ("Tattoo 2", "tattoo-2"),
+                           ("Tattoo2", "tattoo-2")] {
             #expect(PrinterCatalog.standard.match(PrinterIdentity(manufacturer: "Evolis", model: "Evolis \(name)"))?.model?.id == id, "\(name)")
         }
+        // The guide came before these two, so they don't get its commands.
+        #expect(PrinterCatalog.standard.makers.flatMap(\.models).filter { ["pebble-4", "tattoo-2"].contains($0.id) }.map { $0.direct == nil } == [true, true])
     }
 }
