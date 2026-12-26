@@ -193,7 +193,8 @@ extension ChipSector: Codable {
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        let key: UUID? = container.decode(.key, or: nil)
+        // A key that can't be read is one that's missing, and not the one everybody knows.
+        let key: UUID? = container.contains(.key) ? container.decode(.key, or: UUID()) : nil
         // Words whose place can't be read aren't put somewhere else.
         self.init(id: container.decode(.id, or: UUID()), sector: try container.decodeIfPresent(Int.self, forKey: .sector) ?? 1,
                   block: try container.decodeIfPresent(Int.self, forKey: .block) ?? 0,

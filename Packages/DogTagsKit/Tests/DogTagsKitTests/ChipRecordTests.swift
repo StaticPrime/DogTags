@@ -250,6 +250,10 @@ import Testing
         let json = #"{"sectors":[{"sector":"4","words":"a"},{"sector":4,"block":1e300,"words":"b"},{"sector":4.5,"words":"c"},{"sector":9223372036854775807,"block":-9223372036854775808,"words":"d"},{"words":"e"}]}"#
         let damaged = try #require(try recipe(json))
         #expect(damaged.sectors.map(\.words) == ["d", "e"] && damaged.problems == [.badSector(.max)] && damaged.kinds.isEmpty)
+        // One whose key can't be read isn't opened with the key everybody knows.
+        let keyless = try #require(try recipe(#"{"sectors":[{"words":"a","key":"?","keyName":"Doors"},{"words":"b","key":7}]}"#))
+        #expect(keyless.sectors.count == 2 && keyless.sectors.allSatisfy { $0.key != .factory })
+        #expect(throws: ChipError.missingKey("Doors")) { try ChipPlan(ChipRecipe(sectors: [keyless.sectors[0]])) { _ in nil } }
         // Two with one id each get their own.
         let id = UUID().uuidString, twins = try #require(try recipe(#"{"messages":[{"id":"\#(id)"},{"id":"\#(id)"}],"sectors":[{"id":"\#(id)"},{"id":"\#(id)"}]}"#))
         #expect(Set(twins.messages.map(\.id) + twins.sectors.map(\.id)).count == 4 && twins.messages[0].id.uuidString == id)
