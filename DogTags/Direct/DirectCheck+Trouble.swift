@@ -226,6 +226,18 @@ extension DirectCheck {
             bench.close()
         }
 
+        // DogTags is quit by force in the middle of a card, or while the printer is stopped with one: it's known already.
+        bench = Bench(DirectSamples.badge(people: 2))
+        func isKnown() -> Bool { DirectReach.mayHoldCard(bench.finder.printers[0], among: bench.finder.printers) }
+        bench.printer.isStuck = true
+        check("left inside, quit by force: known while a card goes", await all(bench.open(), bench.print(), bench.says("card is printing"), wait(5) { isKnown() }), bench.words)
+        bench.printer.cardCame = { [printer = bench.printer] in if $0 == 1 { printer.answer = "stopped jam" } }
+        bench.printer.isStuck = false
+        check("left inside, quit by force: and while the printer is stopped", await bench.says("A card is stuck in the printer.") && isKnown(), bench.words)
+        (bench.printer.cardCame, bench.printer.answer) = (nil, "ready")
+        check("left inside, quit by force: and not once it's over", await all(bench.says("Look at"), bench.press("OK"), bench.isOver()) && !isKnown(), bench.words)
+        bench.close()
+
         // What's only waited for isn't a card inside.
         bench = Bench(DirectSamples.badge(people: 3))
         bench.printer.cardCame = { [printer = bench.printer] in if $0 == 1 { printer.answer = "stopped hot" } }

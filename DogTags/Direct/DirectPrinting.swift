@@ -178,10 +178,11 @@ final class DirectPrinting {
                     progress.name = names.indices.contains(place) ? names[place] : ""
                     try await send(job, tracks: maker.writesStripe(with: sides) ? maker.sharedTracks ?? [] : [])
                 } catch {
-                    if hasBegun || progress.stopsNow { (cutShort, mayHoldCard) = (place, true) }
+                    if hasBegun || progress.stopsNow { (cutShort, mayHoldCard) = (place, true) } else { DirectReach.noteEmpty(printer, among: finder.printers) }
                     if progress.stopsNow { return .canceled }
                     return .failed(place: place, why: DirectReach.words(for: error))
                 }
+                DirectReach.noteEmpty(printer, among: finder.printers)
                 if isStopped { sentAnyway.formUnion([last ?? place, place]) }
                 last = place
                 sent[place, default: 0] += 1
@@ -243,6 +244,8 @@ final class DirectPrinting {
     private func send(_ job: Data, tracks: Set<StripeTrack>) async throws {
         // Even if it's cut short, they can be in the printer.
         DirectStripes.note(tracks, sentTo: printer)
+        // Until all of it has gone, in case DogTags is quit by force or the Mac goes off meanwhile.
+        DirectReach.noteCard(in: printer)
         progress.state = .printing
         progress.isSending = true
         inside = .sent
@@ -470,6 +473,7 @@ final class DirectPrinting {
     /// The card sent last can still be inside. It's put out before the next, finished or not, so it's one to look at as well.
     private func noteLeftInside() {
         mayHoldCard = true
+        DirectReach.noteCard(in: printer)
         if let last { doubtful.insert(last) }
     }
 
