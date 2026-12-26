@@ -131,10 +131,14 @@ extension DirectLanguage {
 
     /// How many bytes at the start can't begin anything, and whether they're more than the padding that's sent between jobs.
     func junk(before data: Data) -> (count: Int, isOdd: Bool) {
-        let end = data.firstIndex { byte in
-            switch self {
-            case .magicard: byte == 0x05 || byte == 0x01
-            case .evolis: byte == 0x1B
+        let xml = Data("<?xml".utf8)
+        let end = data.indices.first { place in
+            switch data[place] {
+            case 0x05, 0x01: self == .magicard
+            // The newer Magicards' jobs. The rest of the word may still be on its way.
+            case xml[0]: self == .magicard && xml.starts(with: data[place...].prefix(xml.count))
+            case 0x1B: self == .evolis
+            default: false
             }
         } ?? data.endIndex
         let junk = data[..<end]
@@ -146,21 +150,28 @@ extension DirectLanguage {
         let start = data.prefix(Self.longestRequest)
         switch self {
         case .magicard:
-            // Guard bytes, a mark, words between commas, and two marks at the end.
+            // Guard bytes or none, a mark, words between commas, and two marks at the end.
             guard let mark = start.firstIndex(where: { $0 != 0x05 }), start[mark] == 0x01 else { return nil }
             let rest = start[(mark + 1)...], words = rest.first == 0x2C ? rest.dropFirst() : rest
-            let isRequest = words.starts(with: Data("REQ,".utf8)), isList = ["QPR", "SNR"].contains { words.starts(with: Data($0.utf8)) }
-            guard isRequest || isList, let end = words.firstIndex(of: 0x1C), end + 1 < start.endIndex else { return nil }
-            let text = VirtualPrinter.readable(words[words.startIndex..<end])
-            let isQuestion = isList || ["REQ,STA", "REQ,INF"].contains { text.hasPrefix($0) }
-            return VirtualRequest(words: text, length: end + (start[end + 1] == 0x03 ? 2 : 1) - data.startIndex, isQuestion: isQuestion)
+            let isQuestion = words.starts(with: Data("REQ,".utf8))
+            guard isQuestion || words.starts(with: Data("EJT,".utf8)), let end = words.firstIndex(of: 0x1C), end + 1 < start.endIndex else { return nil }
+            return VirtualRequest(words: VirtualPrinter.readable(words[words.startIndex..<end]), length: end + (start[end + 1] == 0x03 ? 2 : 1) - data.startIndex, isQuestion: isQuestion)
         case .evolis:
-            guard start.first == 0x1B, let end = start.firstIndex(of: 0x0D) else { return nil }
-            let text = VirtualPrinter.readable(start[(start.startIndex + 1)..<end]), word = text.prefix { $0 != ";" }
-            // Reading commands start with R. The ones that move a card by themselves start with S or M, and aren't any of a job's.
-            let isQuestion = word.first == "R"
-            guard isQuestion || ((word.first == "S" || word.first == "M") && !["Ss", "Se", "Sr", "Sv", "Sc", "Smw", "Smr", "Mr"].contains(word)) else { return nil }
-            return VirtualRequest(words: text, length: end + 1 - data.startIndex, isQuestion: isQuestion)
+            var said: [String] = [], place = start.startIndex
+            while place < start.endIndex, start[place] == 0x1B, let end = start[place...].firstIndex(of: 0x0D) {
+                let text = VirtualPrinter.readable(start[(place + 1)..<end]), word = text.prefix { $0 != ";" }
+                said.append(text)
+                place = end + 1
+                // How cards are fed can be said before one is taken to a station. It's also how a job begins.
+                if word.first == "P" { continue }
+                // Reading commands start with R.
+                if word.first == "R" { return said.count == 1 ? VirtualRequest(words: text, length: place - data.startIndex, isQuestion: true) : nil }
+                // The ones that move a card by themselves start with S or M, and aren't any that a job goes on with. One with nothing before
+                // its end puts out the card.
+                guard word.first == "S" || word.first == "M", !["Ss", "Sr", "Sv", "Sc", "Si", "Smw", "Smr", "Mr"].contains(word) else { return nil }
+                return VirtualRequest(words: said.joined(separator: " "), length: place - data.startIndex, isQuestion: false)
+            }
+            return nil
         }
     }
 
@@ -168,58 +179,49 @@ extension DirectLanguage {
     func answer(to question: String, when condition: VirtualPrinter.Condition) -> Data? {
         switch self {
         case .magicard:
-            if question.hasPrefix("REQ,INF") { return Self.magicardReport(condition) }
-            guard question.hasPrefix("REQ,STA,") else { return question.hasPrefix("QPR") || question.hasPrefix("SNR") ? Data("END".utf8) : nil }
-            let key = question.dropFirst(8).prefix(3)
-            let value = ["MSR": "VIRTUAL1", "PSR": "VIRTUAL1", "BSR": "VIRTUAL1", "VRS": "1.0", "MDL": "0", "DFR": "200", "TCQ": "0", "TCN": "0", "CCQ": "0"][key] ?? "0"
-            return Data([0x01]) + Data("STA,\(key)\(value),".utf8) + Data([0x03])
+            return question.hasPrefix("REQ,INF") ? Self.magicardReport(condition) : nil
         case .evolis:
             let said: String = switch question {
             case "Rfv": "1.0"
-            case "Rtp": "Virtual"
-            case "Rsn", "Rkn": "0000000000"
             case "Rr": "ymcko"
-            case "Rco;l", "Rco;I": condition == .ribbonOut ? "0" : "100"
-            case _ where question.hasPrefix("Rco;"): "0"
-            default: Self.evolisReply(condition)
+            // The mark at the end of a color ribbon.
+            case "Rcr": condition == .ribbonOut ? "ERR" : "OK"
+            case "Rco;l": condition == .ribbonOut ? "0" : "100"
+            case _ where question.hasPrefix("Rlr"): Self.evolisReply(condition)
+            // What it says to a question it doesn't know isn't written down.
+            default: "ERR"
             }
             return Data((said + "\r").utf8)
         }
     }
 
-    /// The long report, in the order the maker's own filter reads it: thirty-five values, with what's wrong in the twentieth.
+    /// The Enduro and Rio Pro families' answer, in the order the maker's own filter reads it (`MagicardAnswer`).
+    ///
+    /// Nobody has written down what its error numbers mean, nor that there's one for being busy. So every condition that stops a printer has
+    /// a made-up number here: whoever asks can tell that something's wrong, and not what, as with a real one.
     private static func magicardReport(_ condition: VirtualPrinter.Condition) -> Data {
         var values = [String](repeating: "0", count: 35)
         values[1] = "Virtual"
-        for index in 3...5 { values[index] = "VIRTUAL1" }
+        // The middle, where most print heads are.
+        values[16] = "50"
         values[6] = "1.0"
-        values[19] = switch condition {
-        case .ready, .busy, .silent: "0"
-        case .noCards: "1025"
-        case .cardStuck: "1026"
-        case .stripeNotWritten: "1037"
-        case .coverOpen: "1038"
-        case .ribbonOut: "1042"
-        case .noRibbon: "1046"
-        case .tooHot: "9001"
-        }
-        values[21] = "0"
-        values[22] = "300"
-        values[23] = condition == .ribbonOut ? "300" : "100"
-        values[24] = "LC1"
+        if ![.ready, .busy, .silent].contains(condition) { values[19] = String(1 + (VirtualPrinter.Condition.allCases.firstIndex(of: condition) ?? 0)) }
+        // The cards the ribbon had, those it has printed, and which ribbon it is.
+        (values[22], values[23], values[24]) = ("300", condition == .ribbonOut ? "300" : "100", "LC1")
         return Data([0x01]) + Data(("STA$$" + values.joined(separator: ",") + ",").utf8) + Data([0x03])
     }
 
+    /// How an Evolis says its last command went: the texts and the marks with a letter that its guide has, as far as it has any. "BUSY",
+    /// "ERR HEAD" and a used-up ribbon stopping nothing by itself are made up.
     private static func evolisReply(_ condition: VirtualPrinter.Condition) -> String {
         switch condition {
-        case .ready, .silent: "OK"
+        case .ready, .silent, .ribbonOut: "OK"
         case .busy: "BUSY"
         case .noCards: "NO CARD"
         case .cardStuck: "ERR CARD"
-        case .coverOpen: "ERR COVER"
-        case .ribbonOut: "ERR RIBBON END"
-        case .noRibbon: "ERR RIBBON"
-        case .stripeNotWritten: "ERR MAGNETIC"
+        case .stripeNotWritten: "ERR_MAGN"
+        case .coverOpen: "\u{15}C"
+        case .noRibbon: "\u{15}R"
         case .tooHot: "ERR HEAD"
         }
     }

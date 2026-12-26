@@ -46,31 +46,46 @@ struct VirtualPrinterTests {
         }
     }
 
-    @Test func answersMagicardQuestions() {
-        var printer = printer(.magicard, .noCards)
-        // As the maker's own filter asks, with a comma first and no guard bytes.
-        let (events, answer) = printer.take(Data([1]) + Data(",REQ,INF,".utf8) + Data([0x1C, 3]))
-        #expect(answer.first == 1 && answer.last == 3 && answer.dropFirst().starts(with: Data("STA$$".utf8)))
-        let values = String(decoding: answer.dropFirst(6).dropLast(), as: UTF8.self).split(separator: ",", omittingEmptySubsequences: false)
-        #expect(values.count == 36 && values[1] == "Virtual" && values[19] == "1025" && values[6] == "1.0")
-        #expect(events.count == 1)
-        printer.condition = .ready
-        #expect(printer.take(ask("REQ,STA,VRS,", .magicard)).answer == Data([1]) + Data("STA,VRS1.0,".utf8) + Data([3]))
-        #expect(printer.take(ask("QPR1", .magicard)).answer == Data("END".utf8))
-        let moved = printer.take(ask("REQ,EJT,", .magicard))
-        #expect(moved.events == [.command("REQ,EJT,")] && moved.answer.isEmpty)
+    /// The question is the driver's own, and so is what makes sense of the answer.
+    @Test func answersWhatTheMagicardDriverAsks() throws {
+        let driver = MagicardProbe.driver("enduro"), question = try #require(driver.questions.first)
+        #expect(driver.questions == [MagicardAnswer.question])
+        var printer = printer(.magicard)
+        let (events, answer) = printer.take(question)
+        #expect(driver.isWhole(answer) && !driver.isWhole(answer.dropLast()) && events.count == 1)
+        let status = driver.status(from: [answer]), read = try #require(MagicardAnswer(answer))
+        #expect(status.state == .ready && status.ribbon == "Color, black and clear coat (YMCKO)" && status.cardsLeft == 200 && status.firmware == "1.0")
+        #expect(read.setup.head == "KGE2" && read.setup.headPosition == 50, "as a reader takes a printer to be that hasn't said")
+        // Something's wrong, and nobody knows what the numbers mean.
+        for condition in VirtualPrinter.Condition.allCases where condition != .silent {
+            printer.condition = condition
+            let answer = printer.take(question).answer
+            #expect(driver.status(from: [answer]).state == ([.ready, .busy].contains(condition) ? .ready : .unknown), "\(condition)")
+        }
         printer.condition = .silent
-        let silent = printer.take(ask("REQ,INF,", .magicard))
-        #expect(silent.answer.isEmpty && silent.events == [.question("REQ,INF,", answer: nil)])
+        #expect(printer.take(question) == ([.question("REQ,INF,", answer: nil)], Data()))
+        // Putting out a card isn't a question, and one that isn't written down gets no answer.
+        let moved = printer.take(MagicardAnswer.eject)
+        #expect(moved.events == [.command("EJT,")] && moved.answer.isEmpty)
+        printer.condition = .ready
+        #expect(printer.take(ask("REQ,XYZ,", .magicard)) == ([.question("REQ,XYZ,", answer: nil)], Data()))
     }
 
     @Test func answersEvolisQuestions() {
         var printer = printer(.evolis, .noCards)
-        #expect(printer.take(ask("Rfv", .evolis)).answer == Data("1.0\r".utf8) && printer.take(ask("Rlr;p", .evolis)).answer == Data("NO CARD\r".utf8))
+        func answer(_ words: String) -> String { String(decoding: printer.take(ask(words, .evolis)).answer, as: UTF8.self) }
+        #expect(answer("Rfv") == "1.0\r" && answer("Rlr") == "NO CARD\r" && answer("Rcr") == "OK\r" && answer("Rr") == "ymcko\r")
         printer.condition = .ready
-        #expect(printer.take(ask("Rlr", .evolis)).answer == Data("OK\r".utf8) && printer.take(ask("Rco;l", .evolis)).answer == Data("100\r".utf8))
-        // One that takes a card to a station is a command by itself. The ones jobs are made of aren't.
+        #expect(answer("Rlr") == "OK\r" && answer("Rco;l") == "100\r")
+        printer.condition = .ribbonOut
+        #expect(answer("Rcr") == "ERR\r" && answer("Rco;l") == "0\r")
+        printer.condition = .coverOpen
+        #expect(answer("Rlr") == "\u{15}C\r")
+        // One that takes a card to a station is a command by itself, with how it's fed before it or not, and so is the one that puts it out. The
+        // ones jobs are made of aren't.
         #expect(printer.take(ask("Sis", .evolis)).events == [.command("Sis")])
+        #expect(printer.take(ask("Pmi;B", .evolis) + ask("Sic", .evolis) + ask("Rfv", .evolis)).events == [.command("Pmi;B Sic"), .question("Rfv", answer: "1.0")])
+        #expect(printer.take(ask("Se", .evolis)).events == [.command("Se")])
         #expect(printer.take(ask("Pr;ymcko", .evolis)).events.isEmpty && printer.take(ask("Ss", .evolis)).events.isEmpty)
         #expect(copies(printer.take(job(12, .evolis)).events + printer.pause().events) == [12])
     }
@@ -78,6 +93,7 @@ struct VirtualPrinterTests {
     @Test(arguments: DirectLanguage.allCases) func goesOnAfterRubbish(language: DirectLanguage) {
         var printer = printer(language)
         #expect(printer.take(Data("GET / HTTP/1.1\r\n\r\n".utf8)).events == [.dropped(18)])
+        #expect(printer.take(Data("<html><?xm nothing".utf8)).events == [.dropped(18)])
         #expect(printer.take(Data(repeating: 0, count: 5000)).events.isEmpty, "padding is nothing to speak of")
         #expect(copies(printer.take(job(12, language)).events) == [12])
         // Half a job, and then nobody.
@@ -122,7 +138,7 @@ struct VirtualPrinterTests {
         #expect(copies(told.all) == [12])
         #expect(try await way.ask(ask("Rlr", .evolis), within: .ages) { $0.last == 13 } == Data("OK\r".utf8))
         wire.change(to: .coverOpen)
-        #expect(try await way.ask(ask("Rlr", .evolis), within: .ages) { $0.last == 13 } == Data("ERR COVER\r".utf8))
+        #expect(try await way.ask(ask("Rlr", .evolis), within: .ages) { $0.last == 13 } == Data("\u{15}C\r".utf8))
         await way.close()
         #expect(await wire.isThere() == false && told.all.count == 3)
     }

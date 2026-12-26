@@ -42,6 +42,26 @@ struct DirectFindingTests {
         return PrinterCatalog(makers: [maker, PrinterMaker(id: "other", name: "Other", matches: ["Other"], usbVendors: [0x9999], models: [model("roadster", ["Roadster"], nil)])])
     }()
 
+    /// The catalog as it is has no product numbers for Magicard, since no source is sure of them: a name has to tell.
+    @Test func aCatalogWithNoNumbersGoesByMakerAndName() throws {
+        let magicard = try #require(PrinterCatalog.standard.makers.first { $0.id == "magicard" }), vendor = try #require(magicard.usbVendors.first)
+        let direct = magicard.models.compactMap(\.direct)
+        #expect(direct.count > 50 && direct.allSatisfy { $0.usbProducts.isEmpty })
+        func found(_ name: String, _ maker: String = "", vendor: Int, product: Int = 0) -> String? {
+            PrinterCatalog.standard.direct(vendor: vendor, product: product, name: name, makerName: maker)?.model.id
+        }
+        #expect(found("Magicard Enduro", vendor: vendor) == "enduro" && found("Rio Pro 360", "Magicard", vendor: vendor) == "rio-pro-360" && found("Magicard 600", vendor: vendor) == "magicard-600")
+        // No number stands for one, and a name that says nothing doesn't either.
+        for product in [0, 1, 0x3000, 0xFFFF] { #expect(found("USB Printer", vendor: vendor, product: product) == nil && found("", vendor: vendor, product: product) == nil) }
+        // Another maker's number isn't Magicard's, whatever the device calls itself.
+        #expect(found("Magicard Enduro", "Magicard", vendor: 0x05AC) == nil && found("Enduro", "Magicard", vendor: 0) == nil)
+        for maker in PrinterCatalog.standard.makers where maker.id != "magicard" {
+            for other in maker.usbVendors where !magicard.usbVendors.contains(other) { #expect(found("Enduro", vendor: other) == nil && found("", vendor: other) == nil) }
+        }
+        // One that DogTags doesn't print to by itself stays with its maker's driver.
+        for model in magicard.models where model.direct == nil { #expect(found(model.matches.first ?? model.name, "Magicard", vendor: vendor) == nil, "\(model.id)") }
+    }
+
     @Test func findsWhatsPluggedIn() {
         func found(_ product: Int, _ name: String, _ maker: String = "Acme", vendor: Int = 0x1234) -> String? { Self.catalog.direct(vendor: vendor, product: product, name: name, makerName: maker)?.model.id }
         #expect(found(0x10, "Acme Roadster") == "roadster" && found(0x11, "Roadster+ Printer") == "roadster-plus")
