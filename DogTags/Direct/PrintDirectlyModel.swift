@@ -207,6 +207,13 @@ final class PrintDirectlyModel {
         return turning?.isNeeded == false ? [[sides[0]]] : sides.map { [$0] }
     }
 
+    /// Which card has to go in first when only the backs of several print; nil otherwise. Nobody's told on the way, as they are after the fronts.
+    var whoseBackIsFirst: String? {
+        guard passes == [[.back]], badgeCount > 1 else { return nil }
+        let name = run.people(Array(run.records(choice).prefix(1))).first?.name ?? ""
+        return "Backs print in the list’s order. If the cards have their fronts already, the first one the printer takes has to be \(name.isEmpty ? "the first person" : name)’s."
+    }
+
     private struct TurningKey: Equatable {
         var profile: PrinterProfile
         var choices: PrinterChoices

@@ -158,7 +158,12 @@ enum DirectCheck {
         check("one that does prints both at once", model.passes == [[.front, .back]] && model.summary == "12 cards")
         model.sides = .back
         check("the back alone is one pass", model.passes == [[.back]])
+        check("and it's said whose card goes in first", model.whoseBackIsFirst?.contains("has to be \(PrintBench.name(0))’s.") == true)
+        model.choice = .design
+        check("not for one card", model.badgeCount == 1 && model.whoseBackIsFirst == nil)
+        model.choice = .all
         model.sides = .both
+        check("nor for both sides", model.whoseBackIsFirst == nil)
         check("settings are the driver's own", model.card.settings.map(\.role) == [.ribbon, .black, .frontCoat, .backCoat], "\(model.card.settings.map(\.role))")
         check("the stripe is written to begin with", model.writesStripe && model.tracks == [.one, .two] && model.card.writesStripe)
         model.card.choose("ymcko-k", for: .ribbon)

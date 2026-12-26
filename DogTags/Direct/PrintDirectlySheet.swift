@@ -113,6 +113,7 @@ struct PrintDirectlySheet: View {
                 ForEach(model.card.settings) { CardSettingPicker(model: model.card, setting: $0) }
                 if model.card.asksAboutTurning { CardTurningToggle(model: model.card) }
                 if model.passes.count > 1 { note(CardTurningToggle.backsAfter) }
+                if let words = model.whoseBackIsFirst { note(words) }
                 if !model.card.stripeTracks.isEmpty {
                     Toggle("Write the magnetic stripe", isOn: $model.writesStripe)
                         .help("Writes each person’s details on their card’s magnetic stripe as it prints, if there’s a stripe encoder in the printer")
