@@ -210,14 +210,15 @@ final class DesignController {
         editLayers(selectedLayerIDs, actionName, edit)
     }
 
-    private func record(before: Snapshot, after: SnapshotRef, actionName: String, update: DesignUpdate) {
+    /// `outlivesSaves` is for a step that can be from before a save and after it (see `editInOneStep`).
+    private func record(before: Snapshot, after: SnapshotRef, actionName: String, update: DesignUpdate, outlivesSaves: Bool = false) {
         undoManager?.registerUndo(withTarget: self) { controller in
-            controller.restore(before, other: after, actionName: actionName, update: update)
+            controller.restore(before, other: after, actionName: actionName, update: update, outlivesSaves: outlivesSaves)
         }
         undoManager?.setActionName(actionName)
     }
 
-    private func restore(_ target: Snapshot, other: SnapshotRef, actionName: String, update: DesignUpdate) {
+    private func restore(_ target: Snapshot, other: SnapshotRef, actionName: String, update: DesignUpdate, outlivesSaves: Bool = false) {
         stopContinuousEdit()
         interactiveStart = nil
         store(target.design)
@@ -226,10 +227,15 @@ final class DesignController {
         repairSelection()
         let reverse = SnapshotRef(target)
         undoManager?.registerUndo(withTarget: self) { controller in
-            controller.restore(other.value, other: reverse, actionName: actionName, update: update)
+            controller.restore(other.value, other: reverse, actionName: actionName, update: update, outlivesSaves: outlivesSaves)
         }
         undoManager?.setActionName(actionName)
         notify(update.union([.selection, .side]))
+        guard outlivesSaves else { return }
+        // The badge counts steps to know whether there's anything to save, and part of this one can be saved already.
+        DispatchQueue.main.async { [weak document] in
+            if document?.hasUnautosavedChanges == false { document?.updateChangeCount(.changeDone) }
+        }
     }
 
     /// Keeps the side shown and the selection pointing at things that exist.
@@ -320,6 +326,29 @@ final class DesignController {
         continuousTimer = Timer.scheduledTimer(withTimeInterval: 0.8, repeats: false) { [weak self] _ in
             MainActor.assumeIsolated { self?.stopContinuousEdit() }
         }
+    }
+
+    /// For changes that come by themselves over minutes or hours, as a printer reads one card's chip after another. The ones with the same `key`
+    /// are one undo step, until `stopContinuousEdit` or anything else is edited or undone, however often the badge is saved on the way.
+    func editInOneStep(_ actionName: String, key: String, update: DesignUpdate = .content, _ edit: (inout BadgeDesign) -> Void) {
+        let isGoingOn = continuous?.key == key
+        if !isGoingOn { stopContinuousEdit() }
+        let before = snapshot
+        var design = self.design
+        edit(&design)
+        guard design != before.design else { return }
+        store(design)
+        repairSelection()
+        if isGoingOn {
+            continuous?.after.value = snapshot
+            // There's no step to tell the badge that there's more to save.
+            document?.updateChangeCount(.changeDone)
+        } else {
+            let after = SnapshotRef(snapshot)
+            record(before: before, after: after, actionName: actionName, update: update, outlivesSaves: true)
+            continuous = (key, after, document?.savesBegun ?? 0)
+        }
+        notify(update)
     }
 
     /// Changes the selected layers continuously (see `editContinuously`).
