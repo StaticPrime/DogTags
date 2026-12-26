@@ -246,6 +246,25 @@ extension DirectCheck {
         check("stopped as it's written: its number isn't theirs", await all(bench.press("OK"), bench.isOver(), people("stopped as it's written", bench) == [0], bench.numbers[1].isEmpty, bench.printer.came.count == 2, isClean(bench)), "\(bench.numbers.map(\.isEmpty))")
         bench.close()
 
+        // Between two tries to write one, when the reader had lost it.
+        bench = ChipBench(chipBadge(people: 2), cards: deal(2))
+        let lost = bench.printer.feeder[0], pace = DirectStation.pace
+        lost.leave(after: 12)
+        DirectStation.pace.settling = .milliseconds(1_000)
+        bench.printer.cardTaken = { [weak bench] _ in
+            Task {
+                _ = await wait(5) { lost.isAway }
+                try? await Task.sleep(for: .milliseconds(200))
+                lost.leave(after: nil)
+                bench?.printer.desk.put(lost, on: ChipPrinter.inside)
+                bench?.flow?.progress?.stop()
+            }
+        }
+        check("canceled between two tries: it's said that it has something written", await all(bench.start(), bench.print(), bench.says("Printing was canceled.", "\(PrintBench.name(0))’s card had its chip written and then wasn’t printed.")), what(bench))
+        check("canceled between two tries: it's over", await all(bench.press("OK"), bench.says("Badges"), bench.press("Cancel"), bench.isOver(), isClean(bench)), what(bench))
+        DirectStation.pace = pace
+        bench.close()
+
         // While it prints: that card's sent to the end, or cut off.
         bench = ChipBench(chipBadge(people: 3), cards: deal(4))
         bench.printer.gate.hold(2)

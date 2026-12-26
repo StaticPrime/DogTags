@@ -127,6 +127,8 @@ final class DirectStation {
             failuresInARow += 1
             return .refused(why: problem.words, goesOn: !problem.stopsEverybody && !stopsAtFirst && failuresInARow < Self.mostInARow)
         } catch {
+            // Between two tries, say.
+            if hasBegun { unprinted.insert(place) }
             return .canceled
         }
     }
