@@ -14,7 +14,7 @@ struct DoctorContent: View {
                 ProgressView("Looking at this Mac’s printers…")
             } else if let printer = model.shown {
                 // Starts from the top, with its details closed, for each printer.
-                DoctorDetail(printer: printer, host: model.host, actions: model.actions, window: window).id(printer.id)
+                DoctorDetail(printer: printer, host: model.host, hasBadge: model.hasBadge, actions: model.actions, window: window).id(printer.id)
             } else if model.printers.isEmpty {
                 nothing("No Printers", "printer", "This Mac has no printers yet. Plug one in or add it in System Settings, then check again. "
                     + "Until then, badges can still be designed, and saved with File ▸ Export as PDF…")
@@ -42,6 +42,7 @@ struct DoctorContent: View {
 private struct DoctorDetail: View {
     let printer: DoctorPrinter
     let host: PrinterHost
+    let hasBadge: Bool
     let actions: DoctorActions
     let window: () -> NSWindow?
     @State private var showsDetails = false
@@ -79,8 +80,7 @@ private struct DoctorDetail: View {
 
     /// With DogTags' own driver, on whichever badge was in front, or a test card.
     private func printDirectly(_ direct: DirectPrinter) -> some View {
-        let hasBadge = actions.hasBadge()
-        return Section {
+        Section {
             VStack(alignment: .leading, spacing: 10) {
                 Text("DogTags prints badges to it with a driver of its own, card by card, and nothing from its maker is needed.").fixedSize(horizontal: false, vertical: true)
                 HStack {

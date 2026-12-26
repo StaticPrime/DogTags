@@ -199,12 +199,14 @@ enum DoctorCheck {
         await bench.model.check()
         bench.model.choice = .printer(bench.printers[0].id)
         check("Print Directly needs a badge", await PrintBench.wait(5) { bench.words().contains("Open a badge to print it.") } && bench.button("Print Directly…")?.isEnabled == false, bench.words())
-        bench.printers = [Samples.printer("Spare"), bench.printers[0]]
-        bench.notes.hasBadge = true
-        await bench.model.check()
-        bench.model.choice = .printer(bench.printers[0].id)
-        await PrintBench.wait(5) { bench.button("Print Directly…") == nil }
-        bench.model.choice = .printer(bench.printers[1].id)
+        // Looking again, as it does when the window comes to the front, finds a badge that was opened meanwhile, and that it's gone again.
+        for hasBadge in [true, false, true] {
+            bench.notes.hasBadge = hasBadge
+            await bench.model.check()
+            check("Print Directly \(hasBadge ? "can be pressed once there's a badge" : "can't once it's closed")", await PrintBench.wait(3) {
+                bench.button("Print Directly…")?.isEnabled == hasBadge && bench.words().contains("Open a badge to print it.") != hasBadge
+            }, bench.words())
+        }
         let wasDirect = await bench.press("Print Directly…"), wasCard = await bench.press("Print Test Card Directly…")
         check("Print Directly", wasDirect && wasCard && bench.notes.direct == ["badge on Acme Badger 5", "test card on Acme Badger 5"], "\(bench.notes.direct)")
         bench.direct = []

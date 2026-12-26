@@ -28,6 +28,8 @@ final class DoctorModel {
     private(set) var lastLooked: Date?
     var choice: Choice?
 
+    /// Whether there was a badge open to print when it last looked.
+    private(set) var hasBadge = false
     @ObservationIgnored let actions: DoctorActions
     @ObservationIgnored private let catalog: PrinterCatalog
     @ObservationIgnored private let look: () async -> Sighting
@@ -57,6 +59,7 @@ final class DoctorModel {
     /// Looks at the printers again. The list stays up meanwhile, and so does the choice. What a printer says of itself comes in once the
     /// others are listed, since one that's asleep takes a while to answer.
     func check() async {
+        hasBadge = actions.hasBadge()
         guard !isLooking else { return }
         isLooking = true
         defer { isLooking = false }
