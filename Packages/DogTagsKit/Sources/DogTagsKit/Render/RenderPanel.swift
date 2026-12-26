@@ -20,12 +20,16 @@ struct RenderPanel: Equatable {
     /// The special channels whose layers have a panel of their own. The others' are printed in color or not at all, as all of them are by
     /// a maker's driver, which takes one picture a side.
     var special: Set<PrintChannel>
+    /// Whether a special panel has all its ink on a dot or none, as resin has, so shades are patterns of dots and lines are never lost
+    /// between two. One that hasn't comes in shades.
+    var isTwoLevel = false
 
     static let everySpecial = Set(PrintChannel.allCases.filter(\.isSpecial))
 
-    init(use: Use, special: Set<PrintChannel>) {
+    init(use: Use, special: Set<PrintChannel>, isTwoLevel: Bool = false) {
         self.use = use
         self.special = special
+        self.isTwoLevel = isTwoLevel
     }
 
     init(use: Use, hasSpecial: Bool) { self.init(use: use, special: hasSpecial ? Self.everySpecial : []) }
@@ -35,11 +39,11 @@ struct RenderPanel: Equatable {
     }
 
     /// Whether what's drawn has soft edges.
-    var isSoft: Bool {
-        if case .resin = use { false } else { true }
-    }
+    var isSoft: Bool { !isResin && !isTwoLevel }
 
-    var isResin: Bool { !isSoft }
+    var isResin: Bool {
+        if case .resin = use { true } else { false }
+    }
 
     var isResinAlone: Bool { use == .resin(everything: true) }
 
@@ -51,7 +55,7 @@ struct RenderPanel: Equatable {
         case let (.color(resin), .resinBlack): resin ? .under : .ink(isHard: true)
         case let (.resin(everything), .color): everything ? .ink(isHard: true) : .cover
         case (.resin, .resinBlack): .ink(isHard: true)
-        case let (.special(own), _) where own == channel: .ink(isHard: false)
+        case let (.special(own), _) where own == channel: .ink(isHard: isTwoLevel)
         default: nil
         }
     }

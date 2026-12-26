@@ -165,7 +165,7 @@ struct PrintAdvisor {
 
     /// What a clear coat that's in the shape of some layers leaves without one.
     private func coat(_ parts: [Part], _ side: SideKind) -> [PrintAdvice] {
-        let shaped = parts.filter { $0.isReached && $0.use.channel == .overlayMask }
+        let shaped = parts.filter { $0.isReached && $0.use.channel == .overlayMask && !Self.isBare($0.layer) }
         guard let first = shaped.first, profile.match?.model?.method == .dyeSublimation, let ribbon = ribbon(for: side), !ribbon.isDisjoint(with: [.color, .dyeBlack]),
               !shaped.contains(where: coversCard) else { return [] }
         var seen = Set<LayerID>()
