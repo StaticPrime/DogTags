@@ -24,6 +24,20 @@ final class ProblemCheck {
         var scale = 1.0
         /// What the printer's own language keeps a magnetic stripe from having in it; nil when that's not DogTags' to know.
         var stripes: StripeLimits?
+        /// The number each card's chip is about to put in a field that's empty until then; nil when none is read as the cards print.
+        var chipNumber: ChipNumber?
+    }
+
+    /// Some chip's number, to look at a card with before its own is known.
+    nonisolated struct ChipNumber: Hashable, Sendable {
+        let field: FieldID
+        let text: String
+
+        func filling(_ record: BadgeRecord) -> BadgeRecord {
+            var record = record
+            record[field] = text
+            return record
+        }
     }
 
     /// Magnetic stripes that a printer can't be sent, though there's nothing wrong with them otherwise.
@@ -97,7 +111,7 @@ final class ProblemCheck {
         var found: [RecordID: [RecordProblem]] = [:]
         found.reserveCapacity(records.count)
         let bare = run.withOnlyItsStripe
-        for record in records {
+        for record in printing.chipNumber.map({ records.map($0.filling) }) ?? records {
             try Task.checkCancellation()
             found[record.id] = autoreleasepool { run.design.problems(for: record, context: run.context, assets: run.assets,
                                                                          dotsPerInch: printing.dotsPerInch, scale: printing.scale) }
