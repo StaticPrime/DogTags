@@ -313,7 +313,9 @@ final class EncodeCardsModel {
 
     private func turn(of index: Int, with encoding: ChipEncoding) async throws -> Turn {
         let person = people[index]
-        var problem: EncodeProblem?, isGiven = false, writesBlanks = false
+        // The number of the card that was refused last for being somebody else's, and of the one that's this person's all the same.
+        var refused: Data?, given: Data?
+        var problem: EncodeProblem?, writesBlanks = false
         while true {
             // What's wrong with the words is said before anybody reaches for a card.
             if let trouble = encoding.people.trouble(for: person.record) {
@@ -333,7 +335,10 @@ final class EncodeCardsModel {
                     show(.working)
                     do {
                         let card = try await encoding.encode(person.record, on: reader, within: .seconds(2)) { reading, number in
-                            if !isGiven { try self.refuseAnothers(reading, number, for: index) }
+                            // Another can be put down in its place as the button's pressed, and nobody's said anything about that one.
+                            if let given, reading.number == given { return }
+                            refused = reading.number
+                            try self.refuseAnothers(reading, number, for: index)
                         }
                         // It was closed as the card was being written.
                         try Task.checkCancellation()
@@ -343,7 +348,7 @@ final class EncodeCardsModel {
                         throw CancellationError()
                     } catch {
                         problem = EncodeWords.problem(error, for: person.name)
-                        isGiven = false
+                        given = nil
                     }
                     if isStopping { return .stop }
                     continue
@@ -369,7 +374,7 @@ final class EncodeCardsModel {
             case .act:
                 switch problem?.way {
                 case .writeAnyway: writesBlanks = true
-                case .giveCard: (isGiven, seen) = (true, nil)
+                case .giveCard: (given, seen) = (refused, nil)
                 case .tryAgain, .useCard: seen = nil
                 case nil: break
                 }

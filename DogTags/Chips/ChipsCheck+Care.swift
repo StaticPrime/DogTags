@@ -31,6 +31,7 @@ extension ChipsCheck {
     static func checkCare() async {
         await checkClosedAsItBegins()
         await checkTwoBatches()
+        await checkQuickHands()
     }
 
     /// The Keychain can wait on somebody for as long as they like, and the sheet can be gone by the time it answers.
@@ -88,6 +89,33 @@ extension ChipsCheck {
         await begin(first, again: true)
         check("until it's closed", await isAt(first, 1, .waiting), "\(first.phase)")
         first.close()
+    }
+
+    /// "Use It Anyway" is about the card it was asked of.
+    private static func checkQuickHands() async {
+        var people = people
+        people[2].append("04C3000000000C")
+        let desk = CheckDesk("Desk Reader"), model = await model(design(people))
+        defer { desk.putAway() }
+        await begin(model)
+        let first = CheckCard(cards[0]), third = CheckCard(cards[2])
+        desk.put(first)
+        _ = await isAt(model, 0, .done)
+        desk.takeAway()
+        _ = await isAt(model, 1, .waiting)
+        desk.put(first)
+        check("a card that's somebody's is asked about", await says(model, "This is Ana Silva’s card"), "\(model.stage)")
+        model.act()
+        desk.takeAway()
+        try? await Task.sleep(for: .milliseconds(100))
+        desk.put(third)
+        check("another put down in its place is asked about too", await says(model, "This card is Cleo Marsh’s") && third.written.isEmpty, "\(model.stage) \(third.written)")
+        desk.takeAway()
+        desk.put(first)
+        _ = await says(model, "This is Ana Silva’s card")
+        model.act()
+        check("and the one that was asked about can be used", await isAt(model, 1, .done) && first.written.last == "Bo Chen", "\(first.written)")
+        model.close()
     }
 }
 
