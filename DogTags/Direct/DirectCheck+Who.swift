@@ -10,6 +10,7 @@ extension DirectCheck {
     static func checkWho() async {
         await checkLostOnTheWay()
         await checkFrontsLost()
+        await checkCopiesCutShort()
         await checkSilentForAWhile()
         await checkStoppedTooLate()
     }
@@ -91,6 +92,25 @@ extension DirectCheck {
         _ = await bench.press("OK")
         check("the only front lost: it's over", await bench.isOver())
         bench.close()
+    }
+
+    // MARK: Copies
+
+    private static func checkCopiesCutShort() async {
+        for count in 1...8 {
+            let bench = Bench(DirectSamples.badge(people: 3))
+            bench.printer.cardCame = { [printer = bench.printer] in if $0 == count { printer.answer = "stopped cards" } }
+            _ = await bench.open()
+            bench.flow?.model.copies = 3
+            check("copies, \(count) sent: canceled", await all(bench.print(), soon(bench, "The printer is out of cards."), bench.press("Cancel"), soon(bench, "Printing was canceled.")), bench.words)
+            let whole = count / 3, part = count % 3, who = PrintBench.name(whole)
+            let words = "Only \(part) of \(who)’s 3 cards \(part == 1 ? "was" : "were") sent"
+            check("copies, \(count) sent: who has too few is said", bench.words.contains(words) == (part > 0) && bench.words.contains("Only ") == (part > 0), bench.words)
+            check("copies, \(count) sent: the history", noted(bench) == Set((0..<whole).map { "\(PrintBench.name($0)) front+back 3" } + (part > 0 ? ["\(who) front+back \(part)"] : [])), "\(noted(bench))")
+            _ = await bench.press("OK")
+            check("copies, \(count) sent: it's over", await bench.isOver())
+            bench.close()
+        }
     }
 
     // MARK: A printer that's silent for a while

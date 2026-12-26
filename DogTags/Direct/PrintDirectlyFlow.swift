@@ -437,8 +437,18 @@ final class DirectJob {
             // Part of a card isn't nothing.
             words.detail = (done.isEmpty ? [why, cut] : [words.detail, cut]).compactMap(\.self).joined(separator: "\n\n")
         }
-        for more in [withoutBacksWords, look(at: doubtful)].compactMap(\.self) { words.detail += "\n\n" + more }
+        for more in [tooFewWords, withoutBacksWords, look(at: doubtful)].compactMap(\.self) { words.detail += "\n\n" + more }
         return words
+    }
+
+    /// Whose copies were cut short. They count as printed, so nothing else would say it.
+    private var tooFewWords: String? {
+        let words = passes.compactMap { pass -> String? in
+            guard let (place, count) = pass.first.flatMap({ sent[$0] })?.first(where: { $0.value < copies }) else { return nil }
+            let isOne = count == 1, isBack = passes.count > 1 && pass == [.back], whose = names.indices.contains(place) ? "\(names[place])’s" : "the"
+            return "Only \(count.formatted()) of \(whose) \(copies.formatted()) cards \(isBack ? isOne ? "has its back" : "have their backs" : isOne ? "was sent" : "were sent")."
+        }
+        return words.isEmpty ? nil : words.joined(separator: " ")
     }
 
     /// Who has only a front, as it may not have come out right.
