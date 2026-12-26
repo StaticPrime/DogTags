@@ -11,6 +11,8 @@ nonisolated struct PreviewSubject: Equatable, Sendable {
     /// Nil for the standard printer.
     var queue: String?
     var plan: CardPlan
+    /// Where the printer leaves the clear coat out; nil for a maker's driver, which only says that it does.
+    var bare: [CGRect]?
     /// The one panel shown; nil for the whole card.
     var panel: Panel?
     /// The text being typed on the card, which its editor shows.
@@ -69,10 +71,11 @@ nonisolated struct PreviewJob: Sendable {
     }
 
     private func picture(of design: BadgeDesign) -> CGImage? {
+        // DogTags' own drivers print into the bleed, and on dots of their own, as Print Directly does: so patterns of dots are the very same.
+        let own = try? printer.profile.directDriver?.raster(for: design.size)
         func simulated(_ dotsPerInch: Double?) -> CGImage? {
-            // DogTags' own drivers print into the bleed, as Print Directly does.
             PrintSimulator.image(of: subject.side, in: design, assets: assets, plan: subject.plan, dotsPerInch: dotsPerInch, panel: subject.panel,
-                                 bleed: subject.plan.shapes == nil ? 0 : design.margins.bleed)
+                                 raster: own, bleed: subject.plan.shapes == nil ? 0 : design.margins.bleed, bare: subject.bare)
         }
         guard case let .screen(wanted) = detail else { return simulated(nil) }
         let printed = subject.plan.dotsPerInch

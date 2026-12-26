@@ -117,6 +117,19 @@ struct MagicardDriver: DirectDriver {
         return page
     }
 
+    func barePlaces(on side: SideKind, of card: CGSize, choices: PrinterChoices, printedWith sides: [SideKind]) -> [CGRect]? {
+        guard let raster = try? raster(for: card) else { return nil }
+        guard let bare = profile.choice(side == .front ? .frontCoat : .backCoat, in: choices).flatMap({ MagicardCoat.Bare(rawValue: $0.id) }) else { return [] }
+        // As `page` lays it down: turned by quarters, in the page's top right corner.
+        let isUpright = card.height > card.width, isTurnedOver = side == .back && profile.printsBothSides(with: choices), isTurned = side == .back && !isTurnedOver && isUpright
+        let hole = dialect == .xml ? Magicard360Job.frame(of: bare, isTurned: isTurned) : MagicardTextJob.frame(of: bare, isTurned: isTurned)
+        guard isUpright else { return [raster.place(of: hole.offsetBy(dx: Double(raster.width - pageWidth), dy: 0))] }
+        let left = Double(pageWidth - raster.height), width = Double(raster.width), height = Double(raster.height)
+        let turned = isTurnedOver ? CGRect(x: hole.minY, y: height - hole.maxX + left, width: hole.height, height: hole.width)
+            : CGRect(x: width - hole.maxY, y: hole.minX - left, width: hole.height, height: hole.width)
+        return [raster.place(of: turned)]
+    }
+
     /// The least ink that isn't none: the older printers take 64 shades.
     private var smallestInk: UInt8 { dialect == .xml ? 1 : 4 }
 

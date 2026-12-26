@@ -63,6 +63,9 @@ public protocol DirectDriver: Sendable {
     func raster(for card: CGSize) throws -> CardRaster
     /// Everything the printer needs to make a card, to send as it is. The same card and choices give the same bytes.
     func job(for card: DirectCard, choices: PrinterChoices) throws -> Data
+    /// The places a side's clear coat is left out of, in millimeters on the side as it's designed, when it prints together with `sides`.
+    /// They're where the printer has them for its choices, whether or not the design has its stripe or chip there. Nil when that isn't known.
+    func barePlaces(on side: SideKind, of card: CGSize, choices: PrinterChoices, printedWith sides: [SideKind]) -> [CGRect]?
 
     /// What to ask a printer that can answer, one after another, to know how it is. Only questions: none of them moves or changes anything.
     var questions: [Data] { get }
@@ -84,6 +87,7 @@ public protocol DirectDriver: Sendable {
 
 extension DirectDriver {
     public var keepsTracks: Bool { false }
+    public func barePlaces(on side: SideKind, of card: CGSize, choices: PrinterChoices, printedWith sides: [SideKind]) -> [CGRect]? { nil }
 
     /// Why the printer can't be sent a magnetic stripe that's fine by itself: its language can need a mark for its own use that somebody's
     /// details have in them. Nil when it can. It's quick enough to ask for everybody before a print begins, since no card is drawn for it.

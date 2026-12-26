@@ -84,7 +84,8 @@ nonisolated struct DirectCardMaker: Sendable {
     @concurrent func picture(of side: SideKind, for record: BadgeRecord?, printedWith sides: [SideKind]) async -> CGImage? {
         autoreleasepool {
             guard !Task.isCancelled, let plan = plan(for: sides) else { return nil }
-            return PrintSimulator.image(of: side, in: run.badge(for: record), assets: run.assets, plan: plan, raster: raster, bleed: bleed)
+            return PrintSimulator.image(of: side, in: run.badge(for: record), assets: run.assets, plan: plan, raster: raster, bleed: bleed,
+                                        bare: driver.barePlaces(on: side, of: run.design.size, choices: choices, printedWith: sides))
         }
     }
 }

@@ -5,6 +5,163 @@ import Testing
 
 /// The pictures of a card that a driver of DogTags' own prints, held against the dots of a finished job, read back from its bytes.
 @Suite struct DirectPreviewTests {
+    #if DEBUG
+    private static let isQuick = true
+    #else
+    private static let isQuick = false
+    #endif
+
+    struct Way: Sendable, CustomTestStringConvertible {
+        var maker: String, model: String, isUpright = false, isSmall = false, sides: [SideKind] = [.front], turnsCards = false, values: [SettingRole: String] = [:]
+        var testDescription: String {
+            let chosen = values.sorted { $0.key.rawValue < $1.key.rawValue }.map(\.value).joined(separator: ", ")
+            return "\(model), \(isUpright ? "upright" : "lying down")\(isSmall ? ", CR79" : ""), \(sides.map(\.rawValue).joined(separator: " and "))\(turnsCards ? ", turned over" : ""), \(chosen)"
+        }
+        var choices: PrinterChoices { PrinterChoices(values, turnsCards: turnsCards) }
+        var language: DirectLanguage { DirectLanguage(rawValue: maker)! }
+        var profile: PrinterProfile {
+            let maker = PrinterCatalog.standard.makers.first { $0.id == self.maker }!
+            return PrinterProfile.direct(maker.models.first { $0.id == model }!, of: maker)!
+        }
+        var stock: CardStock { isSmall ? .cr79 : .cr80 }
+        var orientation: DogTagsKit.Orientation { isUpright ? .portrait : .landscape }
+
+        /// A panel of a side that was read back, turned the way the side is designed.
+        func upright(_ dots: PanelDots?, _ side: SideKind) -> PanelDots? { isUpright ? dots?.turned(quarters: side == .back && turnsCards ? 3 : 1) : dots }
+    }
+
+    /// Both languages with their variations, both ways up, and every way sides go through a printer.
+    private static func ways(_ all: [Way] = [Way(maker: "evolis", model: "quantum"), Way(maker: "magicard", model: "enduro"), Way(maker: "magicard", model: "magicard-600")]) -> [Way] {
+        all.flatMap { way in
+            [false, true].flatMap { isUpright in
+                [([SideKind.front], false), ([.back], false), ([.front, .back], true)].map { sides, turnsCards in
+                    var way = way
+                    (way.isUpright, way.sides, way.turnsCards) = (isUpright, sides, turnsCards)
+                    return way
+                }
+            }
+        }
+    }
+
+    // MARK: Where the clear coat is left out
+
+    private static let coats: [Way] = {
+        let all = ways().flatMap { way in
+            (way.maker == "magicard" ? [false, true] : [false]).flatMap { isSmall in
+                way.profile.setting(.frontCoat)!.choices.map(\.id).filter { !["whole", "none"].contains($0) }.map { coat in
+                    var way = way
+                    (way.isSmall, way.values) = (isSmall, [.frontCoat: coat, .backCoat: coat, .backColors: "black-coat"])
+                    return way
+                }
+            }
+        }
+        return isQuick ? all.enumerated().filter { $0.offset % 5 == 0 }.map(\.element) : all
+    }()
+
+    /// The very dots, whatever the design says of its stripe and chip.
+    @Test(arguments: coats) func theClearCoatIsLeftOutWhereItsSaid(way: Way) throws {
+        let profile = way.profile, driver = try #require(profile.directDriver), card = way.stock.size(in: way.orientation), raster = try driver.raster(for: card)
+        let isEvolis = way.language == .evolis, bare = isEvolis ? EvolisProbe.panels(way.orientation) : MagicardProbe.panels(raster.width, raster.height)
+        let sides = way.sides, job = try driver.job(for: DirectCard(front: sides.contains(.front) ? bare : nil, back: sides.contains(.back) ? bare : nil), choices: way.choices)
+        let read = try #require(JobReading.read(job, as: way.language)?.job)
+        #expect(read.sides.count == sides.count && read.problems.isEmpty)
+        let dot = 25.4 / 300
+        for (side, got) in zip(sides, read.sides) {
+            let places = try #require(driver.barePlaces(on: side, of: card, choices: way.choices, printedWith: sides)), coat = try #require(way.upright(got.overlay, side))
+            // The back of a Magicard has no place for a chip.
+            #expect(places.isEmpty == (side == .back && !isEvolis && way.values[.backCoat]!.contains("chip")))
+            // A smaller card is in one corner of the page, turned as the page is.
+            let isFirstCorner = !way.isSmall || way.isUpright && side == .back && way.turnsCards
+            let left = isFirstCorner ? 0 : coat.width - raster.width, top = isFirstCorner || !way.isUpright ? 0 : coat.height - raster.height
+            var wrong = 0
+            for y in 0..<raster.height {
+                for x in 0..<raster.width {
+                    let point = CGPoint(x: (Double(x) + 0.5) * dot - raster.origin.x, y: (Double(y) + 0.5) * dot - raster.origin.y)
+                    if (coat[x + left, y + top] == 0) != places.contains(where: { $0.contains(point) }) { wrong += 1 }
+                }
+            }
+            #expect(wrong == 0, "\(side): \(wrong) dots, of \(places)")
+        }
+    }
+
+    // MARK: The whole card
+
+    private static let cards: [Way] = {
+        let ribbons = [("evolis", "quantum", ["ymcko", "ymckok", "ko"], ["over", "only", "color"], ["whole", "stripe", "chip", "none"]),
+                       ("magicard", "enduro", ["color", "black", "black-coat"], ["resin", "color"], ["wide-stripe", "chip", "whole"]),
+                       ("magicard", "magicard-600", ["color", "black", "black-coat"], ["resin", "color"], ["stripe", "whole", "large-chip"])]
+        let all = ribbons.flatMap { maker, model, ribbons, blacks, coats in
+            ways([Way(maker: maker, model: model)]).enumerated().flatMap { place, way in
+                ribbons.indices.map { index in
+                    var way = way
+                    let coat = coats[(place + index) % coats.count]
+                    way.values = [.ribbon: ribbons[index], .black: blacks[(place + index) % blacks.count], .frontCoat: coat, .backCoat: coat]
+                    return way
+                }
+            }
+        }
+        return isQuick ? all.enumerated().filter { $0.offset % 9 == 1 }.map(\.element) : all
+    }()
+
+    /// A badge with something on every panel, and nothing the same on any two edges.
+    private static func badge(_ orientation: DogTagsKit.Orientation) -> BadgeDesign {
+        var design = BadgeDesign.blank(orientation: orientation)
+        let size = design.size
+        for side in SideKind.allCases {
+            let shift = side == .front ? 0.0 : 3, mark = CGRect(x: 10 + shift, y: 12, width: 20, height: 25)
+            var faint = CardProbe.box(.black, mark.offsetBy(dx: 14, dy: 12), .overlayMask)
+            faint.opacity = 0.4
+            let layers = [CardProbe.box(RGBAColor(red: 1, green: 0.2, blue: 0), CGRect(x: 4 + shift, y: 6, width: 14, height: 9), .color),
+                          CardProbe.box(.black, CGRect(x: size.width - 12, y: 22 + shift, width: 8, height: 5)),
+                          CardProbe.text("Ana Silva \(side.rawValue)", size: 11, CGRect(x: 5, y: size.height - 16, width: size.width - 8, height: 8)),
+                          CardProbe.box(.black, mark, .overlayMask), faint]
+            let content = CardSide(background: .solid(RGBAColor(red: 0.2, green: 0.5, blue: 0.9)), layers: layers)
+            if side == .front { design.front = content } else { design.back = content }
+        }
+        return design
+    }
+
+    /// The clear coat and resin black, dot for dot, and the colors as dyes show them.
+    @Test(arguments: cards) func thePictureHasTheDotsOfTheJob(way: Way) throws {
+        let profile = way.profile, driver = try #require(profile.directDriver), design = Self.badge(way.orientation), assets = AssetStore(), bleed = design.margins.bleed
+        let raster = try driver.raster(for: design.size), plan = try #require(profile.plan(for: way.choices, sides: way.sides))
+        var card = DirectCard()
+        for side in way.sides {
+            let panels = CardComposer.panels(side, of: design, assets: assets, plan: plan, raster: raster, bleed: bleed)
+            if side == .front { card.front = panels } else { card.back = panels }
+        }
+        let read = try #require(JobReading.read(try driver.job(for: card, choices: way.choices), as: way.language)?.job)
+        #expect(read.sides.count == way.sides.count && read.problems.isEmpty)
+        let left = Int((raster.origin.x / 25.4 * 300).rounded()), top = Int((raster.origin.y / 25.4 * 300).rounded())
+        for (side, got) in zip(way.sides, read.sides) {
+            let places = driver.barePlaces(on: side, of: design.size, choices: way.choices, printedWith: way.sides)
+            func picture(_ panel: Panel) throws -> RenderProbe.Bitmap {
+                let image = try #require(PrintSimulator.image(of: side, in: design, assets: assets, plan: plan, panel: panel, raster: raster, bleed: bleed, bare: places))
+                return try #require(RenderProbe.Bitmap(image, dpi: 300))
+            }
+            func difference(_ panel: Panel, _ ink: PanelDots?, _ shows: (RenderPixel) -> Bool) throws -> Int {
+                let picture = try picture(panel)
+                var wrong = 0
+                for y in 0..<picture.height {
+                    for x in 0..<picture.width where picture.pixel(x, y).alpha == 255 {
+                        if shows(picture.pixel(x, y)) != ((ink?[x + left, y + top] ?? 0) >= 128) { wrong += 1 }
+                    }
+                }
+                return wrong
+            }
+            let resin = try difference(.resinBlack, way.upright(got.resinBlack, side)) { $0.red < 128 }, coat = try difference(.overlay, way.upright(got.overlay, side)) { $0.red < 246 }
+            // The edge of a bare place can be partway along one of the picture's dots.
+            #expect(resin == 0 && coat <= 1_100, "\(side): \(resin) of resin, \(coat) of the clear coat")
+            let color = try picture(.color), dyes = [got.yellow, got.magenta, got.cyan].map { way.upright($0, side) }
+            func light(_ dye: PanelDots?, _ x: Int, _ y: Int) -> Int { 255 - Int(dye?[x + left, y + top] ?? 0) }
+            // In the middle of the red box and of the bare background, where nothing's softened into anything else.
+            for (x, y) in [(120, 120), (400, 100)] {
+                let shown = color.pixel(x, y)
+                #expect(abs(shown.red - light(dyes[2], x, y)) < 48 && abs(shown.green - light(dyes[1], x, y)) < 48 && abs(shown.blue - light(dyes[0], x, y)) < 48, "\(side) \(x), \(y): \(shown)")
+            }
+        }
+    }
+
     // MARK: A clear coat in a shape
 
     private func coat(_ layers: [Layer], model: String = "quantum") throws -> (job: PanelDots, picture: RenderProbe.Bitmap, advice: [PrintAdvice]) {

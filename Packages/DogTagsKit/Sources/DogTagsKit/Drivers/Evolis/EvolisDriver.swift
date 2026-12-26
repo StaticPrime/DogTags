@@ -77,6 +77,12 @@ struct EvolisDriver: DirectDriver {
         return job.data
     }
 
+    func barePlaces(on side: SideKind, of card: CGSize, choices: PrinterChoices, printedWith sides: [SideKind]) -> [CGRect]? {
+        guard let raster = try? raster(for: card), let plan = profile.plan(for: choices, sides: sides) else { return nil }
+        let orientation: Orientation = card.width >= card.height ? .landscape : .portrait
+        return plan.gaps(on: side).compactMap { EvolisSheet.frame(of: $0, orientation: orientation, side: side).map(raster.place(of:)) }
+    }
+
     /// The ribbon that's in, and the usual strength for each panel that prints: whatever printed last may have left another.
     private func set(_ ribbon: String, printing plan: CardPlan, sides: [SideKind], in job: inout EvolisCommands) {
         job.say("Pr", ribbon)

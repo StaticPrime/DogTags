@@ -51,6 +51,12 @@ public struct CardRaster: Hashable, Sendable {
     /// The page's size in points, as it's drawn in a print.
     public var pointSize: CGSize { CGSize(width: Double(width) * 72 / dotsPerInch, height: Double(height) * 72 / dotsPerInch) }
 
+    /// Where some of its dots are on the card, in millimeters.
+    func place(of dots: CGRect) -> CGRect {
+        let dot = Units.millimetersPerInch / dotsPerInch
+        return CGRect(x: dots.minX * dot - origin.x, y: dots.minY * dot - origin.y, width: dots.width * dot, height: dots.height * dot)
+    }
+
     /// A whole number of dots a picture can have along an edge, 0 when it can't.
     private static func dots(_ length: Double) -> Int {
         let dots = length.rounded()

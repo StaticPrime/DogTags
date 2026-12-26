@@ -1,3 +1,4 @@
+import CoreGraphics
 import DogTagsKit
 
 /// Where the preview gets its printers and what's been chosen for them: the registry, or in a check, invented ones.
@@ -59,6 +60,11 @@ nonisolated struct PreviewPrinter: Equatable, Sendable {
 
     /// How it prints a badge with these sides.
     func plan(for sides: [SideKind]) -> CardPlan { profile.plan(for: choices, sides: sides) ?? CardPlan() }
+
+    /// Where one of DogTags' own drivers leaves the clear coat out; nil for a maker's.
+    func barePlaces(on side: SideKind, of design: BadgeDesign) -> [CGRect]? {
+        profile.directDriver?.barePlaces(on: side, of: design.size, choices: choices, printedWith: design.sides)
+    }
 
     /// The ribbons that can be chosen, and the one that's in the printer as far as anyone has said.
     var ribbons: [DriverChoice] { profile.setting(.ribbon)?.choices ?? [] }

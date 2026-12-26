@@ -126,15 +126,25 @@ struct MagicardTextJob {
     }
 
     /// A place the coat leaves out: left, bottom, right and top, from the card's bottom left corner.
-    private static func hole(_ bare: MagicardCoat.Bare, isTurned: Bool) -> String {
+    private static func place(of bare: MagicardCoat.Bare, isTurned: Bool) -> (left: Int, bottom: Int, right: Int, top: Int) {
         let place: (left: Int, bottom: Int, right: Int, top: Int) = switch bare {
         case .stripe: (0, 420, 1025, 590)
         case .wideStripe: (0, 400, 1025, 610)
         case .chip: (90, 295, 260, 450)
         case .largeChip: (75, 275, 280, 470)
         }
-        guard isTurned else { return "NCT\(place.left),\(place.bottom),\(place.right),\(place.top)," }
-        return "NCT\(max(width - place.right, 0)),\(height - place.top),\(width - place.left),\(height - place.bottom),"
+        return isTurned ? (max(width - place.right, 0), height - place.top, width - place.left, height - place.bottom) : place
+    }
+
+    private static func hole(_ bare: MagicardCoat.Bare, isTurned: Bool) -> String {
+        let place = place(of: bare, isTurned: isTurned)
+        return "NCT\(place.left),\(place.bottom),\(place.right),\(place.top),"
+    }
+
+    /// The same as a frame of the page's dots, from its top left corner. The dots it ends at are in it.
+    static func frame(of bare: MagicardCoat.Bare, isTurned: Bool) -> CGRect {
+        let place = place(of: bare, isTurned: isTurned)
+        return CGRect(x: place.left, y: height - 1 - place.top, width: place.right - place.left + 1, height: place.top - place.bottom + 1)
     }
 
     // MARK: Dots

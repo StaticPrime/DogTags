@@ -87,6 +87,24 @@ struct Magicard360Job {
         return data
     }
 
+    /// A place the coat leaves out, from the card's top left corner.
+    private static func place(of bare: MagicardCoat.Bare, isTurned: Bool) -> (x: Int, y: Int, width: Int, height: Int) {
+        var place: (x: Int, y: Int, width: Int, height: Int) = switch bare {
+        case .stripe: (0, 52, 1012, 170)
+        case .wideStripe: (0, 42, 1012, 200)
+        case .chip: (106, 220, 136, 112)
+        case .largeChip: (96, 210, 162, 144)
+        }
+        if isTurned { (place.x, place.y) = (width - place.x - place.width, height - place.y - place.height) }
+        return place
+    }
+
+    /// The same as a frame of the page's dots.
+    static func frame(of bare: MagicardCoat.Bare, isTurned: Bool) -> CGRect {
+        let place = place(of: bare, isTurned: isTurned)
+        return CGRect(x: place.x, y: place.y, width: place.width, height: place.height)
+    }
+
     private func add(_ coat: MagicardCoat, to xml: inout Lines) {
         xml.open("panel-options", #"panel="o""#)
         xml.add("x-adjust", 0)
@@ -94,14 +112,7 @@ struct Magicard360Job {
         xml.add("power-adjust", 0)
         if let slot = coat.watermark { xml.add("watermark-index", slot) }
         if let bare = coat.bare {
-            // From the card's top left corner.
-            var place: (x: Int, y: Int, width: Int, height: Int) = switch bare {
-            case .stripe: (0, 52, 1012, 170)
-            case .wideStripe: (0, 42, 1012, 200)
-            case .chip: (106, 220, 136, 112)
-            case .largeChip: (96, 210, 162, 144)
-            }
-            if coat.isTurned { (place.x, place.y) = (Self.width - place.x - place.width, Self.height - place.y - place.height) }
+            let place = Self.place(of: bare, isTurned: coat.isTurned)
             xml.open("hole")
             xml.add("x", place.x)
             xml.add("y", place.y)

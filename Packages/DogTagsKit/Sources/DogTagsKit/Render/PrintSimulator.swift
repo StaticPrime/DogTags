@@ -25,8 +25,11 @@ public enum PrintSimulator {
     /// It's drawn in the printer's own dots, then sized to `dotsPerInch` if that's another number. `raster` is where the printer has the
     /// card among them, when that isn't just the card, and `bleed` is how far the artwork runs past the card there. Like
     /// `CardRenderer.image`, it's see-through outside the card's rounded corners. A panel the ribbon doesn't have gives a bare card.
+    ///
+    /// `bare` is where the clear coat is left out, for a driver that says (`DirectDriver.barePlaces`); otherwise it's where the design has
+    /// its stripe or chip.
     public static func image(of side: SideKind, in design: BadgeDesign, assets: AssetStore, plan: CardPlan, dotsPerInch: Double? = nil,
-                             panel: Panel? = nil, raster: CardRaster? = nil, bleed: Double = 0) -> CGImage? {
+                             panel: Panel? = nil, raster: CardRaster? = nil, bleed: Double = 0, bare: [CGRect]? = nil) -> CGImage? {
         let isAlone = raster == nil, raster = raster ?? CardRaster(card: design.size, dotsPerInch: plan.dotsPerInch)
         let shown = CardRaster(card: design.size, dotsPerInch: dotsPerInch ?? raster.dotsPerInch)
         guard raster.isDrawable, shown.isDrawable,
@@ -51,7 +54,7 @@ public enum PrintSimulator {
             place = CGRect(x: -raster.origin.x * dot, y: bounds.height + raster.origin.y * dot - height, width: Double(raster.width) * scale, height: height)
         }
         let ribbon = plan.panels(on: side)
-        let gaps = ribbon.contains(.overlay) ? self.gaps(on: side, of: design, plan: plan) : []
+        let gaps = ribbon.contains(.overlay) ? bare ?? self.gaps(on: side, of: design, plan: plan) : []
         // Only a driver of DogTags' own takes a picture for each panel.
         let panels = plan.shapes == nil ? nil : CardComposer.panels(side, of: design, assets: assets, plan: plan, raster: raster, bleed: bleed)
         let coat = ribbon.contains(.overlay) ? panels?.others[.overlay] : nil

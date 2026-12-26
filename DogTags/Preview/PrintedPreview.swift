@@ -201,7 +201,8 @@ final class PrintedPreview {
     /// What the card shows now, asked afresh each time: whatever has just changed, a picture of anything else never passes for it.
     private func subject(for printer: PreviewPrinter) -> PreviewSubject {
         let design = controller.design, side = controller.currentSide, plan = printer.plan(for: design.sides)
-        return PreviewSubject(side: side, record: controller.shownRecord?.id, queue: printer.queue, plan: plan, panel: panel(among: PreviewPrinter.panels(of: plan, on: side)),
+        return PreviewSubject(side: side, record: controller.shownRecord?.id, queue: printer.queue, plan: plan,
+                              bare: printer.barePlaces(on: side, of: design), panel: panel(among: PreviewPrinter.panels(of: plan, on: side)),
                               omitted: canvas?.editingTextLayerID, card: design.size)
     }
 
