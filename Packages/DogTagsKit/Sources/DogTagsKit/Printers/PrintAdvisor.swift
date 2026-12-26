@@ -136,12 +136,19 @@ struct PrintAdvisor {
         var advice: [PrintAdvice] = []
         let isDyed = ribbon.contains(.color) || ribbon.contains(.dyeBlack)
         if !ribbon.contains(.color) {
+            // Nothing keeps its color in a ribbon's that isn't black.
+            let ink = isDyed ? nil : plan?.ink
             let changed = parts.filter { part in
+                guard ink == nil else { return !Self.isBare(part.layer) }
                 guard !part.isResin else { return false }
                 return Self.colors(of: part.layer)?.contains { !Self.isKept($0, inGray: isDyed) } ?? true
             }
             let isBackgroundChanged = Self.colors(of: design[side].background).contains { !Self.isKept($0, inGray: isDyed) }
-            if isBackgroundChanged || !changed.isEmpty {
+            if let ink, isBackgroundChanged || !changed.isEmpty {
+                advice.append(PrintAdvice(side: side, layer: isBackgroundChanged ? nil : changed.first?.owner.id, kind: .ribbonLacks(.color),
+                                          message: "The ribbon has one color, so the \(title) prints in that alone, with light colors and pictures made of dots."
+                                              + (RenderInk.isPaper(ink) ? " White can’t be seen on a white card." : "")))
+            } else if isBackgroundChanged || !changed.isEmpty {
                 let how = isDyed ? "in shades of gray" : "in black alone, with light colors and pictures made of dots"
                 advice.append(PrintAdvice(side: side, layer: isBackgroundChanged ? nil : changed.first?.owner.id, kind: .ribbonLacks(.color),
                                           message: "The ribbon has no color, so the \(title) prints \(how)."))

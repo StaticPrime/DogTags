@@ -119,10 +119,12 @@ public struct CardPlan: Hashable, Sendable {
     /// For a printer DogTags drives itself, which is sent a picture for each panel: the special panels among them, whose layers print
     /// there as they're drawn. Nil for a maker's driver, which takes one picture a side and has no say in those panels.
     public var shapes: Set<Panel>?
+    /// The color of the ribbon's resin, about, when it isn't black.
+    public var ink: RGBAColor?
 
     public init(dotsPerInch: Double = 300, front: Set<Panel> = [.color, .resinBlack, .overlay], back: Set<Panel> = [.color, .resinBlack, .overlay],
                 resin: ResinRule? = nil, black: BlackUse = .resinOverColor, margin: Double = 0, frontGaps: [CoatGap] = [], backGaps: [CoatGap] = [],
-                shapes: Set<Panel>? = nil) {
+                shapes: Set<Panel>? = nil, ink: RGBAColor? = nil) {
         self.dotsPerInch = dotsPerInch
         self.front = front
         self.back = back
@@ -132,6 +134,7 @@ public struct CardPlan: Hashable, Sendable {
         self.frontGaps = frontGaps
         self.backGaps = backGaps
         self.shapes = shapes
+        self.ink = ink
     }
 
     public func panels(on side: SideKind) -> Set<Panel> { side == .front ? front : back }
@@ -287,7 +290,7 @@ extension PrinterProfile {
         }
         return CardPlan(dotsPerInch: model.dotsPerInch, front: used(front, gaps: frontGaps), back: used(back, gaps: backGaps),
                         resin: usesMakersDriver ? match?.driver?.resin : nil, black: black, margin: model.margin, frontGaps: frontGaps, backGaps: backGaps,
-                        shapes: match?.driver?.language?.shapes)
+                        shapes: match?.driver?.language?.shapes, ink: ribbon?.ink.flatMap(RGBAColor.init(hex:)))
     }
 }
 

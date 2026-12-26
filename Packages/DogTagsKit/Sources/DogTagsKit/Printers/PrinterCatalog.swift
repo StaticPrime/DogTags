@@ -175,6 +175,8 @@ public struct DriverChoice: Hashable, Identifiable, Codable, Sendable {
     /// The panels a ribbon prints on the front and on the back.
     public var front: [Panel]?
     public var back: [Panel]?
+    /// The color of a ribbon whose resin isn't black, about: "#C4212F".
+    public var ink: String?
     /// What a choice of black does.
     public var black: BlackUse?
     /// The areas a choice of clear coat leaves bare; an empty list coats the whole card.
@@ -183,7 +185,7 @@ public struct DriverChoice: Hashable, Identifiable, Codable, Sendable {
     public var also: [String: String]?
 
     public init(id: String, title: String, front: [Panel]? = nil, back: [Panel]? = nil, black: BlackUse? = nil, bare: [CoatGap]? = nil,
-                also: [String: String]? = nil) {
+                also: [String: String]? = nil, ink: String? = nil) {
         self.id = id
         self.title = title
         self.front = front
@@ -191,6 +193,7 @@ public struct DriverChoice: Hashable, Identifiable, Codable, Sendable {
         self.black = black
         self.bare = bare
         self.also = also
+        self.ink = ink
     }
 }
 

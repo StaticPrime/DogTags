@@ -55,13 +55,13 @@
             { "id": "ko", "title": "Black and clear coat (KO)", "front": ["resinBlack", "overlay"], "back": ["resinBlack", "overlay"] },
             { "id": "kb", "title": "Black (K)", "front": ["resinBlack"], "back": ["resinBlack"] },
             { "id": "Ka", "title": "Black wax, for cardboard, polyester and ABS cards", "front": ["resinBlack"], "back": ["resinBlack"] },
-            { "id": "kw", "title": "White", "front": ["resinBlack"], "back": ["resinBlack"] },
-            { "id": "kr", "title": "Red", "front": ["resinBlack"], "back": ["resinBlack"] },
-            { "id": "kbl", "title": "Blue", "front": ["resinBlack"], "back": ["resinBlack"] },
-            { "id": "kgr", "title": "Green", "front": ["resinBlack"], "back": ["resinBlack"] },
-            { "id": "kgo", "title": "Gold", "front": ["resinBlack"], "back": ["resinBlack"] },
-            { "id": "ksi", "title": "Silver", "front": ["resinBlack"], "back": ["resinBlack"] },
-            { "id": "ksc", "title": "Scratch-off", "front": ["resinBlack"], "back": ["resinBlack"] }
+            { "id": "kw", "title": "White", "ink": "#FFFFFF", "front": ["resinBlack"], "back": ["resinBlack"] },
+            { "id": "kr", "title": "Red", "ink": "#C4212F", "front": ["resinBlack"], "back": ["resinBlack"] },
+            { "id": "kbl", "title": "Blue", "ink": "#1F4FA0", "front": ["resinBlack"], "back": ["resinBlack"] },
+            { "id": "kgr", "title": "Green", "ink": "#1D7F45", "front": ["resinBlack"], "back": ["resinBlack"] },
+            { "id": "kgo", "title": "Gold", "ink": "#B08D3C", "front": ["resinBlack"], "back": ["resinBlack"] },
+            { "id": "ksi", "title": "Silver", "ink": "#A9ACB0", "front": ["resinBlack"], "back": ["resinBlack"] },
+            { "id": "ksc", "title": "Scratch-off", "ink": "#8B8E92", "front": ["resinBlack"], "back": ["resinBlack"] }
           ]
         },
         {

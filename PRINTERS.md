@@ -154,6 +154,7 @@ What a choice can say:
 | Property | What it is | Example |
 |---|---|---|
 | `front`, `back` | What the ribbon puts on that side: `"color"`, `"resinBlack"`, `"dyeBlack"`, `"overlay"` (the clear coat), `"uv"`, `"metallic"`. | `["color", "resinBlack", "overlay"]` |
+| `ink` | About what color a ribbon’s resin is, when it isn’t black. The previews show it. | `"#C4212F"` |
 | `black` | `"resinOverColor"`, `"resinOnly"`, or `"color"` when black is mixed from the colors. | `"resinOnly"` |
 | `bare` | `"magneticStripe"`, `"chip"` or `"everything"`. An empty list, `[]`, coats the whole card. | `["chip"]` |
 | `also` | Other options of the driver that have to be set along with this choice. | `{ "ColorModel": "Premium" }` |

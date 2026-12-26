@@ -162,6 +162,33 @@ import Testing
         }
     }
 
+    // MARK: One-color ribbons
+
+    /// A ribbon that isn't black prints what's black on the design in its own color, and the picture and the advice say so.
+    @Test func aRibbonsOwnColor() throws {
+        let profile = EvolisProbe.profile("quantum"), design = RenderProbe.design([CardProbe.box(.black, CGRect(x: 20, y: 15, width: 30, height: 20))])
+        func look(_ ribbon: String) throws -> (dot: RenderPixel, advice: [String]) {
+            let choices = PrinterChoices([.ribbon: ribbon]), plan = try #require(profile.plan(for: choices))
+            let image = try #require(PrintSimulator.image(of: .front, in: design, assets: AssetStore(), plan: plan))
+            return (try #require(RenderProbe.Bitmap(image, dpi: 300)).at(35, 25), design.advice(for: profile, choices: choices, sides: [.front]).map(\.message))
+        }
+        let black = try look("kb"), red = try look("kr"), white = try look("kw")
+        #expect(black.dot == .black && black.advice.isEmpty)
+        #expect(red.dot.red > 170 && red.dot.green < 60 && red.dot.blue < 80)
+        #expect(red.advice == ["The ribbon has one color, so the front prints in that alone, with light colors and pictures made of dots."])
+        // It would be lost on the picture's white card.
+        #expect((200..<240).contains(white.dot.red) && white.advice.first?.hasSuffix("White can’t be seen on a white card.") == true)
+        // Every such ribbon says its color, and no other does.
+        for maker in PrinterCatalog.standard.makers {
+            for ribbon in maker.direct.flatMap(\.settings).filter({ $0.role == .ribbon }).flatMap(\.choices) {
+                let isOther = ["White", "Red", "Blue", "Green", "Gold", "Silver", "Scratch-off"].contains(ribbon.title)
+                #expect((ribbon.ink.flatMap(RGBAColor.init(hex:)) != nil) == isOther && (ribbon.ink == nil) == !isOther, "\(ribbon.title)")
+            }
+        }
+        func rule(_ ribbon: String) -> Bool { TestCard.design(for: profile, choices: PrinterChoices([.ribbon: ribbon])).front.allLayers.contains { $0.text?.string == "From 127 down, these should be solid." } }
+        #expect(rule("kr") && !rule("kb"))
+    }
+
     // MARK: A clear coat in a shape
 
     private func coat(_ layers: [Layer], model: String = "quantum") throws -> (job: PanelDots, picture: RenderProbe.Bitmap, advice: [PrintAdvice]) {

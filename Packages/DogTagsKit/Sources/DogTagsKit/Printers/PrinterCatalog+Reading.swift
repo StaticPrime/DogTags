@@ -304,13 +304,15 @@ extension DriverSetting {
 }
 
 extension DriverChoice {
-    enum CodingKeys: String, CodingKey, CaseIterable { case id, title, front, back, black, bare, also }
+    enum CodingKeys: String, CodingKey, CaseIterable { case id, title, front, back, ink, black, bare, also }
 
     public init(from decoder: Decoder) throws {
         let file = try decoder.properties(CodingKeys.self)
+        let ink = try file.decodeIfPresent(String.self, forKey: .ink)
+        if let ink, RGBAColor(hex: ink) == nil { throw file.mistake(.ink, "should be a color like “#C4212F”, not “\(ink)”") }
         try self.init(id: file.text(.id), title: file.text(.title), front: file.words(.front, of: Panel.self), back: file.words(.back, of: Panel.self),
                       black: file.word(.black, of: BlackUse.self), bare: file.words(.bare, of: CoatGap.self),
-                      also: file.decodeIfPresent([String: String].self, forKey: .also))
+                      also: file.decodeIfPresent([String: String].self, forKey: .also), ink: ink)
     }
 }
 

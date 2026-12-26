@@ -9,7 +9,7 @@ import Foundation
 ///
 /// - Dyes print colors a little softer than a screen shows them: here 8% less saturated, black no darker than a brown of 44, 36, 32
 ///   (of 255), and half of each dot spread into the ones around it.
-/// - Resin is solid black with hard edges.
+/// - Resin is solid black with hard edges, or the ribbon's own color when it has another. White is a pale gray here, to be seen on the card.
 /// - The edge the printer leaves bare is white, and so is all that the ribbon has no panel for.
 /// - Where the clear coat leaves a part of the card bare, there's a faint outline. A coat that's in the shape of some layers is a faint
 ///   tint, as it shows on a card that's held to the light.
@@ -136,8 +136,15 @@ public enum PrintSimulator {
             PanelPixels.soften(dots)
             PanelPixels.printInDye(dots, darkest: hasColor ? darkestColors : darkestGray, saturation: saturation)
         }
-        if let resin, panel != .color, panel != .dyeBlack { PanelPixels.paint(resin, 0xFF00_0000, on: dots) }
+        if let resin, panel != .color, panel != .dyeBlack { PanelPixels.paint(resin, self.resin(of: plan), on: dots) }
         return page.makeImage()
+    }
+
+    /// The color resin has on the card.
+    private static func resin(of plan: CardPlan) -> UInt32 {
+        guard let ink = plan.ink else { return 0xFF00_0000 }
+        let shown = RenderInk.isPaper(ink) ? RGBAColor(white: 0.86) : ink
+        return [shown.red, shown.green, shown.blue].reduce(0xFF) { $0 << 8 | UInt32((min(max($1, 0), 1) * 255).rounded()) }
     }
 
     // MARK: The clear coat
