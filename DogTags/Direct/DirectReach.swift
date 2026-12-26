@@ -17,6 +17,23 @@ protocol DirectPrinterFinding: AnyObject {
 
 extension DirectPrinters: DirectPrinterFinding {}
 
+/// What's remembered of printers from one print to the next, even once DogTags has been closed: which ones they are, and nothing of anybody's
+/// card.
+enum DirectMemory {
+    /// A copy of DogTags that runs a check keeps it only until it quits, unless the check has preferences of its own.
+    private static var unsaved: [String: Data] = [:]
+    private static var isSaved: Bool { !KeyStores.isDebugLaunch || PrinterRegistry.shared.store !== UserDefaults.standard }
+
+    static func read<Value: Decodable>(_ key: String) -> Value? {
+        (isSaved ? PrinterRegistry.shared.store.data(forKey: key) : unsaved[key]).flatMap { try? JSONDecoder().decode(Value.self, from: $0) }
+    }
+
+    static func keep(_ value: some Encodable, as key: String) {
+        guard let data = try? JSONEncoder().encode(value) else { return }
+        if isSaved { PrinterRegistry.shared.store.set(data, forKey: key) } else { unsaved[key] = data }
+    }
+}
+
 /// What a printer said of itself, or why it said nothing.
 enum DirectHearing: Equatable, Sendable {
     case said(DirectStatus)
@@ -82,28 +99,35 @@ enum DirectReach {
 
     // MARK: A card left inside
 
-    /// The printers a print left off in the middle of a card with, by id, and which model each is. A card can still be in one, and the next
-    /// would print on it.
-    private static var leftOff: [String: String] = [:]
+    /// The printers a print left off in the middle of a card with. A card can still be in one, and the next would print on it, whether or not
+    /// DogTags was closed meanwhile.
+    private static var left: LeftCards {
+        get { DirectMemory.read("CardsLeftInPrinters") ?? LeftCards() }
+        set { DirectMemory.keep(newValue, as: "CardsLeftInPrinters") }
+    }
 
     private static func model(of printer: DirectPrinter) -> String { printer.profile.match.map { "\($0.maker.id)/\($0.model?.id ?? "")" } ?? printer.profile.name }
 
-    /// Whether a card may be inside from an earlier print. `printers` are the ones that are there now: one that isn't any more may be this one,
-    /// found another way.
+    /// The printers that can't be this one, by id. Two that are plugged in at once are two printers. Anything else could be this one, found
+    /// another way.
+    static func others(than printer: DirectPrinter, among printers: [DirectPrinter]) -> Set<String> {
+        func isPluggedIn(_ printer: DirectPrinter) -> Bool { if case .usb = printer.way { true } else { false } }
+        return isPluggedIn(printer) ? Set(printers.filter { $0.id != printer.id && isPluggedIn($0) }.map(\.id)) : []
+    }
+
+    /// Whether a card may be inside from an earlier print. `printers` are the ones that are there now.
     static func mayHoldCard(_ printer: DirectPrinter, among printers: [DirectPrinter]) -> Bool {
-        leftOff[printer.id] != nil || leftOff.contains { id, model in model == Self.model(of: printer) && !printers.contains { $0.id == id } }
+        left.mayBeIn(printer.id, model: model(of: printer), others: others(than: printer, among: printers))
     }
 
-    static func noteCard(in printer: DirectPrinter) { leftOff[printer.id] = model(of: printer) }
+    static func noteCard(in printer: DirectPrinter) { left.note(in: printer.id, model: model(of: printer)) }
 
-    static func noteEmpty(_ printer: DirectPrinter, among printers: [DirectPrinter]) {
-        leftOff[printer.id] = nil
-        leftOff = leftOff.filter { id, model in model != Self.model(of: printer) || printers.contains { $0.id == id } }
-    }
+    /// It says nothing of the others there are, or of one that's away: a card can be in that one still.
+    static func noteEmpty(_ printer: DirectPrinter, among printers: [DirectPrinter]) { left.emptied(printer.id) }
 
     #if DEBUG
-    /// As if DogTags had just been opened, for checks.
-    static func forgetCards() { leftOff = [:] }
+    /// Starts with no card left in any printer, for checks.
+    static func forgetCards() { left = LeftCards() }
     #endif
 
     // MARK: Asking

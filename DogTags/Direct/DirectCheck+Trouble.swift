@@ -201,8 +201,30 @@ extension DirectCheck {
         DirectReach.noteCard(in: printer)
         check("left inside: moved to another port", DirectReach.mayHoldCard(moved, among: [moved, other]) && DirectReach.mayHoldCard(printer, among: [printer]))
         check("left inside: beside it, it's another printer", !DirectReach.mayHoldCard(moved, among: [printer, moved]) && !DirectReach.mayHoldCard(other, among: [other]))
+        let networked = DirectSamples.printer("Heron 1", called: "Networked", .address("192.168.1.40", port: 9100))
+        check("left inside: found on the network as well, it can be the same one", DirectReach.mayHoldCard(networked, among: [printer, networked]))
         DirectReach.noteEmpty(moved, among: [moved, other])
-        check("left inside: once it's empty, it is", !DirectReach.mayHoldCard(printer, among: [printer]))
+        check("left inside: once it's empty, it is", !DirectReach.mayHoldCard(moved, among: [moved]))
+        check("left inside: one that was away meanwhile can have its card still", DirectReach.mayHoldCard(printer, among: [printer, moved]))
+        DirectReach.noteEmpty(printer, among: [printer])
+        check("left inside: until that one's empty too", !DirectReach.mayHoldCard(printer, among: [printer]))
+        // Left over the cable, and printed to over the network, or the other way round, with both there.
+        for order in [[printer, networked], [networked, printer]] {
+            var design = DirectSamples.badge(people: 1)
+            design.back = nil
+            bench = Bench(design, on: order)
+            bench.printer.fails = (1, .cutOff)
+            _ = await bench.open()
+            bench.flow?.model.pick(order[0].id)
+            check("left inside, two ways: a card is cut off", await all(bench.print(), bench.says("The print stopped at"), bench.press("OK"), bench.isOver(), bench.printer.holdsCard), bench.words)
+            check("left inside, two ways: it's kept for when DogTags is opened again", UserDefaults(suiteName: "DTDirectCheck")?.data(forKey: "CardsLeftInPrinters") != nil)
+            bench.printer.fails = nil
+            bench.printer.forget()
+            _ = await bench.open()
+            bench.flow?.model.pick(order[1].id)
+            check("left inside, two ways: it's put out first", await all(bench.print(), bench.isOver(), bench.printer.jobCount == 1, bench.printer.timesEmptied == 1, bench.printer.cardsOnOthers == 0), "\(bench.printer.timesEmptied) \(bench.printer.cardsOnOthers) \(bench.words)")
+            bench.close()
+        }
 
         // What's only waited for isn't a card inside.
         bench = Bench(DirectSamples.badge(people: 3))
