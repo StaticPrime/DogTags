@@ -20,6 +20,10 @@ final class PrintDirectlyFlow {
     /// Called once it's all over.
     var finished: (() -> Void)?
     private(set) var isOver = false
+    /// Told as the window closes, whether or not a sheet is up then.
+    private var closing: (any NSObjectProtocol)?
+    private var isClosed = false
+    private static let all = NSHashTable<PrintDirectlyFlow>.weakObjects()
     #if DEBUG
     /// The last one opened, for checks.
     private(set) static weak var latest: PrintDirectlyFlow?
@@ -32,6 +36,7 @@ final class PrintDirectlyFlow {
         let model = PrintDirectlyModel(run: run, sides: sides, printer: printer)
         self.model = model
         codes = window.watchSignedCodes(in: run, for: .printing) { (run.records(model.choice), model.card.sides) }
+        begin()
         #if DEBUG
         Self.latest = self
         #endif
@@ -45,13 +50,27 @@ final class PrintDirectlyFlow {
         let choices = PrinterRegistry.shared.choices(forQueue: PrintDirectlyModel.queue(of: printer))
         let run = BadgeRun(design: TestCardPrinting.design(for: printer.profile, choices: choices), assets: AssetStore())
         model = PrintDirectlyModel(run: run, printer: printer) { TestCardPrinting.design(for: $0.profile, choices: $1) }
+        begin()
         #if DEBUG
         Self.latest = self
         #endif
     }
 
+    /// Whether one is open on a window. It can be between two of its sheets, with nothing up.
+    static func isOpen(on window: NSWindow) -> Bool { all.allObjects.contains { !$0.isOver && $0.window === window } }
+
+    private func begin() {
+        Self.all.add(self)
+        closing = NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: window, queue: nil) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.isClosed = true
+                self?.progress?.stop()
+            }
+        }
+    }
+
     /// Whether there's still a window to show anything on. A closed one mustn't be shown a sheet: that would bring it back.
-    private var isOpen: Bool { !isOver && window != nil && badgeWindow?.isBadgeOpen != false }
+    private var isOpen: Bool { !isOver && !isClosed && window != nil && badgeWindow?.isBadgeOpen != false }
 
     private func show(_ title: String, isResizable: Bool = false, closed: (() -> Void)? = nil, @ViewBuilder _ content: @escaping () -> some View) {
         guard isOpen, let window else { return end() }
@@ -76,6 +95,7 @@ final class PrintDirectlyFlow {
     private func end() {
         guard !isOver else { return }
         isOver = true
+        closing.map(NotificationCenter.default.removeObserver)
         closeSheet()
         model.close()
         finished?()
@@ -85,6 +105,7 @@ final class PrintDirectlyFlow {
 
     func showOptions() {
         closeSheet()
+        guard isOpen else { return end() }
         model.open()
         show(model.isTestCard ? "Print Test Card Directly" : "Print Directly", isResizable: true) { [self] in PrintDirectlySheet(model: model, flow: self) }
         guard let window, let sheet = sheet?.window, let content = sheet.contentView else { return }
@@ -253,8 +274,7 @@ final class PrintDirectlyFlow {
                                           codes: codes, askAboutCodes: { await self.askAboutCodes(progress) }, askAboutCard: { await self.askAboutCard(in: printer, progress) },
                                           cardSent: { job.cardSent(sides) })
             job.printing = printing
-            show(progress)
-            outcome = await printing.run(places, sides: sides, waiting: number > 0)
+            outcome = await show(progress) ? await printing.run(places, sides: sides, waiting: number > 0) : .canceled
             job.passEnded(sides)
             self.progress = nil
             closeSheet()
@@ -264,9 +284,13 @@ final class PrintDirectlyFlow {
         return outcome
     }
 
-    private func show(_ progress: DirectProgress) {
-        guard isOpen else { return }
+    /// Shows how a print is going, which is all that can stop it. False when the window has closed: no card is to go then. Something else can
+    /// have come up on it since the sheet before, and this one would be behind that, so it waits.
+    private func show(_ progress: DirectProgress) async -> Bool {
+        while isOpen, window?.attachedSheet != nil { try? await Task.sleep(for: .milliseconds(20)) }
+        guard isOpen else { return false }
         show(progress.title, closed: { progress.stop() }) { DirectProgressSheet(progress: progress) }
+        return true
     }
 
     /// Asks what to do about a key that's gone in the middle of a print, in place of its progress.
@@ -274,9 +298,7 @@ final class PrintDirectlyFlow {
         closeSheet()
         await window?.waitForSheets()
         guard await codes?.check() ?? .goOn == .goOn else { return false }
-        await window?.waitForSheets()
-        show(progress)
-        return true
+        return await show(progress)
     }
 
     /// Asks somebody to look for a card that an earlier one may have left in the printer, in place of a print's progress.
@@ -291,9 +313,7 @@ final class PrintDirectlyFlow {
         alert.addButton(withTitle: "It’s Empty").keyEquivalent = ""
         alert.addButton(withTitle: "Cancel")
         guard await alert.answer(on: window) == .alertFirstButtonReturn else { return false }
-        await window.waitForSheets()
-        show(progress)
-        return true
+        return await show(progress)
     }
 
     /// Says how to turn the cards over, once their fronts have printed: whether the last card goes first. Nil when the backs aren't to print.

@@ -9,7 +9,7 @@ extension BadgeWindowController {
     func validateBatchItem(_ item: NSMenuItem) -> Bool? {
         switch item.action {
         case #selector(BadgeCommands.dtPrintDirectly(_:)), #selector(BadgeCommands.dtPrintSheets(_:)), #selector(BadgeCommands.dtShowPrintHistory(_:)):
-            return badgeDocument != nil && window?.attachedSheet == nil
+            return badgeDocument != nil && isFreeToPrint
         default:
             return nil
         }
@@ -69,12 +69,17 @@ extension BadgeWindowController {
         }
     }
 
+    /// Whether nothing is up on the window, and no direct print is between two of its sheets.
+    var isFreeToPrint: Bool { window.map { $0.attachedSheet == nil && !PrintDirectlyFlow.isOpen(on: $0) } ?? false }
+
     /// Opens Print Directly…, with the same badges chosen as Print Badges… would have, and with `printer` picked when there is one.
     func printDirectly(again: Set<RecordID> = [], sides: OutputSides? = nil, on printer: DirectPrinter? = nil) {
         commandsFinishTyping()
-        guard let window, badgeDocument != nil, window.attachedSheet == nil else { return NSSound.beep() }
+        guard badgeDocument != nil, isFreeToPrint else { return NSSound.beep() }
         whenKeysAreReady { [weak self] in
             guard let self, let document = badgeDocument else { return }
+            // It can have been chosen twice while the keys were read.
+            guard isFreeToPrint else { return NSSound.beep() }
             let run = document.badgeRun(again: again)
             guard again.isEmpty || run.count(.again) > 0 else { return sayNobodyIsLeft() }
             PrintDirectlyFlow(window: self, run: run, sides: sides, printer: printer).showOptions()

@@ -1,6 +1,7 @@
 #if DEBUG
 import AppKit
 import DogTagsKit
+import SwiftUI
 
 // The part of `DirectCheck` about who gets which card when something goes wrong on the way: a card that never came out, cards turned over by
 // hand after one was lost, copies that were cut short, a printer that's silent for a while, and one that's found in two ways. Whoever has no
@@ -18,6 +19,7 @@ extension DirectCheck {
         await checkChangedMeanwhile()
         await checkTwoPrints()
         await checkClosedMeanwhile()
+        await checkBetweenSheets()
     }
 
     /// Whether something's said, and soon: all of it is a matter of moments here.
@@ -352,6 +354,146 @@ extension DirectCheck {
             if DirectReach.isPrinting(to: printer) { DirectReach.giveBack(printer) }
         }
         DirectStripes.forget()
+    }
+
+    // MARK: Between two sheets
+
+    /// Follows a print from one sheet to the next, pressing these buttons as they come up, and does something as the sheet with this number
+    /// goes, counting from 1: nothing is up then, and anybody could close the window or start something else. Every place where a print
+    /// waits is looked at. Gives back whether that many went, and whether a card was sent with nothing on screen that could stop it.
+    private static func follow(_ flow: PrintDirectlyFlow?, on window: NSWindow, pressing titles: [String], gap number: Int, _ act: @escaping () -> Void) async -> (found: Bool, unseen: Bool) {
+        final class Seen {
+            var gaps = 0, isFound = false
+            let act: () -> Void
+            init(_ act: @escaping () -> Void) { self.act = act }
+        }
+        let seen = Seen(act)
+        let ended = NotificationCenter.default.addObserver(forName: NSWindow.didEndSheetNotification, object: window, queue: nil) { _ in
+            MainActor.assumeIsolated {
+                guard flow?.isOver == false else { return }
+                seen.gaps += 1
+                guard seen.gaps == number else { return }
+                seen.isFound = true
+                seen.act()
+            }
+        }
+        defer { NotificationCenter.default.removeObserver(ended) }
+        var isUnseen = false
+        let end = Date().addingTimeInterval(40)
+        while flow?.isOver == false, Date() < end {
+            if window.attachedSheet == nil, let progress = flow?.progress, progress.isSending, !progress.isStopping { isUnseen = true }
+            for title in titles where PrintBench.button(title, in: window.attachedSheet)?.isEnabled == true { _ = await PrintBench.press(title, in: window.attachedSheet) }
+            try? await Task.sleep(for: .milliseconds(5))
+        }
+        return (seen.isFound, isUnseen)
+    }
+
+    private static func checkBetweenSheets() async {
+        // A printer that's asked for a while as Print is pressed, that may have a card inside, and that doesn't turn cards over: there's a gap
+        // before the first card, on both sides of the question, and on both sides of the stack that's turned over.
+        let presses = ["Print", "It’s Empty", "Print Backs", "OK"], printer = DirectSamples.printer("Egret 3")
+        var number = 0, isFound = true
+        while isFound, number < 12 {
+            number += 1
+            let bench = Bench(DirectSamples.badge(people: 2), on: [printer]), window = bench.window.window!
+            bench.printer.isMute = true
+            DirectReach.noteCard(in: printer)
+            _ = await bench.open()
+            let flow = bench.flow
+            var sent = 0
+            let result = await follow(flow, on: window, pressing: presses, gap: number) {
+                sent = bench.printer.jobCount
+                bench.close()
+            }
+            isFound = result.found
+            check("gap \(number): no card goes with nothing on screen to stop it", !result.unseen)
+            let isFree = await wait(12) { !DirectReach.isPrinting(to: printer) && bench.printer.connections.now == 0 && flow?.isOver != false }
+            check("gap \(number): the printer is given back, and it's over", isFree, "\(DirectReach.isPrinting(to: printer)) \(bench.printer.connections.now) \(flow?.isOver as Any)")
+            if isFound {
+                check("gap \(number): closed, and nothing more goes", bench.printer.jobCount == sent, "\(sent), then \(bench.printer.jobCount)")
+                check("gap \(number): the history has what went", bench.history.reduce(0) { $0 + $1.records.count * $1.sides.count } == sent, "\(sent) \(noted(bench))")
+            } else {
+                check("no gap \(number): it goes to the end", bench.printer.jobCount == 4, "\(bench.printer.jobCount)")
+                bench.close()
+            }
+            if DirectReach.isPrinting(to: printer) { DirectReach.giveBack(printer) }
+        }
+        check("gaps: there are some, and they've all been tried", number > 4 && number < 12, "\(number)")
+
+        // After some of the cards, when the printer jams and then says no more, on both sides of the question about it.
+        var one = DirectSamples.badge(people: 4)
+        one.back = nil
+        for number in [2, 3] {
+            let bench = Bench(one), window = bench.window.window!, printer = bench.printer
+            printer.cardCame = { [weak printer] in if $0 == 2 { printer?.answer = "stopped jam" } }
+            _ = await bench.open()
+            let flow = bench.flow
+            let mute = Task {
+                _ = await wait(20) { if case .stopped = flow?.progress?.state { true } else { false } }
+                printer.isMute = true
+            }
+            let result = await follow(flow, on: window, pressing: presses, gap: number) { bench.close() }
+            let isOver = await wait(12) { flow?.isOver != false && printer.connections.now == 0 }
+            await mute.value
+            check("a jam, then gap \(number): it's over, and nothing more went", result.found && !result.unseen && isOver && printer.jobCount == 2, "\(result) \(isOver) \(printer.jobCount)")
+        }
+
+        // Put in the Dock in a gap: it's back, with something to press, before a card goes.
+        do {
+            let bench = Bench(one), window = bench.window.window!
+            bench.printer.isMute = true
+            bench.printer.pace = .milliseconds(300)
+            _ = await bench.open()
+            let flow = bench.flow
+            var isHidden = false
+            let watched = Task { await follow(flow, on: window, pressing: ["Print"], gap: 1) { window.miniaturize(nil) } }
+            var isIn = false
+            _ = await wait(20) {
+                if window.isMiniaturized { isIn = true }
+                if flow?.progress?.isSending == true, window.isMiniaturized || bench.sheet?.isVisible != true { isHidden = true }
+                return flow?.isOver != false
+            }
+            let result = await watched.value
+            check("in the Dock: it's back before a card goes", isIn && !isHidden && !window.isMiniaturized && bench.printer.jobCount == 4, "\(result) \(isHidden) \(window.isMiniaturized) \(bench.printer.jobCount)")
+            bench.close()
+        }
+
+        // The same with a test card, on a window that isn't a badge's.
+        let finder = HeronFinder([printer])
+        DirectSamples.begin(finder)
+        let own = NSWindow(contentRect: NSRect(x: 100, y: 100, width: 700, height: 700), styleMask: [.titled, .closable], backing: .buffered, defer: false)
+        own.isReleasedWhenClosed = false
+        own.makeKeyAndOrderFront(nil)
+        finder.printer.isMute = true
+        let test = PrintDirectlyFlow(testCardFor: printer, on: own)
+        test.showOptions()
+        _ = await wait(10) { PrintBench.button("Print", in: own.attachedSheet)?.isEnabled == true }
+        let closed = await follow(test, on: own, pressing: presses, gap: 1) { own.close() }
+        check("a test card: its window closes before the first card, and none goes", closed.found && finder.printer.jobCount == 0 && !own.isVisible, "\(finder.printer.jobCount) \(own.isVisible)")
+        let isGivenBack = await wait(12) { !DirectReach.isPrinting(to: printer) && test.isOver }
+        check("a test card: the printer is given back", isGivenBack)
+        if DirectReach.isPrinting(to: printer) { DirectReach.giveBack(printer) }
+        own.close()
+
+        // Something else in the gap: Print Directly once more, or another sheet. The second doesn't open, and nothing goes under the other.
+        let bench = Bench(DirectSamples.badge(people: 2), on: [DirectSamples.printer("Heron 2 Duo")]), window = bench.window.window!
+        _ = await bench.open()
+        let flow = bench.flow
+        var isOffered = true, other: PhotoSheet?
+        let watched = Task { await follow(flow, on: window, pressing: ["Print"], gap: 1) {
+            isOffered = bench.window.validateBatchItem(NSMenuItem(title: "", action: #selector(BadgeCommands.dtPrintDirectly(_:)), keyEquivalent: "")) == true
+            other = PhotoSheet.present(on: window, title: "Something Else") { _ in Text("Something else") }
+        } }
+        _ = await wait(10) { other != nil }
+        try? await Task.sleep(for: .seconds(4))
+        check("something else: Print Directly isn't offered twice", !isOffered)
+        check("something else: nothing goes while it's up", bench.printer.jobCount == 0, "\(bench.printer.jobCount)")
+        other?.close()
+        let isSeen = await bench.says("Printing 2 Cards")
+        let result = await watched.value
+        check("something else: then it prints, where it can be seen", isSeen && !result.unseen && bench.printer.jobCount == 2, "\(isSeen) \(result.unseen) \(bench.printer.jobCount)")
+        check("something else: and it can be opened again", await all(wait(10) { flow?.isOver != false }, bench.open()), bench.words)
+        bench.close()
     }
 }
 #endif

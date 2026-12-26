@@ -24,13 +24,13 @@ struct DoctorActions {
         badge.printDirectly(on: printer)
     }
     var printTestCardDirectly: (DirectPrinter, NSWindow?) -> Void = { printer, window in
-        guard let window, window.attachedSheet == nil else { return NSSound.beep() }
+        guard let window, window.attachedSheet == nil, !PrintDirectlyFlow.isOpen(on: window) else { return NSSound.beep() }
         PrintDirectlyFlow(testCardFor: printer, on: window).showOptions()
     }
 
     /// The badge that was in front last, if it's free to print.
     private static var frontBadge: BadgeWindowController? {
-        NSApp.orderedWindows.lazy.compactMap { $0.windowController as? BadgeWindowController }.first { $0.isBadgeOpen && $0.window?.attachedSheet == nil }
+        NSApp.orderedWindows.lazy.compactMap { $0.windowController as? BadgeWindowController }.first { $0.isBadgeOpen && $0.isFreeToPrint }
     }
 
     /// Does what a finding's button says. A maker's page opens only if it's a web page: the address comes from a file.
