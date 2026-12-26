@@ -22,7 +22,7 @@ extension DirectCheck {
             check("\(answer): nothing's sent meanwhile", bench.printer.jobCount == 2, "\(bench.printer.jobCount)")
             bench.printer.cardCame = nil
             bench.printer.answer = "ready"
-            let canSpoil = !["stopped cards", "stopped cover"].contains(answer), look = "Look at \(PrintBench.name(1))’s card before you use it: it may not have come out right."
+            let canSpoil = answer != "stopped cards", look = "Look at \(PrintBench.name(1))’s card before you use it: it may not have come out right."
             if canSpoil {
                 check("\(answer): the card that was in it is to be looked at", await bench.says("Every card was sent to the printer.", look), bench.words)
                 check("\(answer): said once", await bench.press("OK"))
@@ -50,7 +50,7 @@ extension DirectCheck {
         check("gone: it's said", await bench.says("Trying to reach the printer again…"), bench.words)
         bench.printer.cardCame = nil
         bench.printer.isGone = false
-        check("gone: it goes on once it's back", await bench.isOver() && bench.people == names(0..<4), "\(bench.people)")
+        check("gone: it goes on once it's back", await all(bench.says("Every card was sent to the printer."), bench.press("OK"), bench.isOver()) && bench.people == names(0..<4), "\(bench.people)")
 
         // It goes away in the middle of one: that card isn't sent twice.
         for (error, words) in [(DirectError.cutOff, "The printer stopped listening partway through."), (.noAnswer, "The printer didn’t answer."), (.notReached("The other end hung up."), "The other end hung up.")] {
@@ -379,7 +379,7 @@ extension DirectCheck {
             check("a key goes: it's asked about", await bench.says("can’t be signed", "Print Anyway"), bench.words)
             let count = bench.printer.jobCount
             if goesOn {
-                check("a key goes: printed without it", await all(bench.press("Print Anyway"), bench.isOver(), bench.printer.jobCount == 3), "\(bench.printer.jobCount) \(bench.words)")
+                check("a key goes: printed without it", await all(bench.press("Print Anyway"), bench.says("Look at \(PrintBench.name(0))’s card"), bench.press("OK"), bench.isOver(), bench.printer.jobCount == 3), "\(bench.printer.jobCount) \(bench.words)")
                 check("a key goes: the last has no code", await !genuine(bench.printer.jobs[2]))
             } else {
                 check("a key goes: or not at all", await all(bench.press("Cancel"), bench.says("Printing was canceled."), bench.printer.jobCount == count), bench.words)

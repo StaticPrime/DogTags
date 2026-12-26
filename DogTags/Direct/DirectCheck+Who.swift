@@ -8,6 +8,7 @@ import DogTagsKit
 
 extension DirectCheck {
     static func checkWho() async {
+        await checkLostOnTheWay()
         await checkFrontsLost()
     }
 
@@ -22,9 +23,41 @@ extension DirectCheck {
         return bench.printer.jobs.map { job in own.firstIndex { $0 == job.sides[0].magenta } ?? -1 }
     }
 
+    /// Whose fronts or whole cards came, by the number on the stripe.
+    private static func fronts(_ bench: Bench) -> [Int] { bench.printer.jobs.map { $0.tracks[.two].flatMap(Int.init).map { $0 - 1 } ?? -1 } }
+
     /// Who's in the history, with their sides and how many of each.
     private static func noted(_ bench: Bench) -> Set<String> {
         Set(bench.history.flatMap { job in job.records.map { "\($0.name) \(job.sides.map(\.rawValue).joined(separator: "+")) \(job.copies)" } })
+    }
+
+    // MARK: A card that never came out
+
+    /// The printer goes away, or its cover's opened, while it has somebody's card. That one may be half a card or none.
+    private static func checkLostOnTheWay() async {
+        let bench = Bench(DirectSamples.badge(people: 4))
+        for card in [1, 2, 4] {
+            bench.printer.forget()
+            bench.printer.cardCame = { [printer = bench.printer] in if $0 == card { printer.isGone = true } }
+            let look = "Look at \(PrintBench.name(card - 1))’s card before you use it"
+            // Nobody waits for one that goes away with the last.
+            check("gone after card \(card): it's said", await all(bench.open(), bench.print(), soon(bench, card == 4 ? "Every card was sent" : "Trying to reach the printer again…")), bench.words)
+            (bench.printer.cardCame, bench.printer.isGone) = (nil, false)
+            check("gone after card \(card): whose card it had is said at the end", await all(soon(bench, "Every card was sent to the printer.", look), bench.press("OK"), bench.isOver()), bench.words)
+            check("gone after card \(card): everybody's was sent once", fronts(bench) == [0, 1, 2, 3], "\(fronts(bench))")
+        }
+        for (answer, problem) in [("stopped cover", "cover is open"), ("stopped noribbon", "has no ribbon in it"), ("stopped wrong", "isn’t the one chosen here")] {
+            bench.printer.forget()
+            DirectReach.forgetCards()
+            bench.printer.cardCame = { [printer = bench.printer] in if $0 == 2 { printer.answer = answer } }
+            check("\(answer): it's said", await all(bench.open(), bench.print(), soon(bench, problem)), bench.words)
+            (bench.printer.cardCame, bench.printer.answer) = (nil, "ready")
+            let isSaid = await wait(5) { bench.words.contains("Look at \(PrintBench.name(1))’s card before you use it") }
+            check("\(answer): the card that was put out unfinished is said", isSaid && bench.printer.timesEmptied == 1, bench.words)
+            if bench.sheet != nil { _ = await bench.press("OK") }
+            _ = await bench.isOver()
+        }
+        bench.close()
     }
 
     // MARK: Turned over by hand

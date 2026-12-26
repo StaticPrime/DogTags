@@ -348,11 +348,8 @@ final class DirectPrinting {
             guard !progress.isStopping else { return false }
             guard !progress.goesOn else { return true }
             guard let status = await ask() else {
-                if inside == .sent { mayHoldCard = true }
-                if reason == .lastCard {
-                    if let last { doubtful.insert(last) }
-                    return true
-                }
+                if inside == .sent { noteLeftInside() }
+                if reason == .lastCard { return true }
                 await pause(Self.pace.stopped)
                 continue
             }
@@ -424,7 +421,7 @@ final class DirectPrinting {
         let words = problems.isEmpty ? ["Something is wrong with the printer. Look at its lights or its screen."] : problems.map(\.words).filter { seen.insert($0).inserted }
         if let last, problems.contains(where: \.canSpoilACard) { doubtful.insert(last) }
         switch inside {
-        case .sent: if problems.isEmpty || problems.contains(where: \.canLeaveACard) { mayHoldCard = true }
+        case .sent: if problems.isEmpty || problems.contains(where: \.canLeaveACard) { noteLeftInside() }
         // From a print before this one, that nobody waited for.
         case .unsure: if problems.contains(.cardStuck) { mayHoldCard = true }
         case .empty: break
@@ -432,6 +429,12 @@ final class DirectPrinting {
         guard progress.state != .stopped(words) else { return }
         progress.state = .stopped(words)
         callAttention(words.joined(separator: " "))
+    }
+
+    /// The card sent last can still be inside. It's put out before the next, finished or not, so it's one to look at as well.
+    private func noteLeftInside() {
+        mayHoldCard = true
+        if let last { doubtful.insert(last) }
     }
 
     /// Says that the printer doesn't tell how it is, once in a print.
