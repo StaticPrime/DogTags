@@ -189,7 +189,7 @@ A model says that DogTags can print to it with its own `direct`:
 | Property | What it is | Example |
 |---|---|---|
 | `driver` | The `id` of one of the drivers in the file's `direct` list. It's the only one of these that has to be there. | `"rio-pro"` |
-| `dialect` | Which variation of the language it speaks, where a maker's printers don't all speak the same one. Leave it out for the usual one. The words are DogTags' own: use one that another model in the file has. For Magicard they're `"rio-pro"` and `"360"`. | `"360"` |
+| `dialect` | Which variation of the language it speaks, where a maker's printers don't all speak the same one. Leave it out for the usual one. The words are DogTags' own: use one that another model in the file has. For Magicard they're `"rio-pro"` and `"360"`, and for Evolis `"tattoo"` and `"dualys"`, for those that answer fewer questions. | `"360"` |
 | `usbProducts` | The numbers it has on USB, to tell it from the maker's other printers. System Information shows it under USB as the Product ID. Leave it out unless you've seen it there, or a source is sure of it: DogTags then goes by the name the printer gives. With a wrong number here, the printer isn't found. | `["0x4800"]` |
 | `writesStripe` | `true` if it can have a part that writes magnetic stripes, and DogTags' driver knows how to use it. It doesn't mean that every one has the part. Left out, it's `false`, and DogTags doesn't offer to write stripes. | `true` |
 | `stations` | Where in the printer a chip can be written before the card prints, if it has the part for that: `"contact"` for a chip with gold contacts, `"contactless"` for one that's read through the card. Only list one if DogTags' driver knows how to take a card there. | `["contact"]` |

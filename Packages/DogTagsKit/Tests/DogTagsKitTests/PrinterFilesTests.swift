@@ -55,6 +55,25 @@ struct PrinterFilesTests {
         ])
         #expect(PrinterFileCheck.mistakenMatches(in: catalog) == ["acme.json, a2: “A1” finds acme/a1"])
     }
+
+    /// DogTags' own drivers are checked like the makers'. A dialect with a mistake in it matters most: the usual one is spoken instead, and a
+    /// printer that's sent the wrong language can print nonsense.
+    @Test func theChecksFindMistakesInOurOwnDrivers() {
+        let own = PrinterDriver(id: "own", name: "DogTags", settings: [DriverSetting(role: .ribbon, keyword: "ribbon", choices: [DriverChoice(id: "k", title: "Black")])], language: .magicard)
+        let evolis = PrinterDriver(id: "other", name: "DogTags", language: .evolis)
+        func model(_ id: String, _ driver: String, _ dialect: String?) -> PrinterModel {
+            PrinterModel(id: id, name: id, matches: [id], direct: DirectSupport(driver: driver, dialect: dialect))
+        }
+        let maker = PrinterMaker(id: "acme", name: "Acme", matches: ["Acme"], models: [
+            model("b1", "own", nil), model("b2", "own", "360"), model("b3", "own", "Rio Pro"), model("b4", "other", "tattoo"), model("b5", "other", "360"),
+        ], direct: [own, evolis, evolis])
+        #expect(PrinterFileCheck.mistakes(in: PrinterCatalog(makers: [maker])) == [
+            "acme.json: the driver id “other” is used twice",
+            "acme.json, own, ribbon, k: a ribbon has to say what panels it prints on the front",
+            "acme.json, b3: DogTags doesn’t know the dialect “Rio Pro”",
+            "acme.json, b5: DogTags doesn’t know the dialect “360”",
+        ])
+    }
 }
 
 /// What can be wrong with makers' files that can be read.
@@ -79,12 +98,18 @@ enum PrinterFileCheck {
     private static func mistakes(in maker: PrinterMaker) -> [String] {
         let file = "\(maker.id).json", drivers = Set(maker.drivers.map(\.id)), cards = Set(CardStock.standard.map(\.id))
         var found = repeated(maker.drivers.map(\.id)).map { "\(file): the driver id “\($0)” is used twice" }
+        found += repeated(maker.direct.map(\.id)).map { "\(file): the driver id “\($0)” is used twice" }
         found += repeated(maker.models.map(\.id)).map { "\(file): the model id “\($0)” is used twice" }
-        var seen: Set<String> = []
-        for driver in maker.drivers where seen.insert(driver.id).inserted { found += mistakes(in: driver, "\(file), \(driver.id)") }
+        for drivers in [maker.drivers, maker.direct] {
+            var seen: Set<String> = []
+            for driver in drivers where seen.insert(driver.id).inserted { found += mistakes(in: driver, "\(file), \(driver.id)") }
+        }
         for model in maker.models {
             let place = "\(file), \(model.id)"
             if let driver = model.driver, !drivers.contains(driver) { found.append("\(place): “\(driver)” isn’t one of the file’s drivers") }
+            if let use = model.direct, let dialect = use.dialect, let language = maker.direct.first(where: { $0.id == use.driver })?.language, !dialects(of: language).contains(dialect) {
+                found.append("\(place): DogTags doesn’t know the dialect “\(dialect)”")
+            }
             found += model.cards.filter { !cards.contains($0) }.map { "\(place): “\($0)” isn’t a card size DogTags knows" }
             if model.kind == .inkjetTray, model.method != .inkjet {
                 found.append("\(place): an inkjet with a tray for cards has the method “inkjet”")
@@ -130,6 +155,14 @@ enum PrinterFileCheck {
             found.append("\(place): the oldest macOS is newer than the newest")
         }
         return found
+    }
+
+    /// The words `PRINTERS.md` gives for each language.
+    private static func dialects(of language: DirectLanguage) -> Set<String> {
+        switch language {
+        case .magicard: ["rio-pro", "360"]
+        case .evolis: ["tattoo", "dualys"]
+        }
     }
 
     /// Notes are shown one by one, as headings.
