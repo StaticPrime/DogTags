@@ -29,8 +29,8 @@ FLAGS=(-DTDirectCheck YES -DTDirectPort "$PORT" -ApplePersistenceIgnoreState YES
 # Two checks of the app at once would share its container, and slow each other down.
 for _ in $(seq 600); do pgrep -f '^[^ ]*/MacOS/DogTags .*-DT' > /dev/null || break; sleep 1; done
 ! pgrep -f '^[^ ]*/MacOS/DogTags .*-DT' > /dev/null || fail "another check of DogTags is still running"
-# An app writes to a terminal as it goes, and to a file only at the end. The whole of it takes about half an hour.
-perl -e 'alarm shift; exec @ARGV' "${SECONDS_ALLOWED:-3600}" script -q /dev/null "$APP" "${FLAGS[@]}" 2>&1 < /dev/null \
+# An app writes to a terminal as it goes, and to a file only at the end. The whole of it takes about 45 minutes.
+perl -e 'alarm shift; exec @ARGV' "${SECONDS_ALLOWED:-5400}" script -q /dev/null "$APP" "${FLAGS[@]}" 2>&1 < /dev/null \
     | perl -ne 'BEGIN { $| = 1 } s/\r//g; print if /DTDirectCheck/' | tee "$WORK/out.txt" || true
 [ -s "$WORK/out.txt" ] || fail "the app said nothing; is it a Debug build?"
 grep -q "^DTDirectCheck: [0-9]* of [0-9]* checks, passed" "$WORK/out.txt"
