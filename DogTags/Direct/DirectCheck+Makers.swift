@@ -316,6 +316,9 @@ extension DirectCheck {
         let queued = real.printer(.queue("Quantum"), id: "queue"), beside = real.printer(.usb(10), id: "two")
         check("found another way: it's the same printer", DirectStripes.leftOut(by: [.one], in: queued, among: [printer, queued]) == [.two])
         check("beside it: it's another", DirectStripes.leftOut(by: [.one], in: beside, among: [printer, beside]).isEmpty)
+        // The printer has been on ever since, whether or not DogTags was closed meanwhile.
+        let kept = UserDefaults(suiteName: "DTDirectCheck")?.data(forKey: "TracksSentToPrinters").flatMap { try? JSONDecoder().decode(SentTracks.self, from: $0) }
+        check("DogTags opened again: it's still known", kept == DirectStripes.sent && kept?.leftOut(by: [.one], in: printer.id, model: "evolis/quantum") == [.two])
         check("moved to another port: it can be the same", DirectStripes.leftOut(by: [.one], in: beside, among: [beside]) == [.two])
         bench.close()
 

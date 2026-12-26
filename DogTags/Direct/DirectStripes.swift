@@ -4,11 +4,15 @@ import DogTagsKit
 /// Keeps one person's magnetic stripe off another's card, on a printer that may write a track again that it was sent for an earlier card
 /// (`DirectDriver.keepsTracks`): what's asked before a print, and what's remembered of the prints before it.
 enum DirectStripes {
-    /// The tracks printers were sent since DogTags was opened, by their numbers alone.
-    private(set) static var sent = SentTracks()
+    /// The tracks printers were sent, by their numbers alone. A printer that has been on ever since can still have them, whether or not DogTags
+    /// was closed meanwhile.
+    private(set) static var sent: SentTracks {
+        get { DirectMemory.read("TracksSentToPrinters") ?? SentTracks() }
+        set { DirectMemory.keep(newValue, as: "TracksSentToPrinters") }
+    }
 
     #if DEBUG
-    /// As if DogTags had just been opened, for checks.
+    /// Starts with nothing sent to any printer, for checks.
     static func forget() { sent = SentTracks() }
     #endif
 
@@ -19,14 +23,17 @@ enum DirectStripes {
     }
 
     /// Notes the tracks a card has, just before it goes to a printer.
-    static func note(_ tracks: Set<StripeTrack>, sentTo printer: DirectPrinter) { sent.note(tracks, sentTo: printer.id, model: model(of: printer)) }
+    static func note(_ tracks: Set<StripeTrack>, sentTo printer: DirectPrinter) {
+        let before = sent
+        var after = before
+        after.note(tracks, sentTo: printer.id, model: model(of: printer))
+        // It's the same for each card of a print after the first.
+        if after != before { sent = after }
+    }
 
     /// What an earlier print may have left in the printer that this one leaves out. `printers` are the ones that are there now.
     static func leftOut(by tracks: Set<StripeTrack>, in printer: DirectPrinter, among printers: [DirectPrinter]) -> [StripeTrack] {
-        func isPluggedIn(_ printer: DirectPrinter) -> Bool { if case .usb = printer.way { true } else { false } }
-        // Two that are plugged in at once are two printers. Anything else could be this one, found another way.
-        let others = isPluggedIn(printer) ? Set(printers.filter { $0.id != printer.id && isPluggedIn($0) }.map(\.id)) : []
-        return sent.leftOut(by: tracks, in: printer.id, model: model(of: printer), others: others)
+        sent.leftOut(by: tracks, in: printer.id, model: model(of: printer), others: DirectReach.others(than: printer, among: printers))
     }
 
     static func restarted(_ printer: DirectPrinter) { sent.restarted(printer.id) }

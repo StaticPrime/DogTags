@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 @testable import DogTagsKit
 
@@ -72,6 +73,24 @@ struct KeptTracksTests {
         // What it's sent after that counts again.
         sent.note([.three], sentTo: "usb:1", model: "quantum")
         #expect(sent.leftOut(by: [.one], in: "usb:2", model: "quantum") == [.three])
+    }
+
+    /// A printer can stay on while DogTags is closed and opened again. What's saved has no text of anybody's stripe, and stays as it is from
+    /// card to card.
+    @Test func whatWasSentCanBeSaved() throws {
+        var sent = SentTracks()
+        sent.note([.one, .two], sentTo: "usb:1", model: "quantum")
+        let first = sent
+        for _ in 0..<1000 { sent.note([.one, .two], sentTo: "usb:1", model: "quantum") }
+        sent.note([.two], sentTo: "usb:1", model: "quantum")
+        #expect(sent == first)
+        var read = try JSONDecoder().decode(SentTracks.self, from: JSONEncoder().encode(sent))
+        #expect(read == sent && read.leftOut(by: [.one], in: "usb:1", model: "quantum") == [.two])
+        // Once a printer has been off, the next card counts again, for that one and for the ones it may be.
+        read.restarted("net:1")
+        #expect(read.leftOut(by: [.one], in: "net:1", model: "quantum").isEmpty)
+        read.note([.one, .two], sentTo: "usb:1", model: "quantum")
+        #expect(read.leftOut(by: [.one], in: "net:1", model: "quantum") == [.two])
     }
 
     /// An Evolis may keep them. A Magicard's job has all its tracks in it, each time.

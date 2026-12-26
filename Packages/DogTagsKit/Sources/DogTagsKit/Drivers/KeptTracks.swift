@@ -34,9 +34,10 @@ public struct SharedTracks: Hashable, Sendable {
     }
 }
 
-/// Which tracks printers were sent since DogTags was opened, by their numbers. What was on them is never kept.
-public struct SentTracks: Sendable {
-    private struct Printer {
+/// Which tracks printers were sent, by their numbers. What was on them is never kept. A printer can stay on longer than DogTags does, so this
+/// can be saved.
+public struct SentTracks: Hashable, Codable, Sendable {
+    private struct Printer: Hashable, Codable {
         var model: String
         /// When each track was last sent, counting what happens.
         var times: [StripeTrack: Int] = [:]
@@ -49,11 +50,14 @@ public struct SentTracks: Sendable {
 
     public init() {}
 
-    /// Notes tracks that are about to go to a printer: they may be in it even if the card isn't finished.
+    /// Notes tracks that are about to go to a printer: they may be in it even if the card isn't finished. Nothing changes when they were sent
+    /// since the last time any printer was turned off and on, as with every card of a print after the first.
     public mutating func note(_ tracks: Set<StripeTrack>, sentTo printer: String, model: String) {
-        guard !tracks.isEmpty else { return }
+        let start = restarts.values.max() ?? 0, known = printers[printer]
+        guard tracks.contains(where: { known?.times[$0] ?? 0 <= start }) || !tracks.isEmpty && known?.model != model else { return }
         now += 1
         for track in tracks { printers[printer, default: Printer(model: model)].times[track] = now }
+        printers[printer]?.model = model
     }
 
     /// Notes that a printer was turned off and on, so nothing's in it any more.
