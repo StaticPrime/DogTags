@@ -91,7 +91,7 @@ final class EncodeCardsModel {
     /// Whether it's been closed, so nothing begins that was still waiting for the Keychain.
     @ObservationIgnored private var isClosed = false
     /// Whoever's putting cards on a reader. Two badges' windows can both have this open, and each would write its own person's on every card.
-    @ObservationIgnored private static weak var going: EncodeCardsModel?
+    @ObservationIgnored private static weak var going: AnyObject?
     /// The reader it's going on with; nil once that's been unplugged.
     @ObservationIgnored private var attached: String?
     /// The last card there was, by its arrival, that isn't to be taken for the next person's.
@@ -227,11 +227,10 @@ final class EncodeCardsModel {
 
     private func go() async {
         guard !isStarting, !isClosed, let first = next else { return }
-        guard Self.going == nil || Self.going === self else {
+        guard Self.take(for: self) else {
             startProblem = "The cards of another badge are being encoded. Finish those first, or stop them."
             return
         }
-        Self.going = self
         isStarting = true
         defer { isStarting = false }
         startProblem = nil
@@ -262,7 +261,16 @@ final class EncodeCardsModel {
         }
     }
 
-    private func letOthersGo() { if Self.going === self { Self.going = nil } }
+    private func letOthersGo() { Self.letGo(by: self) }
+
+    /// Has nobody else put cards on a reader until `letGo`, for a print that encodes them in the printer. False when somebody is already.
+    static func take(for owner: AnyObject) -> Bool {
+        guard going == nil || going === owner else { return false }
+        going = owner
+        return true
+    }
+
+    static func letGo(by owner: AnyObject) { if going === owner { going = nil } }
 
     /// The first person who hasn't had a turn.
     private var next: Int? { people.firstIndex { $0.outcome == nil } }
