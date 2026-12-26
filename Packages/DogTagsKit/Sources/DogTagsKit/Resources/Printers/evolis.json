@@ -39,6 +39,85 @@
       "evidence": "guide"
     }
   ],
+  "direct": [
+    {
+      "id": "guide",
+      "name": "DogTags",
+      "language": "evolis",
+      "evidence": "guide",
+      "settings": [
+        {
+          "role": "ribbon",
+          "keyword": "ribbon",
+          "choices": [
+            { "id": "ymcko", "title": "Color, black and clear coat (YMCKO)", "front": ["color", "resinBlack", "overlay"], "back": ["color", "resinBlack", "overlay"] },
+            { "id": "ymckok", "title": "Color, with a black back (YMCKOK)", "front": ["color", "resinBlack", "overlay"], "back": ["resinBlack"] },
+            { "id": "ko", "title": "Black and clear coat (KO)", "front": ["resinBlack", "overlay"], "back": ["resinBlack", "overlay"] },
+            { "id": "kb", "title": "Black (K)", "front": ["resinBlack"], "back": ["resinBlack"] },
+            { "id": "Ka", "title": "Black wax, for cardboard, polyester and ABS cards", "front": ["resinBlack"], "back": ["resinBlack"] },
+            { "id": "kw", "title": "White", "front": ["resinBlack"], "back": ["resinBlack"] },
+            { "id": "kr", "title": "Red", "front": ["resinBlack"], "back": ["resinBlack"] },
+            { "id": "kbl", "title": "Blue", "front": ["resinBlack"], "back": ["resinBlack"] },
+            { "id": "kgr", "title": "Green", "front": ["resinBlack"], "back": ["resinBlack"] },
+            { "id": "kgo", "title": "Gold", "front": ["resinBlack"], "back": ["resinBlack"] },
+            { "id": "ksi", "title": "Silver", "front": ["resinBlack"], "back": ["resinBlack"] },
+            { "id": "ksc", "title": "Scratch-off", "front": ["resinBlack"], "back": ["resinBlack"] }
+          ]
+        },
+        {
+          "role": "black",
+          "keyword": "black",
+          "choices": [
+            { "id": "over", "title": "Resin over color", "black": "resinOverColor" },
+            { "id": "only", "title": "Resin only", "black": "resinOnly" },
+            { "id": "color", "title": "Color only", "black": "color" }
+          ]
+        },
+        {
+          "role": "frontCoat",
+          "keyword": "frontCoat",
+          "choices": [
+            { "id": "whole", "title": "Whole card", "bare": [] },
+            { "id": "stripe", "title": "All but the magnetic stripe", "bare": ["magneticStripe"] },
+            { "id": "chip", "title": "All but the chip", "bare": ["chip"] },
+            { "id": "none", "title": "None", "bare": ["everything"] }
+          ]
+        },
+        {
+          "role": "backCoat",
+          "keyword": "backCoat",
+          "choices": [
+            { "id": "whole", "title": "Whole card", "bare": [] },
+            { "id": "stripe", "title": "All but the magnetic stripe", "bare": ["magneticStripe"] },
+            { "id": "chip", "title": "All but the chip", "bare": ["chip"] },
+            { "id": "none", "title": "None", "bare": ["everything"] }
+          ]
+        }
+      ],
+      "notes": [
+        "Printing both sides with a YMCKO ribbon uses two sets of its panels for each card.",
+        "Half panel (YMCKOS) and hologram ribbons aren’t offered."
+      ]
+    },
+    {
+      "id": "black",
+      "name": "DogTags",
+      "language": "evolis",
+      "evidence": "driver",
+      "settings": [
+        {
+          "role": "ribbon",
+          "keyword": "ribbon",
+          "choices": [
+            { "id": "k", "title": "Black (K)", "front": ["resinBlack"], "back": ["resinBlack"] }
+          ]
+        }
+      ],
+      "notes": [
+        "DogTags only knows how to print with a black ribbon on it."
+      ]
+    }
+  ],
   "models": [
     { "id": "agilia", "name": "Agilia", "matches": ["Agilia"], "method": "retransfer", "driver": "suite2", "evidence": "guide", "notes": ["Evolis’s driver for this printer shows no alerts or messages on a Mac."] },
     { "id": "primacy-2", "name": "Primacy 2", "matches": ["Primacy 2", "Primacy2"], "driver": "suite2", "evidence": "guide" },
@@ -60,6 +139,12 @@
     { "id": "edikio-duplex", "name": "Edikio Duplex", "matches": ["Edikio Duplex"], "driver": "edikio", "evidence": "guide" },
     { "id": "avansia", "name": "Avansia", "matches": ["Avansia"], "method": "retransfer", "evidence": "guide" },
     { "id": "quantum2", "name": "Quantum2", "matches": ["Quantum2", "Quantum 2"], "evidence": "guide", "notes": ["Evolis’s last Mac driver for it was for OS X 10.6 to 10.11."] },
-    { "id": "tattoo-rw-2", "name": "Tattoo RW 2", "matches": ["Tattoo RW 2", "Tattoo RW2"], "method": "rewritable", "evidence": "guide" }
+    { "id": "tattoo-rw-2", "name": "Tattoo RW 2", "matches": ["Tattoo RW 2", "Tattoo RW2"], "method": "rewritable", "evidence": "guide" },
+    { "id": "tattoo", "name": "Tattoo", "matches": ["Tattoo"], "evidence": "guide", "direct": { "driver": "guide", "dialect": "tattoo", "writesStripe": true, "evidence": "guide" } },
+    { "id": "new-pebble", "name": "New Pebble", "matches": ["New Pebble", "Pebble"], "evidence": "guide", "direct": { "driver": "guide", "writesStripe": true, "stations": ["contact", "contactless"], "evidence": "guide" } },
+    { "id": "dualys", "name": "Dualys", "matches": ["Dualys"], "sides": 2, "evidence": "guide", "direct": { "driver": "guide", "dialect": "dualys", "writesStripe": true, "stations": ["contactless"], "evidence": "guide" } },
+    { "id": "dualys-3", "name": "Dualys 3", "matches": ["Dualys 3", "Dualys3"], "sides": 2, "evidence": "driver", "direct": { "driver": "black", "evidence": "driver" } },
+    { "id": "quantum", "name": "Quantum", "matches": ["Quantum"], "sidesVary": true, "evidence": "guide", "direct": { "driver": "guide", "writesStripe": true, "stations": ["contact", "contactless"], "evidence": "guide" } },
+    { "id": "kiosk", "name": "Kiosk", "matches": ["Kiosk"], "evidence": "guide", "direct": { "driver": "guide", "writesStripe": true, "stations": ["contact", "contactless"], "evidence": "guide" } }
   ]
 }
