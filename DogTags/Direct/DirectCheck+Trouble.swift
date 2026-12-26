@@ -398,7 +398,11 @@ extension DirectCheck {
         guard let adding = bench.flow?.adding else { return check("adding: has a model", false) }
         adding.address = "not an address"
         adding.kindID = "acme/heron-1"
+        var told: [String] = []
+        DirectPrinting.announced = { told.append($0) }
         check("adding: a wrong address is said", await all(bench.press("Add"), bench.says("“not an address” isn’t a network address.")), bench.words)
+        DirectPrinting.announced = nil
+        check("adding: and VoiceOver says it", told.contains { $0.hasPrefix("“not an address” isn’t a network address.") }, told.joined(separator: " / "))
         adding.address = " 192.168.1.40 "
         check("adding: it's cleared as it's typed", await wait { !bench.words.contains("isn’t a network address") })
         check("adding: back to the options with it picked", await all(bench.press("Add"), bench.says("Print Directly", "Remove"), bench.flow?.model.printer?.name == "Acme Heron 1"), bench.words)
@@ -445,6 +449,22 @@ extension DirectCheck {
         check("keyboard: Escape cancels", await bench.says("Badges", "Copies"), bench.words)
         key("\u{1B}", 53)
         check("keyboard: and closes", await wait { bench.sheet == nil })
+
+        // Add by Address… starts in its field.
+        check("keyboard: Add by Address opens", await all(bench.open(), bench.press("Add by Address…"), bench.says("Add a Printer by Its Address")), bench.words)
+        try? await Task.sleep(for: .milliseconds(300))
+        key("\u{1B}", 53)
+        check("keyboard: Escape goes back from it", await bench.says("Badges", "Copies"), bench.words)
+        check("keyboard: it opens again", await all(bench.press("Add by Address…"), bench.says("Add a Printer by Its Address")), bench.words)
+        try? await Task.sleep(for: .milliseconds(300))
+        for (digit, code) in [("1", 18), ("0", 29), (".", 47), ("0", 29), (".", 47), ("0", 29), (".", 47), ("9", 25)] as [(String, UInt16)] { key(digit, code) }
+        check("keyboard: it's typed into right away", await wait { bench.flow?.adding?.address == "10.0.0.9" }, bench.flow?.adding?.address ?? "nil")
+        bench.flow?.adding?.kindID = "acme/heron-1"
+        try? await Task.sleep(for: .milliseconds(200))
+        key("\r", 36)
+        check("keyboard: Return adds it", await all(bench.says("Badges", "Copies"), bench.finder.printers.contains { $0.way == .address("10.0.0.9", port: 9100) }), bench.words)
+        key("\u{1B}", 53)
+        check("keyboard: and it closes again", await wait { bench.sheet == nil })
         bench.close()
     }
 

@@ -34,7 +34,10 @@ final class AddPrinterModel {
             return try finder.add(address: address.trimmingCharacters(in: .whitespacesAndNewlines), model: kind.model, of: kind.maker)
         } catch {
             let words = (error as? DirectError)?.errorDescription ?? error.localizedDescription
-            problem = words.isEmpty ? "That isn’t an address DogTags can use. Type one like 192.168.1.40, or the printer’s name on the network." : words
+            let said = words.isEmpty ? "That isn’t an address DogTags can use. Type one like 192.168.1.40, or the printer’s name on the network." : words
+            problem = said
+            // The keyboard stays on Add, so nothing else would say it.
+            DirectPrinting.announce(said)
             return nil
         }
     }
