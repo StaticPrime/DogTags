@@ -32,6 +32,7 @@ extension ChipsCheck {
         await checkClosedAsItBegins()
         await checkTwoBatches()
         await checkQuickHands()
+        await checkTakenNumbers()
     }
 
     /// The Keychain can wait on somebody for as long as they like, and the sheet can be gone by the time it answers.
@@ -116,6 +117,18 @@ extension ChipsCheck {
         model.act()
         check("and the one that was asked about can be used", await isAt(model, 1, .done) && first.written.last == "Bo Chen", "\(first.written)")
         model.close()
+    }
+
+    /// A number typed or brought in from a file can be written another way than a card's is.
+    private static func checkTakenNumbers() async {
+        var people = people
+        people[2].append("04c3000000000c")
+        let bench = FieldsCheck.Bench(design(people)), records = bench.design.data.records, field = bench.field("Card Number")!.id
+        defer { bench.end() }
+        bench.controller.keepChipNumber("04C3000000000C", in: field, of: records[1].id, takingFrom: [records[2].id])
+        check("a number's taken out of somebody's record however it's written there", number(bench, 1) == "04C3000000000C" && number(bench, 2).isEmpty, "\((0..<4).map { number(bench, $0) })")
+        bench.controller.keepChipNumber("04D4000000000D", in: field, of: records[3].id, takingFrom: [records[1].id])
+        check("and another number is left there", number(bench, 1) == "04C3000000000C" && number(bench, 3) == "04D4000000000D")
     }
 }
 

@@ -82,11 +82,13 @@ extension DesignController {
     @discardableResult
     func keepChipNumber(_ number: String, in field: FieldID, of record: RecordID, takingFrom others: Set<RecordID> = []) -> Bool {
         guard let name = data.field(id: field)?.name, data.record(id: record) != nil else { return false }
+        // One that was typed, or brought in from a file, can have small letters.
+        let same = number.uppercased()
         editData("Read \(name)") { data in
             for index in data.records.indices {
                 if data.records[index].id == record {
                     data.records[index][field] = number
-                } else if others.contains(data.records[index].id), data.records[index][field] == number {
+                } else if others.contains(data.records[index].id), data.records[index][field].uppercased() == same {
                     data.records[index][field] = ""
                 }
             }
