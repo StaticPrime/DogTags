@@ -42,13 +42,19 @@ extension DirectCheck {
         @ObservationIgnored var hears = true
         /// Whether a card that has printed stays on the reader, as it would on one that isn't in the printer.
         @ObservationIgnored var staysOnReader = false
-        /// Told as each card has come to the reader, counting from 1.
+        /// How long it takes over whatever moves a card, with nothing to say meanwhile; nil for one that's done at once.
+        @ObservationIgnored var atWork: Duration?
+        @ObservationIgnored private var work: Task<Void, Never>?
+        @ObservationIgnored private var workCount = 0
+        /// Told as each card has come to the reader, counting from 1; as it's told to bring one, before that; and as one has printed.
         @ObservationIgnored var cardTaken: ((Int) -> Void)?
+        @ObservationIgnored var cardCalled: (() -> Void)?
+        @ObservationIgnored var cardCame: ((Int) -> Void)?
         @ObservationIgnored let gate = Gate()
         @ObservationIgnored private let encoder = VirtualEncoder()
         @ObservationIgnored private var wire: VirtualWire?
         @ObservationIgnored private(set) var connections = 0
-        var condition = VirtualPrinter.Condition.ready { didSet { wire?.change(to: condition) } }
+        var condition = VirtualPrinter.Condition.ready { didSet { if workCount == 0 { wire?.change(to: condition) } } }
 
         init(_ real: RealModel) {
             self.real = real
@@ -62,11 +68,40 @@ extension DirectCheck {
 
         func connect(to printer: DirectPrinter) async throws -> any DirectConnection {
             connections += 1
-            let wire = VirtualWire(VirtualPrinter(.evolis, condition: condition, encoder: encoder), hearsAnswers: hears) { [weak self] event in
-                DispatchQueue.main.async { self?.happened(event) }
+            let takesTime = atWork != nil, worker = Worker()
+            let wire = VirtualWire(VirtualPrinter(.evolis, condition: workCount > 0 ? .silent : condition, encoder: encoder), hearsAnswers: hears) { [weak self] event in
+                // Before it's asked anything more.
+                if takesTime, Self.movesACard(event) { worker.wire?.change(to: .silent) }
+                DispatchQueue.main.async { self?.begins(event) }
             }
+            worker.wire = wire
             self.wire = wire
             return await WiredConnection.over(GatedWire(wire, gate))
+        }
+
+        /// Holds the wire for what's told of it, which can't have it before it's made.
+        private nonisolated final class Worker: @unchecked Sendable { weak var wire: VirtualWire? }
+
+        private nonisolated static func movesACard(_ event: VirtualPrinter.Event) -> Bool {
+            switch event {
+            case .command, .job: true
+            case .copies, .question, .dropped, .cutOff: false
+            }
+        }
+
+        /// Does what it's told, one thing after another, in the time it takes.
+        private func begins(_ event: VirtualPrinter.Event) {
+            guard Self.movesACard(event) else { return happened(event) }
+            if event == .command("Pmi;B Sic") { cardCalled?() }
+            guard let atWork else { return happened(event) }
+            workCount += 1
+            work = Task { [work] in
+                await work?.value
+                try? await Task.sleep(for: atWork)
+                happened(event)
+                workCount -= 1
+                if workCount == 0 { wire?.change(to: condition) }
+            }
         }
 
         private func happened(_ event: VirtualPrinter.Event) {
@@ -93,6 +128,7 @@ extension DirectCheck {
                 guard let card = held ?? (feeder.isEmpty ? nil : feeder.removeFirst()) else { return }
                 came.append(Came(card: card, job: job))
                 letGo()
+                cardCame?(came.count)
             case .command, .copies, .question, .dropped, .cutOff: break
             }
         }

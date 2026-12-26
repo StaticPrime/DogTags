@@ -15,7 +15,8 @@ extension DirectCheck {
         (DirectReach.catalogStandIn, DirectReach.driverStandIn) = (nil, nil)
         guard realModel("evolis", "quantum") != nil else { return }
         let parts: [(String, () async -> Void)] = [("options", checkStationOptions), ("batch", checkStationBatch), ("refused", checkRefusedChips), ("stops", checkStationStops),
-                                                   ("readers", checkWrongReaders), ("trouble", checkStationTrouble), ("hand", checkStationByHand), ("numbers", checkNumbersKept)]
+                                                   ("readers", checkWrongReaders), ("trouble", checkStationTrouble), ("hand", checkStationByHand), ("numbers", checkNumbersKept),
+                                                   ("work", checkStationAtWork)]
         // `-DTStationOnly trouble,readers` does some of them.
         let only = UserDefaults.standard.string(forKey: "DTStationOnly")?.components(separatedBy: ",")
         for (name, part) in parts where only?.contains(name) ?? true {
@@ -399,6 +400,32 @@ extension DirectCheck {
         check("it stays inside: that's kept", await all(bench.press("OK"), bench.isOver(), bench.printer.held != nil, DirectReach.mayHoldCard(bench.printer.printers[0], among: bench.printer.printers)))
         bench.printer.putsOut = true
         check("it stays inside: it's put out before the next print, on this badge or another", await all(bench.start { $0.choice = .unprinted }, bench.print(), bench.isOver(), people("it stays inside", bench) == [0, 1, 2], isClean(bench)), what(bench))
+        bench.close()
+    }
+
+    // MARK: A printer that takes its time
+
+    /// It can have nothing to say while it's at work, and a card can come to another reader before its own has come.
+    private static func checkStationAtWork() async {
+        let pace = DirectStation.pace
+        defer { DirectStation.pace = pace }
+        (DirectStation.pace.coming, DirectStation.pace.longest, DirectStation.pace.leaving, DirectStation.pace.puttingOut) = (.seconds(15), .seconds(30), .seconds(15), .seconds(15))
+
+        // Somebody's card is put on the reader on the desk, which was taken for the printer's, before the printer's card has come to its own.
+        var bench = ChipBench(chipBadge(people: 2), cards: deal(2)), stranger = CheckCard("04AA0000000005")
+        bench.printer.atWork = .milliseconds(1_500)
+        bench.printer.cardCalled = { [weak bench] in bench?.printer.desk.put(stranger, on: ChipPrinter.onDesk) }
+        check("somebody's card first: it's not taken for the printer's", await all(bench.start(reader: ChipPrinter.onDesk), bench.print(), bench.says("A card came to the reader “\(ChipPrinter.inside)” while")), what(bench))
+        check("somebody's card first: nothing's written on it", stranger.writeCount == 0 && bench.printer.came.allSatisfy { $0.job == nil } && bench.numbers.allSatisfy(\.isEmpty), "\(stranger.writeCount) \(what(bench))")
+        check("somebody's card first: it's over", await all(bench.press("OK"), bench.says("Badges"), bench.press("Cancel"), bench.isOver(), bench.printer.held == nil), what(bench))
+        bench.close()
+        // Nor when the printer has none to bring.
+        (bench, stranger) = (ChipBench(chipBadge(people: 2), cards: []), CheckCard("04AA0000000006"))
+        bench.printer.atWork = .milliseconds(500)
+        bench.printer.cardCalled = { [weak bench] in bench?.printer.desk.put(stranger, on: ChipPrinter.onDesk) }
+        check("somebody's card, and none in the printer: that's said", await all(bench.start(reader: ChipPrinter.onDesk), bench.print(), bench.says("The printer is out of cards.")), what(bench))
+        bench.printer.desk.takeAway()
+        check("somebody's card, and none in the printer: nothing's written on it", await all(bench.press("Cancel"), bench.says("Badges"), stranger.writeCount == 0, bench.press("Cancel"), bench.isOver(), isClean(bench)), "\(stranger.writeCount) \(what(bench))")
         bench.close()
     }
 

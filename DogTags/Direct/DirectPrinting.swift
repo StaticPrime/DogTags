@@ -580,7 +580,7 @@ extension DirectPrinting {
             if let why = await station.whyNotPrinted() {
                 progress.isSending = false
                 station.notPrinted(place)
-                return .failed(place: place, why: why)
+                return .failed(place: place, why: why.words)
             }
             isOnItsWay = true
             try await send(job, tracks: maker.writesStripe(with: sides) ? maker.sharedTracks ?? [] : [])

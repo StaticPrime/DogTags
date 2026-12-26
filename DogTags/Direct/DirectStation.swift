@@ -71,8 +71,9 @@ final class DirectStation {
     private var last: Int?
     /// Whether anything may have been written to the card that's at the reader.
     private var hasBegun = false
-    /// The card that waits for its print: its chip's number, when it has one, and how many the reader had had when it came.
-    private var waiting: (chip: Data?, arrival: Int?)?
+    /// The card that waits for its print: its chip's number, when it has one, how many the reader had had when it came, and how many each reader
+    /// had had before that.
+    private var waiting: (chip: Data?, arrival: Int?, before: [String: Int])?
     private var failuresInARow = 0
     private var isWatching = false
 
@@ -131,12 +132,14 @@ final class DirectStation {
     }
 
     /// Why the card that was written can't have its print any more; nil when it's still at the reader. The printer would take a new one for it.
-    func whyNotPrinted() async -> String? {
+    func whyNotPrinted() async -> StationProblem? {
         let isThere = try? await Watching.until(within: Self.pace.reading) { self.reader?.hasCard == true || self.reader == nil }
-        guard isThere == true, let reader, let waiting else { return StationProblem.cardLeft.words }
+        guard isThere == true, let reader, let waiting else { return .cardLeft }
+        // The one the printer brought can come to its own reader only now.
+        if let other = otherReader(since: waiting.before) { return .otherReader(other, not: shownName) }
         if readers.arrivals[readerName] == waiting.arrival { return nil }
         // The reader can lose a card for a moment, and it's the same one that's back.
-        guard let chip = waiting.chip, let there = try? await encoding.identify(on: reader), there.number == chip else { return StationProblem.cardLeft.words }
+        guard let chip = waiting.chip, let there = try? await encoding.identify(on: reader), there.number == chip else { return .cardLeft }
         return nil
     }
 
@@ -202,7 +205,7 @@ final class DirectStation {
 
     private func waitForCard(after before: [String: Int], telling taking: Data, for printing: DirectPrinting) async throws {
         let clock = ContinuousClock(), longest = clock.now + Self.pace.longest
-        var end = clock.now + Self.pace.coming, hadStopped = false, isReached = true
+        var end = clock.now + Self.pace.coming, hadStopped = false, isReached = true, isThere = false
         while true {
             _ = try await Watching.until(within: Self.pace.asking) {
                 Self.isTaken(self.reader) || self.reader == nil || self.otherReader(since: before) != nil || printing.progress.isStopping || printing.progress.goesOn
@@ -210,7 +213,10 @@ final class DirectStation {
             try stopIfAsked(printing)
             guard reader != nil else { throw StationProblem.noReader(shownName) }
             if let other = otherReader(since: before) { throw StationProblem.otherReader(other, not: shownName) }
-            if Self.isTaken(reader) { break }
+            // One that comes before the printer says it's done bringing one can be anybody's, on a reader that isn't the printer's.
+            let wasThere = isThere
+            isThere = Self.isTaken(reader)
+            if isThere, !wasThere { end = min(clock.now + Self.pace.coming, longest) }
             // It's told again once what stopped it is put right: how it is can be all it says of the time before. There's only ever one card inside.
             if printing.takesGoingOn() {
                 guard await printing.tell(taking) else { throw StationProblem.unreached }
@@ -224,6 +230,7 @@ final class DirectStation {
                 hadStopped = true
                 printing.showStopped(by: problems)
                 end = clock.now + Self.pace.coming
+                if isThere { await printing.rest(DirectPrinting.pace.stopped) }
                 continue
             case .busy:
                 printing.show(.takingCard)
@@ -233,12 +240,16 @@ final class DirectStation {
                 hadStopped = false
                 guard await printing.tell(taking) else { throw StationProblem.unreached }
                 end = clock.now + Self.pace.coming
+                // What it says to that counts.
+                continue
             case .ready, .unknown: printing.show(.takingCard)
             // It's being reached again, and that's said.
             case nil: break
             }
             try stopIfAsked(printing)
-            guard clock.now < end || Self.isTaken(reader) else { throw isReached ? StationProblem.noCard(shownName) : .unreached }
+            if isThere, status?.state == .ready { break }
+            guard clock.now < end || !isThere && Self.isTaken(reader) else { throw !isReached ? StationProblem.unreached : isThere ? .silent : .noCard(shownName) }
+            if isThere { await printing.rest(DirectPrinting.pace.busy) }
         }
         printing.show(.takingCard)
         // It comes to rest, and shows whether it's the only one that came.
@@ -278,7 +289,7 @@ final class DirectStation {
                     hasBegun = true
                     printing.beginsCard()
                 }
-                waiting = (card.reading.number, arrival)
+                waiting = (card.reading.number, arrival, before)
                 return try finish(card, at: place)
             } catch let error as ChipError where attempt < 3 && Self.isWorthTrying(error) && number != .some(nil) && !printing.progress.isStopping {
                 // The reader can lose a card for a moment while it's still there.
