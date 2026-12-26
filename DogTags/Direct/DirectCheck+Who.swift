@@ -20,6 +20,7 @@ extension DirectCheck {
         await checkTwoPrints()
         await checkClosedMeanwhile()
         await checkBetweenSheets()
+        await checkLetGo()
     }
 
     /// Whether something's said, and soon: all of it is a matter of moments here.
@@ -525,6 +526,23 @@ extension DirectCheck {
         check("something else: then it prints, where it can be seen", isSeen && !result.unseen && bench.printer.jobCount == 2, "\(isSeen) \(result.unseen) \(bench.printer.jobCount)")
         check("something else: and it can be opened again", await all(wait(10) { flow?.isOver != false }, bench.open()), bench.words)
         bench.close()
+    }
+
+    // MARK: Afterward
+
+    /// Once a print is over and its badge closed, nothing keeps it: it has everybody's records and pictures.
+    private static func checkLetGo() async {
+        weak var document: BadgeDocument?
+        var isPrinted = false
+        do {
+            let bench = Bench(DirectSamples.badge(people: 2), on: [DirectSamples.printer("Heron 1")])
+            document = bench.document
+            isPrinted = await all(bench.open(), bench.print(), bench.press("Print Backs"), bench.isOver(), bench.printer.jobCount == 4)
+            bench.close()
+        }
+        check("afterward: it printed", isPrinted)
+        check("afterward: the print is let go of", await wait(10) { PrintDirectlyFlow.latest == nil })
+        check("afterward: so is the badge", await wait(10) { document == nil })
     }
 }
 #endif

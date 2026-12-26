@@ -257,6 +257,8 @@ final class PrintDirectlyFlow {
     /// Sends one pass after another, and has the cards turned over in between.
     private func send(_ job: DirectJob, to printer: DirectPrinter, with maker: DirectCardMaker) async -> DirectPrinting.Outcome {
         var outcome = DirectPrinting.Outcome.done
+        // They hold each other, and everybody's records with them, for as long as it's there.
+        defer { job.printing = nil }
         for (number, sides) in job.passes.enumerated() {
             var places = Array(0..<job.cardCount)
             if number > 0 {
