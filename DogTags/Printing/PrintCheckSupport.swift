@@ -111,7 +111,7 @@ enum PrintBench {
 
     /// Something in a window, as VoiceOver finds it.
     struct Control {
-        fileprivate let element: AXUIElement
+        fileprivate let element: Element
         let role: String
         /// What it's called, or for words on their own, what they say.
         let label: String
@@ -119,26 +119,67 @@ enum PrintBench {
         /// a scroll bar's or a stepper's arrow.
         var spokenName: String? {
             if let part = PrintBench.value(of: element, "AXSubrole") as? String, part.hasSuffix("Arrow") || part.hasSuffix("Page") { return nil }
-            guard label.isEmpty, let title = PrintBench.value(of: element, "AXTitleUIElement"), CFGetTypeID(title) == AXUIElementGetTypeID() else { return label }
-            return ["AXValue", "AXTitle", "AXDescription"].lazy.compactMap { PrintBench.value(of: title as! AXUIElement, $0) as? String }.first { !$0.isEmpty } ?? ""
+            guard label.isEmpty, let title = element.title else { return label }
+            return ["AXValue", "AXTitle", "AXDescription"].lazy.compactMap { PrintBench.value(of: title, $0) as? String }.first { !$0.isEmpty } ?? ""
         }
 
         var isEnabled: Bool { PrintBench.value(of: element, "AXEnabled") as? Bool ?? true }
         /// In the screen's coordinates, from the bottom-left corner.
         var frame: CGRect { PrintBench.frame(of: element) }
-        func press() -> Bool { AXUIElementPerformAction(element, "AXPress" as CFString) == .success }
+        func press() -> Bool {
+            switch element {
+            case let .told(element): return AXUIElementPerformAction(element, "AXPress" as CFString) == .success
+            case let .own(object):
+                // AppKit's buttons press, and say they didn't.
+                _ = object.accessibilityPerformPress()
+                return true
+            }
+        }
+    }
+
+    /// Part of a window: as macOS tells it to VoiceOver, or as the app would tell macOS. While the screen is locked macOS tells nobody about
+    /// any window, so checks look at the app's own side of it then.
+    fileprivate enum Element {
+        case told(AXUIElement), own(any NSAccessibilityProtocol)
+
+        init?(_ part: Any?) {
+            // SwiftUI's parts answer for it without saying so.
+            guard let object = part as? NSObject, object.responds(to: #selector(NSAccessibilityProtocol.accessibilityRole)),
+                  object.responds(to: #selector(NSAccessibilityProtocol.accessibilityChildren)) else { return nil }
+            self = .own(unsafeBitCast(object, to: (any NSAccessibilityProtocol).self))
+        }
+
+        var children: [Element] {
+            switch self {
+            case .told: return (PrintBench.value(of: self, "AXChildren") as? [AXUIElement] ?? []).map(Element.told)
+            case let .own(object):
+                // A list gives its rows by themselves.
+                if let list = object as? NSTableView { return (0..<list.numberOfRows).compactMap { list.rowView(atRow: $0, makeIfNecessary: false) }.flatMap(\.subviews).compactMap(Element.init) }
+                return (object.accessibilityChildren() ?? []).compactMap(Element.init)
+            }
+        }
+
+        /// What names it, if something else does.
+        var title: Element? {
+            switch self {
+            case .told:
+                guard let title = PrintBench.value(of: self, "AXTitleUIElement"), CFGetTypeID(title as CFTypeRef) == AXUIElementGetTypeID() else { return nil }
+                return .told(title as! AXUIElement)
+            case let .own(object): return Element(object.accessibilityTitleUIElement())
+            }
+        }
     }
 
     /// Everything in a window. SwiftUI only lists its controls for the accessibility interface, which an app may use on itself.
     static func controls(in window: NSWindow?) -> [Control] {
         guard let window, let top = element(of: window) else { return [] }
         var found: [Control] = []
-        func look(_ element: AXUIElement, _ depth: Int) {
+        func look(_ element: Element, _ depth: Int) {
             guard depth < 40, found.count < 5_000 else { return }
             let role = value(of: element, "AXRole") as? String ?? ""
             let names = ["AXDescription", "AXTitle"] + (role == "AXStaticText" ? ["AXValue"] : [])
             found.append(Control(element: element, role: role, label: names.lazy.compactMap { value(of: element, $0) as? String }.first { !$0.isEmpty } ?? ""))
-            for child in value(of: element, "AXChildren") as? [AXUIElement] ?? [] { look(child, depth + 1) }
+            for child in element.children { look(child, depth + 1) }
         }
         look(top, 0)
         return found
@@ -147,15 +188,29 @@ enum PrintBench {
     /// Everything said in a window, a line each.
     static func words(in window: NSWindow?) -> String { controls(in: window).map(\.label).filter { !$0.isEmpty }.joined(separator: "\n") }
 
-    fileprivate static func value(of element: AXUIElement, _ name: String) -> CFTypeRef? {
-        var value: CFTypeRef?
-        return AXUIElementCopyAttributeValue(element, name as CFString, &value) == .success ? value : nil
+    fileprivate static func value(of element: Element, _ name: String) -> Any? {
+        switch element {
+        case let .told(element):
+            var value: CFTypeRef?
+            return AXUIElementCopyAttributeValue(element, name as CFString, &value) == .success ? value : nil
+        case let .own(object):
+            return switch name {
+            case "AXRole": object.accessibilityRole()?.rawValue
+            case "AXSubrole": object.accessibilitySubrole()?.rawValue
+            case "AXDescription": object.accessibilityLabel()
+            case "AXTitle": object.accessibilityTitle()
+            case "AXValue": object.accessibilityValue()
+            case "AXEnabled": object.isAccessibilityEnabled()
+            default: nil
+            }
+        }
     }
 
-    fileprivate static func frame(of element: AXUIElement) -> CGRect {
+    fileprivate static func frame(of element: Element) -> CGRect {
+        if case let .own(object) = element { return object.accessibilityFrame() }
         var origin = CGPoint.zero, size = CGSize.zero
-        guard let position = value(of: element, "AXPosition"), let extent = value(of: element, "AXSize"), CFGetTypeID(position) == AXValueGetTypeID(),
-              CFGetTypeID(extent) == AXValueGetTypeID() else { return .zero }
+        guard let position = value(of: element, "AXPosition"), let extent = value(of: element, "AXSize"), CFGetTypeID(position as CFTypeRef) == AXValueGetTypeID(),
+              CFGetTypeID(extent as CFTypeRef) == AXValueGetTypeID() else { return .zero }
         AXValueGetValue(position as! AXValue, .cgPoint, &origin)
         AXValueGetValue(extent as! AXValue, .cgSize, &size)
         // Accessibility counts down from the top of the first screen.
@@ -163,10 +218,12 @@ enum PrintBench {
     }
 
     /// A window or a sheet on one, found by where it is.
-    private static func element(of window: NSWindow) -> AXUIElement? {
-        let app = AXUIElementCreateApplication(getpid()), windows = value(of: app, "AXWindows") as? [AXUIElement] ?? []
-        let sheets = windows.flatMap { (value(of: $0, "AXChildren") as? [AXUIElement] ?? []).filter { value(of: $0, "AXRole") as? String == "AXSheet" } }
-        func matches(_ element: AXUIElement) -> Bool {
+    private static func element(of window: NSWindow) -> Element? {
+        let app = Element.told(AXUIElementCreateApplication(getpid())), windows = (value(of: app, "AXWindows") as? [AXUIElement] ?? []).map(Element.told)
+        // Behind a locked screen, what's listed as the app's windows aren't any.
+        if !windows.contains(where: { value(of: $0, "AXRole") as? String == "AXWindow" }) { return Element(window) }
+        let sheets = windows.flatMap { $0.children.filter { value(of: $0, "AXRole") as? String == "AXSheet" } }
+        func matches(_ element: Element) -> Bool {
             let frame = frame(of: element)
             return abs(frame.midX - window.frame.midX) < 2 && abs(frame.midY - window.frame.midY) < 2 && abs(frame.width - window.frame.width) < 2
         }
