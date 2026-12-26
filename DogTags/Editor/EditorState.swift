@@ -16,11 +16,13 @@ struct CanvasOverlayOptions: Equatable {
 
     /// Where the choices are kept from one window, and launch, to the next.
     static let defaultsKey = "CanvasOverlays"
+    /// A copy of DogTags that's checked or pictured keeps them here: it begins with the usual ones, and leaves the ones somebody chose alone.
+    private static var inMemory: [String: Bool]?
 
     /// The choices last made (the defaults above for any never made).
     static var saved: CanvasOverlayOptions {
         var options = CanvasOverlayOptions()
-        guard let values = UserDefaults.standard.dictionary(forKey: defaultsKey) else { return options }
+        guard let values = KeyStores.isDebugLaunch ? inMemory : UserDefaults.standard.dictionary(forKey: defaultsKey) else { return options }
         func value(_ key: String, _ fallback: Bool) -> Bool { values[key] as? Bool ?? fallback }
         options.showsRulers = value("rulers", options.showsRulers)
         options.showsGuides = value("guides", options.showsGuides)
@@ -33,8 +35,9 @@ struct CanvasOverlayOptions: Equatable {
 
     /// Keeps these choices for the next window.
     func save() {
-        UserDefaults.standard.set(["rulers": showsRulers, "guides": showsGuides, "snapping": snapsToGuides, "safeArea": showsSafeArea,
-                                   "bleed": showsBleed, "zones": showsZones], forKey: Self.defaultsKey)
+        let values = ["rulers": showsRulers, "guides": showsGuides, "snapping": snapsToGuides, "safeArea": showsSafeArea, "bleed": showsBleed, "zones": showsZones]
+        guard !KeyStores.isDebugLaunch else { return Self.inMemory = values }
+        UserDefaults.standard.set(values, forKey: Self.defaultsKey)
     }
 }
 

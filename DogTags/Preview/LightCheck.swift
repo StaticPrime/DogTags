@@ -11,12 +11,12 @@ extension CanvasInteractionCheck {
 
     /// Everything about the two previews, in windows of its own.
     static func runLightChecks() async -> Int {
-        let defaults = UserDefaults.standard, started = ProcessInfo.processInfo.systemUptime
+        let started = ProcessInfo.processInfo.systemUptime
         checkTilt()
         let (document, window) = PrintBench.open(LitSamples.lit(SampleDesign.makeWithRecords(3)))
-        let overlays = defaults.object(forKey: CanvasOverlayOptions.defaultsKey)
+        let overlays = CanvasOverlayOptions.saved
         window.state.overlays = CanvasOverlayOptions(showsRulers: true, showsGuides: false, snapsToGuides: false, showsSafeArea: false, showsBleed: false, showsZones: false)
-        defaults.set(overlays, forKey: CanvasOverlayOptions.defaultsKey)
+        overlays.save()
         let check = CanvasInteractionCheck(canvas: window.canvas)
         window.canvas.preview.source = PreviewSamples([PreviewSamples.badger])
         // As if the window were in sight and motion wanted, however this Mac is.

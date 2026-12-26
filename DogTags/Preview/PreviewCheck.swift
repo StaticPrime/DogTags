@@ -129,9 +129,9 @@ extension CanvasInteractionCheck {
         }
         let (document, window) = PrintBench.open(design)
         // Only the card, with nothing drawn over it. New windows keep the overlays they'd have had.
-        let overlays = defaults.object(forKey: CanvasOverlayOptions.defaultsKey)
+        let overlays = CanvasOverlayOptions.saved
         window.state.overlays = CanvasOverlayOptions(showsRulers: true, showsGuides: false, snapsToGuides: true, showsSafeArea: false, showsBleed: false, showsZones: false)
-        defaults.set(overlays, forKey: CanvasOverlayOptions.defaultsKey)
+        overlays.save()
         let check = CanvasInteractionCheck(canvas: window.canvas)
         await check.pause(0.3)
         let samples = PreviewSamples([DoctorSamples.office(), PreviewSamples.badger, PreviewSamples.weasel])
