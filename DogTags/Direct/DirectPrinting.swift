@@ -350,7 +350,14 @@ final class DirectPrinting {
             let telling = Task.detached { try await connection.send(ejecting, sent: nil) }
             let told = await DirectReach.within(.seconds(20)) { await telling.result }
             if case .success = told {
-                isOut = await ask().map { $0 != DirectStatus() } ?? false
+                var status = await ask()
+                // One that only had a card at its reader does put it out, and can have nothing to say until it has.
+                let end = ContinuousClock.now + DirectStation.pace.puttingOut
+                while inside == .atReader, status ?? DirectStatus() == DirectStatus(), ContinuousClock.now < end, !progress.isStopping {
+                    await pause(Self.pace.busy)
+                    status = await ask()
+                }
+                isOut = status.map { $0 != DirectStatus() } ?? false
             } else {
                 telling.cancel()
                 await letGo()
@@ -614,20 +621,37 @@ extension DirectPrinting {
 
     // MARK: What the station asks of the printer
 
-    /// Whether the printer says how it is.
+    /// Whether the printer says how it is, and is ready. One that has before can have nothing to say while it's busy with the last card, so it has
+    /// as long as that can take.
     func isHeard() async -> Bool {
         guard connection?.hearsAnswers != false, !maker.driver.questions.isEmpty else { return false }
         if progress.hasAnswered, silences == 0 { return true }
-        for _ in 0..<3 {
-            guard !progress.isStopping, let status = await ask() else { return false }
-            if status.state != .unknown {
-                (progress.hasAnswered, silences) = (true, 0)
-                return true
+        let end = ContinuousClock.now + (progress.hasAnswered ? DirectStation.pace.longest : .zero), whose = progress.name
+        if let last, names.indices.contains(last) { progress.name = names[last] }
+        defer { progress.name = whose }
+        var tries = 0
+        while tries < 3 || ContinuousClock.now < end {
+            guard !progress.isStopping else { return false }
+            if let status = await ask() {
+                if case .lost = progress.state { progress.state = last == nil ? .waiting : .printing }
+                if status.state != .unknown {
+                    (progress.hasAnswered, silences) = (true, 0)
+                    // What it says of the last card, now that it's done with it, is seen to as it always is.
+                    guard await isReady() else {
+                        progress.stop()
+                        return false
+                    }
+                    return true
+                }
             }
+            tries += 1
             await rest(Self.pace.stopped)
         }
         return false
     }
+
+    /// Whether the printer couldn't be reached when it was last asked.
+    var isLost: Bool { if case .lost = progress.state { true } else { false } }
 
     /// Notes that a card is about to be taken to the reader. It's one that may be left inside from now on, even if DogTags is quit.
     func takesCard() {

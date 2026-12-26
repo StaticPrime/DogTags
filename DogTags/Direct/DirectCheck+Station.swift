@@ -396,6 +396,17 @@ extension DirectCheck {
         check("still there as the printer's reached again: it prints", await all(bench.start(), bench.print(), bench.isOver(), people("reached again", bench) == [0, 1], isClean(bench)), what(bench))
         bench.close()
 
+        // A card gets stuck while the printer has nothing to say.
+        bench = ChipBench(chipBadge(people: 2), cards: deal(2))
+        bench.printer.atWork = .seconds(3)
+        bench.printer.cardCame = { [weak bench] in if $0 == 1 { bench?.printer.condition = .cardStuck } }
+        check("stuck without a word: it's said", await all(bench.start(), bench.print(), bench.says("A card is stuck in the printer.")), what(bench))
+        check("stuck without a word: the next isn't brought meanwhile", bench.printer.taken == 1 && bench.printer.feeder.count == 1, what(bench))
+        bench.printer.condition = .ready
+        // It's told to put that one out, and has nothing to say to that either.
+        check("stuck without a word: somebody looks before the next", await all(bench.says("Look for a card in the printer."), bench.printer.timesEmptied <= 1, bench.press("It’s Empty")), what(bench))
+        check("stuck without a word: that card is to be looked at", await all(bench.says("Look at \(PrintBench.name(0))’s card before you use it"), bench.press("OK"), bench.isOver(), people("stuck without a word", bench) == [0, 1], isClean(bench)), what(bench))
+        bench.close()
         // Cut off while a card that's written prints: it can come out all the same, so its number is kept.
         bench = ChipBench(chipBadge(people: 3), cards: deal(4))
         bench.printer.gate.cutOff(2)
@@ -439,6 +450,13 @@ extension DirectCheck {
         check("somebody's card, and none in the printer: that's said", await all(bench.start(reader: ChipPrinter.onDesk), bench.print(), bench.says("The printer is out of cards.")), what(bench))
         bench.printer.desk.takeAway()
         check("somebody's card, and none in the printer: nothing's written on it", await all(bench.press("Cancel"), bench.says("Badges"), stranger.writeCount == 0, bench.press("Cancel"), bench.isOver(), isClean(bench)), "\(stranger.writeCount) \(what(bench))")
+        bench.close()
+
+        // It says nothing at all while it brings a card, prints one or puts one out, and that takes longer than it's asked a few times.
+        bench = ChipBench(chipBadge(people: 3), cards: deal(3, spoiled: [1: .locked]))
+        bench.printer.atWork = .seconds(9)
+        check("nothing to say at work: it's waited for", await all(bench.start(), bench.print(), wait(120) { ["1 card wasn’t printed.", "The print stopped", "Look for a card"].contains(where: bench.words.contains) }, bench.words.contains("1 card wasn’t printed.")), what(bench))
+        check("nothing to say at work: everybody's card is theirs", await all(bench.press("OK"), bench.isOver(), people("nothing to say at work", bench) == [0, 2], isClean(bench)), what(bench))
         bench.close()
     }
 

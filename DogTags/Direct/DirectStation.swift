@@ -171,7 +171,7 @@ final class DirectStation {
     /// Tells the printer to bring a card, and waits until it's at the reader. Gives back how many cards each reader had had before.
     private func bringCard(for printing: DirectPrinting) async throws -> [String: Int] {
         // One that doesn't say when it's done with a card could still have the last one.
-        guard await printing.isHeard() else { throw printing.progress.isStopping ? CancellationError() : StationProblem.silent }
+        guard await printing.isHeard() else { throw printing.progress.isStopping ? CancellationError() : printing.isLost ? StationProblem.unreached : .silent }
         guard let taking = maker.driver.takingCard(to: .contactless) else { throw StationProblem.noStation }
         guard reader != nil else { throw StationProblem.noReader(shownName) }
         guard try await isEmptied(within: isUsed ? Self.pace.leaving : .zero, for: printing) else {
@@ -365,8 +365,9 @@ final class DirectStation {
             switch await printing.look()?.state {
             case .ready, .stopped([.noCards]):
                 return (try? await Watching.until(within: Self.pace.puttingOut) { !Self.isTaken(self.reader) }) == true
-            case .busy: try? await Task.sleep(for: DirectPrinting.pace.busy)
-            case .stopped, .unknown, nil: return false
+            // It can have nothing to say until it's done.
+            case .busy, .unknown, nil: try? await Task.sleep(for: DirectPrinting.pace.busy)
+            case .stopped: return false
             }
         }
         return false
