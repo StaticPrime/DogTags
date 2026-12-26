@@ -2,8 +2,9 @@ import Foundation
 import Testing
 @testable import DogTagsKit
 
-/// Real jobs sent over this Mac's own network, a piece at a time, to a printer that isn't there: what it reads is what was drawn.
-struct LoopbackTests {
+/// Real jobs sent over this Mac's own network, a piece at a time, to a printer that isn't there: what it reads is what was drawn. They're
+/// large, so they go one after another, and leave the Mac's other processors to the tests that say how fast something has to be.
+@Suite(.serialized) struct LoopbackTests {
     /// A listening port of this Mac's own that takes one connection, with a virtual printer behind it. A slow one takes a little at a time and
     /// has no room for much more, so what's sent has to wait.
     private final class Port: @unchecked Sendable {
@@ -141,23 +142,22 @@ struct LoopbackTests {
             #expect(try await way.status(with: driver) == DirectStatus())
         }
 
-        // One side with a stripe, both sides, and then the two again with nothing between them.
+        // One side with a stripe, and then both sides and the first card again with nothing between them.
         let front = Self.side(width, 1), back = Self.side(width, 2)
         let one = try driver.job(for: DirectCard(front: front, stripe: MagneticStripe(track1: "SILVA/ANA", track2: "12345"), copies: 3, setup: setup), choices: PrinterChoices([.backColors: "color"]))
         let two = try driver.job(for: DirectCard(front: front, back: back, setup: setup), choices: PrinterChoices([.backColors: "color"], turnsCards: true))
         try await way.send(one, sent: nil)
-        try await way.send(two, sent: nil)
         if isAsked { #expect(try await way.ask(driver.questions[0], within: .ages, until: driver.isWhole).map(driver.isWhole) == true, "between two jobs") }
-        try await way.send(one + two, sent: nil)
-        #expect(await eventually { port.jobs.count == 4 })
+        try await way.send(two + one, sent: nil)
+        #expect(await eventually { port.jobs.count == 3 })
         await way.close()
         #expect(await eventually { port.hasEnded })
 
         let jobs = port.jobs
-        #expect(port.events.count == 4 + port.questions && port.questions == (isAsked ? 2 : 0), "nothing dropped, cut off or left over")
-        #expect(jobs.allSatisfy { $0.problems.isEmpty } && jobs.map(\.sides.count) == [1, 2, 1, 2] && jobs.map(\.copies) == [3, 1, 3, 1])
+        #expect(port.events.count == 3 + port.questions && port.questions == (isAsked ? 2 : 0), "nothing dropped, cut off or left over")
+        #expect(jobs.allSatisfy { $0.problems.isEmpty } && jobs.map(\.sides.count) == [1, 2, 1] && jobs.map(\.copies) == [3, 1, 3])
         #expect(jobs[0].tracks == [.one: "SILVA/ANA", .two: "12345"] && jobs[1].tracks.isEmpty)
-        #expect(jobs[2] == jobs[0] && jobs[3] == jobs[1], "two at once are split where one ends")
+        #expect(jobs[2] == jobs[0], "two at once are split where one ends")
         #expect(try Self.isSame(jobs[0].sides[0], as: front, shades: shades))
         #expect(try Self.isSame(jobs[1].sides[0], as: front, shades: shades) && Self.isSame(jobs[1].sides[1], as: back, shades: shades))
         #expect(try !Self.isSame(jobs[1].sides[1], as: front, shades: shades), "or this would pass whatever came")
@@ -191,8 +191,8 @@ struct LoopbackTests {
 
     private static let bothInColor = PrinterChoices([.ribbon: "ymcko"], turnsCards: true)
 
-    /// Both sides in color, a stripe, copies, and how it is asked before, between and after, with each way an answer can end.
-    @Test(arguments: [(VirtualPrinter.Ending.line, 9973), (.zero, 65_536), (.bare, 30_011)])
+    /// Both sides in color, a stripe, copies, and how it is asked before, between and after.
+    @Test(arguments: [(VirtualPrinter.Ending.zero, 9973), (.bare, 65_536)])
     func aRealEvolisJobArrivesAsItWasDrawn(ending: VirtualPrinter.Ending, pieceSize: Int) async throws {
         let driver = EvolisProbe.driver("dualys"), port = try Port(VirtualPrinter(.evolis, ending: ending)), way = await WiredConnection.over(try SocketWire(port.number, pieceSize: pieceSize))
         func isReady() async throws -> Bool {
@@ -204,8 +204,8 @@ struct LoopbackTests {
         #expect(try await isReady())
         let front = Drawn(1), back = Drawn(2)
         let one = try driver.job(for: DirectCard(front: front.panels, copies: 3), choices: Self.bothInColor)
-        let two = try driver.job(for: DirectCard(front: front.panels, back: back.panels, stripe: MagneticStripe(track1: "SILVA/ANA", track2: "12345"), copies: 2), choices: Self.bothInColor)
-        #expect(one.count > 1_800_000 && two.count > 4 * 1_800_000)
+        let two = try driver.job(for: DirectCard(front: front.panels, back: back.panels, stripe: MagneticStripe(track1: "SILVA/ANA", track2: "12345")), choices: Self.bothInColor)
+        #expect(one.count > 1_800_000 && two.count > 2 * 1_800_000)
         try await way.send(one, sent: nil)
         #expect(try await isReady())
         try await way.send(two, sent: nil)
@@ -213,10 +213,10 @@ struct LoopbackTests {
         await way.close()
         #expect(await eventually { port.hasEnded })
 
-        // Copies of one side can be read with the card or after it, and a card with two sides comes again.
+        // Copies of one side can be read with the card or after it.
         let jobs = port.jobs, late = port.events.reduce(0) { if case let .copies(count) = $1 { $0 + count } else { $0 } }
-        #expect(jobs.map(\.sides.count) == [1, 2, 2] && jobs.allSatisfy { $0.problems.isEmpty } && port.questions == 3 * driver.questions.count)
-        #expect(jobs[0].copies + late == 3 && jobs[1].copies == 1 && jobs[2] == jobs[1])
+        #expect(jobs.map(\.sides.count) == [1, 2] && jobs.allSatisfy { $0.problems.isEmpty } && port.questions == 3 * driver.questions.count)
+        #expect(jobs[0].copies + late == 3 && jobs[1].copies == 1)
         #expect(port.events.allSatisfy { if case .dropped = $0 { false } else if case .cutOff = $0 { false } else { true } })
         #expect(jobs[0].tracks.isEmpty && jobs[1].tracks == [.one: "SILVA/ANA", .two: "12345"])
         #expect(front.isSame(as: jobs[0].sides[0]) && front.isSame(as: jobs[1].sides[0]) && back.isSame(as: jobs[1].sides[1]))

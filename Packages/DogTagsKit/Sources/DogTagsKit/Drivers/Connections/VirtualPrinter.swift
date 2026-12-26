@@ -105,8 +105,8 @@ public struct VirtualPrinter: Sendable {
                 events.append(.question(request.words, answer: reply.map(Self.readable)))
                 continue
             }
-            // A tenth more has to have come since the last look.
-            guard isPause ? waiting.count > looked : waiting.count >= looked + looked / 10 + 4096 || looked == 0 else { break }
+            // Half as much again has to have come since the last look. What's whole before that is found at the next pause.
+            guard isPause ? waiting.count > looked : waiting.count >= looked + looked / 2 + 4096 || looked == 0 else { break }
             guard let (job, length) = read(waiting) else {
                 looked = waiting.count
                 if waiting.count > Self.largestJob {
