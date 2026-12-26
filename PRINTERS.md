@@ -14,6 +14,16 @@ badges. The correction is kept on this Mac, for that printer and that size of pa
 File ▸ Print History lists what's been sent to a printer from a badge. macOS doesn't say whether each card came out
 right, so a card that jammed can be marked there as not printed, or printed again.
 
+## DogTags' own drivers
+
+For some card printers DogTags has a driver of its own. It speaks to the printer directly, in the printer's own language, with
+nothing from the maker installed. That's for printers whose maker has no driver for your Mac, or whose driver leaves something
+out, such as writing a magnetic stripe. The maker's driver stays the usual way to print where there is one.
+
+These drivers were written from what others have published about the printers' languages. Until someone prints a card with one
+and looks at it, DogTags says that it hasn't been tried on a real printer. If you have one of these printers, trying it helps
+everyone: print one card, look at it, and say what you see.
+
 ## What DogTags knows about printers
 
 DogTags comes with a catalog of card printers. For a printer in it, DogTags can offer the driver's ribbon, black and clear
@@ -67,7 +77,8 @@ A file with a mistake in it is left out of the app, so check it as described at 
 | `usbVendors` | The maker's number on USB, to recognize a printer that's plugged in with no driver. System Information shows it under USB as the Vendor ID. | `["0x0C1F"]` |
 | `alsoMakesOtherPrinters` | `true` for a maker of office or label printers too. Only the printers listed in the file are then taken for card printers. | `true` |
 | `drivers` | The maker's macOS drivers, described next. | |
-| `models` | The maker's printers, described after that. | |
+| `direct` | DogTags' own drivers for the maker's printers, described further down. | |
+| `models` | The maker's printers, described after the drivers. | |
 
 ### Drivers
 
@@ -102,6 +113,7 @@ A file with a mistake in it is left out of the app, so check it as described at 
 | `cards` | The card sizes it takes: `"cr80"` (the usual one), `"cr79"`, `"cr100"`, `"cr50"`, `"id2"`, `"id3"`. Left out, it's `"cr80"`. | `["cr80", "cr79"]` |
 | `margin` | The edge it can't print on, in millimeters. Left out, it prints to the edge. | `3` |
 | `driver` | The `id` of its driver, above. Leave it out only if the maker has no macOS driver for it, because that's what DogTags will say. | `"smart51"` |
+| `direct` | How DogTags prints to it with its own driver, described under *DogTags' own drivers for a maker*. Leave it out if it can't. | `{ "driver": "enduro" }` |
 | `evidence`, `notes` | As for drivers. | |
 
 ### Settings
@@ -149,6 +161,44 @@ What a choice can say:
 Only the choices in the file are offered, and only those the installed driver has too. If a choice doesn't work, leave it out
 and say why in the driver's `notes`.
 
+### DogTags' own drivers for a maker
+
+The programs that speak to printers are part of DogTags. The maker's file only says which printers they're for, and what can be
+chosen. So a printer can be added here when it speaks a language DogTags already knows, but a new language can't.
+
+A maker's `direct` list has the drivers. Each is written like one of the maker's macOS drivers above, with one more property:
+
+| Property | What it is | Example |
+|---|---|---|
+| `language` | The language it speaks: `"magicard"` or `"evolis"`. Every driver in `direct` needs one, and the drivers in `drivers` never have one. | `"magicard"` |
+
+Its `settings` have the same roles as any other driver's. The difference is in the words: each `keyword` and each choice's `id` is
+DogTags' own, not the maker's, and the program looks for exactly those. Copy them from another driver in the same file. One that's
+made up is taken for the usual choice. The first choice of each setting is the one that's used until someone chooses another. Such a
+driver has no `page`, `version` or `resin`, because there's nothing to download and DogTags decides itself what prints in resin.
+
+A model says that DogTags can print to it with its own `direct`:
+
+```json
+{
+  "id": "rio-pro", "name": "Rio Pro", "matches": ["Rio Pro"], "sidesVary": true, "driver": "ultra",
+  "direct": { "driver": "rio-pro", "dialect": "rio-pro", "writesStripe": true, "evidence": "driver" }
+}
+```
+
+| Property | What it is | Example |
+|---|---|---|
+| `driver` | The `id` of one of the drivers in the file's `direct` list. It's the only one of these that has to be there. | `"rio-pro"` |
+| `dialect` | Which variation of the language it speaks, where a maker's printers don't all speak the same one. Leave it out for the usual one. The words are DogTags' own: use one that another model in the file has. For Magicard they're `"rio-pro"` and `"360"`. | `"360"` |
+| `usbProducts` | The numbers it has on USB, to tell it from the maker's other printers. System Information shows it under USB as the Product ID. Leave it out unless you've seen it there, or a source is sure of it: DogTags then goes by the name the printer gives. With a wrong number here, the printer isn't found. | `["0x4800"]` |
+| `writesStripe` | `true` if it can have a part that writes magnetic stripes, and DogTags' driver knows how to use it. It doesn't mean that every one has the part. Left out, it's `false`, and DogTags doesn't offer to write stripes. | `true` |
+| `stations` | Where in the printer a chip can be written before the card prints, if it has the part for that: `"contact"` for a chip with gold contacts, `"contactless"` for one that's read through the card. Only list one if DogTags' driver knows how to take a card there. | `["contact"]` |
+| `evidence` | How sure it is that DogTags' driver works on this model, apart from what's known of the maker's: `"driver"` if the language was read in a driver for this printer, `"guide"` if it's in something the maker published, and `"printed"` only once someone has printed cards with DogTags' own driver on this very model and looked at them. DogTags says it hasn't been tried until then. | `"driver"` |
+
+Be careful with this one. A printer that's sent the wrong language can print a page of nonsense, waste ribbon or stop until it's
+turned off and on. If a printer isn't in the list, that's often on purpose: some makers sold different printers under the same name,
+and DogTags can't tell which one you have.
+
 ## Finding out what a driver calls things
 
 Once a printer is set up on a Mac, Terminal lists its options. Find the printer's name, then ask for them:
@@ -187,6 +237,8 @@ does until you've seen it on a card or read it in the maker's own guide.
 - **A choice doesn't do what it says.** Correct it if you've seen on a card what it does. If it does nothing, take it out
   and add a note.
 - **You've printed cards and all of it was right.** Change the driver's and the model's `evidence` to `"printed"`.
+- **You've printed cards with DogTags' own driver.** Change the `evidence` inside the model's `direct`, and only for the model you
+  have. Look at both sides, the edges, black text, a photo, and the stripe if you wrote one.
 
 ## Checking a file
 
