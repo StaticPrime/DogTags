@@ -444,7 +444,8 @@ extension DirectCheck {
         check("keyboard: opens again", await bench.open())
         try? await Task.sleep(for: .milliseconds(200))
         key("\r", 36)
-        check("keyboard: it waits", await bench.says("The printer is out of cards."), bench.words)
+        // The options say it's out of cards too: this is the print's own sheet.
+        check("keyboard: it waits", await bench.says("The printer has stopped", "The printer is out of cards."), bench.words)
         key("\u{1B}", 53)
         check("keyboard: Escape cancels", await bench.says("Badges", "Copies"), bench.words)
         key("\u{1B}", 53)
