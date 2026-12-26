@@ -106,7 +106,7 @@ enum DirectStripes {
         } else {
             alert.addButton(withTitle: "OK")
         }
-        let answer = await alert.beginSheetModal(for: window)
+        let answer = await alert.answer(on: window)
         await window.waitForSheets()
         return goOn != nil && answer == .alertFirstButtonReturn
     }

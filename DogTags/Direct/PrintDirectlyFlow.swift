@@ -278,7 +278,7 @@ final class PrintDirectlyFlow {
         // Return doesn't say so by accident.
         alert.addButton(withTitle: "It’s Empty").keyEquivalent = ""
         alert.addButton(withTitle: "Cancel")
-        guard await alert.beginSheetModal(for: window) == .alertFirstButtonReturn else { return false }
+        guard await alert.answer(on: window) == .alertFirstButtonReturn else { return false }
         await window.waitForSheets()
         show(progress)
         return true
@@ -303,8 +303,24 @@ final class PrintDirectlyFlow {
         let alert = NSAlert()
         alert.messageText = title
         alert.informativeText = detail
-        await alert.beginSheetModal(for: window)
+        await alert.answer(on: window)
         await window.waitForSheets()
+    }
+}
+
+extension NSAlert {
+    /// Shows it on a window and gives back the answer. AppKit gives none when the window is closed under it, and whatever waits for one would
+    /// wait for good, with a printer: that's `.abort` here.
+    @discardableResult
+    func answer(on window: NSWindow) async -> NSApplication.ModalResponse {
+        let closing = NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: window, queue: nil) { [weak self, weak window] _ in
+            MainActor.assumeIsolated {
+                guard let window, let shown = self?.window, window.sheets.contains(shown) else { return }
+                window.endSheet(shown, returnCode: .abort)
+            }
+        }
+        defer { NotificationCenter.default.removeObserver(closing) }
+        return await beginSheetModal(for: window)
     }
 }
 
