@@ -466,7 +466,13 @@ final class DirectJob {
         guard !withoutBacks.isEmpty else { return nil }
         let names = withoutBacks.sorted().filter(self.names.indices.contains).map { self.names[$0] }
         guard names.count > 1 else { return "\(names.first.map { "\($0)’s" } ?? "The") front may not have come out right, so that badge has no back. Print it again, on both sides." }
-        return "The fronts of \(CardPrintFlow.list(names)) may not have come out right, so those badges have no backs. Print them again, on both sides."
+        return "The fronts of \(Self.everybody(names)) may not have come out right, so those badges have no backs. Print them again, on both sides."
+    }
+
+    /// All of the names, as nothing else says whose cards they are. Only so many fit on a screen.
+    private static func everybody(_ names: [String]) -> String {
+        let shown = names.count > 40 ? Array(names.prefix(39)) + ["\((names.count - 39).formatted()) more"] : names
+        return shown.formatted(.list(type: .and).locale(Locale(identifier: "en_US")))
     }
 
     /// Whose cards to look at, since the printer stopped while they were in it.
@@ -474,7 +480,7 @@ final class DirectJob {
         guard !places.isEmpty else { return nil }
         let names = places.sorted().compactMap { self.names.indices.contains($0) ? self.names[$0] : nil }.filter { !$0.isEmpty }
         guard !names.isEmpty else { return "Look at the card before you use it: it may not have come out right." }
-        let whose = names.count == 1 ? "\(names[0])’s card before you use it: it" : "the cards of \(CardPrintFlow.list(names)) before you use them: they"
+        let whose = names.count == 1 ? "\(names[0])’s card before you use it: it" : "the cards of \(Self.everybody(names)) before you use them: they"
         return "Look at \(whose) may not have come out right. Print History can print \(names.count == 1 ? "it" : "them") again."
     }
 }

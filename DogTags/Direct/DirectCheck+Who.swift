@@ -13,6 +13,7 @@ extension DirectCheck {
         await checkBacksStopped()
         await checkCopiesCutShort()
         await checkSilentForAWhile()
+        await checkGoingOnAnyway()
         await checkStoppedTooLate()
     }
 
@@ -163,6 +164,39 @@ extension DirectCheck {
         check("silent for four cards: whose it was", await soon(bench, "Look at \(PrintBench.name(4))’s card before you use it"), bench.words)
         if bench.sheet != nil { _ = await bench.press("OK") }
         check("silent for four cards: everybody's was sent", await bench.isOver() && fronts(bench) == Array(0..<8), "\(fronts(bench))")
+        bench.close()
+    }
+
+    // MARK: Going on anyway
+
+    /// What it said was true: it took the card and has nothing to print it on. The one before may have been waiting for a card as well.
+    private static func checkGoingOnAnyway() async {
+        for (answer, words) in [("stopped cards", "out of cards"), ("stopped cover", "cover is open"), ("stopped jam", "card is stuck"), ("stopped noribbon", "has no ribbon")] {
+            let bench = Bench(DirectSamples.badge(people: 3))
+            bench.printer.cardCame = { [printer = bench.printer] in if $0 == 1 { printer.answer = answer } }
+            check("\(answer), gone on anyway: it's stopped", await all(bench.open(), bench.print(), soon(bench, words)), bench.words)
+            check("\(answer), gone on anyway: the next goes", await all(bench.press("Go On Anyway"), wait { bench.printer.jobCount == 2 }, soon(bench, words)), bench.words)
+            (bench.printer.cardCame, bench.printer.answer) = (nil, "ready")
+            check("\(answer), gone on anyway: both cards are to be looked at", await soon(bench, "Every card was sent", "Look at the cards of \(PrintBench.name(0)) and \(PrintBench.name(1))"), bench.words)
+            _ = await bench.press("OK")
+            check("\(answer), gone on anyway: it's over", await bench.isOver() && fronts(bench) == [0, 1, 2], "\(fronts(bench))")
+            bench.close()
+        }
+        // It was well after all: what it said was only how its last card went. There's nothing to look at.
+        let bench = Bench(DirectSamples.badge(people: 7))
+        bench.printer.cardCame = { [printer = bench.printer] in printer.answer = $0 == 1 ? "stopped cards" : "ready" }
+        check("well after all: nothing's said", await all(bench.open(), bench.print(), soon(bench, "out of cards"), bench.press("Go On Anyway"), bench.isOver()) && fronts(bench) == Array(0..<7), bench.words)
+        // Everybody is named, as nothing else says whose cards they are. The printer's well again by the last one.
+        bench.printer.forget()
+        bench.printer.cardCame = { [printer = bench.printer] in _ = $0; printer.answer = "stopped cards" }
+        _ = await all(bench.open(), bench.print())
+        for card in 1...6 { _ = await all(wait { bench.printer.jobCount == card }, bench.press("Go On Anyway")) }
+        _ = await wait { bench.printer.jobCount == 7 }
+        bench.printer.answer = "ready"
+        check("gone on each time: everybody's named", await soon(bench, "Every card was sent") && (0..<6).allSatisfy { bench.words.contains(PrintBench.name($0)) } && !bench.words.contains(" more"), bench.words)
+        (bench.printer.cardCame, bench.printer.answer) = (nil, "ready")
+        _ = await bench.press("OK")
+        check("gone on each time: it's over", await bench.isOver())
         bench.close()
     }
 

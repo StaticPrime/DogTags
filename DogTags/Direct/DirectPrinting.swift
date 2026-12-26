@@ -120,6 +120,12 @@ final class DirectPrinting {
     private enum Inside { case unsure, sent, empty }
     private var inside = Inside.unsure
 
+    /// Whether the printer had stopped when it was last asked, and not only to cool down.
+    private var isStopped = false
+    /// The cards before and after somebody went on although it had stopped, until it says that it's well. If it was right it may have printed
+    /// neither.
+    private var sentAnyway: Set<Int> = []
+
     /// How many copies of each card have been sent, by its place.
     private(set) var sent: [Int: Int] = [:]
     /// The cards that were printing when the printer stopped for something that can spoil one, by their places.
@@ -150,6 +156,7 @@ final class DirectPrinting {
     /// waited for.
     func run(_ places: [Int], sides: [SideKind], waiting: Bool = false) async -> Outcome {
         let outcome = await print(places, sides: sides, waiting: waiting)
+        doubtful.formUnion(sentAnyway)
         dropCards()
         await letGo()
         if mayHoldCard { DirectReach.noteCard(in: printer) }
@@ -175,6 +182,7 @@ final class DirectPrinting {
                     if progress.stopsNow { return .canceled }
                     return .failed(place: place, why: DirectReach.words(for: error))
                 }
+                if isStopped { sentAnyway.formUnion([last ?? place, place]) }
                 last = place
                 sent[place, default: 0] += 1
                 progress.sent += 1
@@ -354,6 +362,7 @@ final class DirectPrinting {
             guard !progress.goesOn else { return true }
             guard let status = await ask() else {
                 if inside == .sent { noteLeftInside() }
+                noteSentAnyway()
                 if reason == .lastCard { return true }
                 await pause(Self.pace.stopped)
                 continue
@@ -366,6 +375,7 @@ final class DirectPrinting {
             switch status.state {
             case .ready:
                 (progress.hasAnswered, silences) = (true, 0)
+                (isStopped, sentAnyway) = (false, [])
                 resume(reason)
                 return true
             case .busy:
@@ -375,6 +385,8 @@ final class DirectPrinting {
                 await pause(Self.pace.busy)
             case let .stopped(problems):
                 (progress.hasAnswered, silences, quiet) = (true, 0, 0)
+                isStopped = problems.contains { $0 != .headTooHot } || problems.isEmpty
+                if isStopped { noteSentAnyway() }
                 stopped(by: problems)
                 // What it says can be how its last card went, and stay so after that's been put right.
                 progress.offersToGoOn = true
@@ -386,6 +398,8 @@ final class DirectPrinting {
                     await pause(Self.pace.stopped)
                     continue
                 }
+                isStopped = false
+                noteSentAnyway()
                 // Not knowing holds nothing up. An answer that only leaves out how it is still says how it's set up, so it's asked again.
                 silences = status == DirectStatus() ? silences + 1 : 0
                 noteSilence()
@@ -435,6 +449,12 @@ final class DirectPrinting {
         guard progress.state != .stopped(words) else { return }
         progress.state = .stopped(words)
         callAttention(words.joined(separator: " "))
+    }
+
+    /// The printer hasn't come round since somebody went on without its word.
+    private func noteSentAnyway() {
+        doubtful.formUnion(sentAnyway)
+        sentAnyway = []
     }
 
     /// Whose card has to be the next to go in, for cards that are turned over: whoever takes one out of the printer may take out the stack as
