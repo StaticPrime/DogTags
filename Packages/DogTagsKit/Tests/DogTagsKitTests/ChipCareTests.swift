@@ -144,6 +144,20 @@ import Testing
         #expect(try await after(words, access: [0xDF, 0x07, 0x82]) == words)
     }
 
+    // MARK: Keys
+
+    /// A reader remembers the last key it was given, for whoever uses it next, so the last is one that everybody knows.
+    @Test func theReaderIsLeftWithNoKeyOfTheirs() async throws {
+        let id = UUID(), recipe = ChipRecipe(sectors: [ChipSector(sector: 4, words: "Ana", key: .kept(id, name: "Doors"))])
+        for (first, error) in [(S.firstKey, nil), (S.secondKey, ChipError.wrongKey(sector: 4))] {
+            let card = SimulatedChip(.classic1K, number: S.shortNumber), watched = WatchedChip(card)
+            await card.setKeys(first, S.secondKey, inSector: 4)
+            #expect(await S.error { try await ChipSession(watched).write(recipe) { _ in S.firstKey } } == error)
+            let held = await watched.commands.filter { $0[1] == 0x82 }.map { Data($0[5...]) }
+            #expect(held.first == S.firstKey && held.last == Data(ChipPlan.factoryKey))
+        }
+    }
+
     // MARK: Told wrong
 
     /// Settings that a password keeps from being read come back as the chip's first pages, since it reads on from its start there (NTAG21x).

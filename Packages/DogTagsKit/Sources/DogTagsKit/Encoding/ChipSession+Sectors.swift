@@ -7,7 +7,20 @@ extension ChipSession {
     /// wrong key is found before anything's written. `places` is where each of the badge's entries starts, those with nothing in them too.
     func write(_ blocks: [ChipPlan.Blocks], keeping places: Set<Int>, to kind: ChipKind) async throws {
         if let missing = blocks.first(where: { $0.sector >= kind.sectorCount }) { throw ChipError.badSector(missing.sector) }
-        try await writeEach(blocks, keeping: places)
+        do {
+            try await writeEach(blocks, keeping: places)
+        } catch {
+            await forgetKeys(of: blocks)
+            throw error
+        }
+        await forgetKeys(of: blocks)
+    }
+
+    /// Has the reader hold the key everybody knows. It keeps the last one it was given until it's unplugged, for whoever uses it next to open
+    /// sectors with. The cards are done by then, so it's no matter when it can't.
+    private func forgetKeys(of blocks: [ChipPlan.Blocks]) async {
+        guard blocks.contains(where: { $0.key != ChipPlan.factoryKey }) else { return }
+        _ = try? await exchange(ReaderCommand.hold(ChipPlan.factoryKey))
     }
 
     private func writeEach(_ blocks: [ChipPlan.Blocks], keeping places: Set<Int>) async throws {
