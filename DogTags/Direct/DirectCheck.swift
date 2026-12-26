@@ -216,10 +216,11 @@ enum DirectCheck {
             let maker = maker(name), read = card(maker, sides), badge = run.badge(for: person), plan = maker.plan(for: sides)!
             check("\(name), \(sides): the job is whole", read?.problems == [] && read?.sides.count == sides.count, "\(String(describing: read?.problems))")
             for (index, side) in sides.enumerated() {
-                guard let read, read.sides.indices.contains(index), let panels = CardComposer.panels(side, of: badge, assets: run.assets, plan: plan, raster: maker.raster),
+                guard let read, read.sides.indices.contains(index), let panels = CardComposer.panels(side, of: badge, assets: run.assets, plan: plan, raster: maker.raster, bleed: design.margins.bleed),
                       let dyes = PanelDots.dyes(of: panels.color) else { check("\(name): \(side) is there", false); continue }
                 let got = read.sides[index]
                 check("\(name): \(side)'s dots are the composer's", got.yellow == dyes.yellow && got.magenta == dyes.magenta && got.cyan == dyes.cyan && got.resinBlack == panels.others[.resinBlack].flatMap(PanelDots.init))
+                check("\(name): \(side)'s background runs off every corner", bareCorners(got).isEmpty, "bare at \(bareCorners(got))")
                 check("\(name): \(side)'s clear coat is in the shape of its layers", (got.overlay != nil) == (side == .front && name != "Egret 3") && got.overlay == panels.others[.overlay].flatMap(PanelDots.init))
             }
             check("\(name), \(sides): each side is told apart", read?.sides.map(\.side) == sides)
@@ -238,7 +239,42 @@ enum DirectCheck {
         // The picture on the left is of those dots.
         let fine = maker("Heron 9 Fine")
         let picture = await fine.picture(of: .front, for: person, printedWith: SideKind.allCases)
+        let corners = picture.flatMap(paleCorner)
+        check("the preview's round corner has no pale edge, as the card won't", corners == false, "\(String(describing: corners))")
         check("the preview has the printer's own dots", picture?.width == fine.raster.width && picture?.height == fine.raster.height, "\(String(describing: picture?.width)) \(fine.raster.width)")
+    }
+
+    /// The corners of a side's dots where nothing prints. The badge's background is all over it, and a printer takes the whole card, so
+    /// there are none, unless the artwork stops at the card's rounded edge. `shift` is how many dots up the job puts the picture.
+    static func bareCorners(_ side: JobReading.Side, shift: Int = 0) -> [String] {
+        let dyes = [side.yellow, side.magenta, side.cyan].compactMap(\.self)
+        // Black alone is a pattern of dots, so some near the corner will do.
+        let all = dyes.isEmpty ? [side.resinBlack].compactMap(\.self) : dyes, near = dyes.isEmpty ? 5 : 1
+        guard let first = all.first, first.width > near, first.height > near + shift else { return ["everywhere"] }
+        let rows = [("top", 0), ("bottom", first.height - near - shift)], columns = [("left", 0), ("right", first.width - near)]
+        return rows.flatMap { row in
+            columns.compactMap { column in
+                let hasInk = (row.1..<row.1 + near).contains { y in (column.1..<column.1 + near).contains { x in all.contains { $0[x, y] > 0 } } }
+                return hasInk ? nil : "\(row.0) \(column.0)"
+            }
+        }
+    }
+
+    /// Whether a picture of a card with a plain background is paler along its round corner; nil when it can't be read.
+    private static func paleCorner(_ image: CGImage) -> Bool? {
+        let size = 40
+        var bytes = [UInt8](repeating: 0, count: size * size * 4)
+        let isDrawn = bytes.withUnsafeMutableBytes { bytes in
+            guard let corner = image.cropping(to: CGRect(x: 0, y: 0, width: size, height: size)), let space = CGColorSpace(name: CGColorSpace.sRGB),
+                  let context = CGContext(data: bytes.baseAddress, width: size, height: size, bitsPerComponent: 8, bytesPerRow: size * 4, space: space,
+                                          bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return false }
+            context.draw(corner, in: CGRect(x: 0, y: 0, width: size, height: size))
+            return true
+        }
+        // Past the corner it's see-through. The red is the same but for rounding, and the other two show a pale edge best.
+        let shades = stride(from: 0, to: bytes.count, by: 4).filter { bytes[$0 + 3] == 255 }.map { Int(bytes[$0 + 1]) }
+        guard isDrawn, let least = shades.min(), let most = shades.max() else { return nil }
+        return most - least > 8
     }
 
     // MARK: The sheet

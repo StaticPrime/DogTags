@@ -29,9 +29,13 @@ nonisolated struct DirectCardMaker: Sendable {
     /// How cards are drawn when these sides print together.
     func plan(for sides: [SideKind]) -> CardPlan? { profile.plan(for: choices, sides: sides) }
 
+    /// How far the artwork runs past the card's edge, in millimeters. These printers take the whole card, a little more than its edges, so
+    /// its colors run off it as they do on the maker's card papers (`BadgePrintView.bleed`), and its round corners aren't left bare.
+    var bleed: Double { run.design.margins.bleed }
+
     /// What one side's panels print.
     func panels(_ side: SideKind, of badge: BadgeDesign, plan: CardPlan) throws -> CardPanels {
-        guard let panels = CardComposer.panels(side, of: badge, assets: run.assets, plan: plan, raster: raster) else { throw DirectError.wrongDots }
+        guard let panels = CardComposer.panels(side, of: badge, assets: run.assets, plan: plan, raster: raster, bleed: bleed) else { throw DirectError.wrongDots }
         return panels
     }
 
@@ -74,7 +78,7 @@ nonisolated struct DirectCardMaker: Sendable {
     @concurrent func picture(of side: SideKind, for record: BadgeRecord?, printedWith sides: [SideKind]) async -> CGImage? {
         autoreleasepool {
             guard !Task.isCancelled, let plan = plan(for: sides) else { return nil }
-            return PrintSimulator.image(of: side, in: run.badge(for: record), assets: run.assets, plan: plan, raster: raster)
+            return PrintSimulator.image(of: side, in: run.badge(for: record), assets: run.assets, plan: plan, raster: raster, bleed: bleed)
         }
     }
 }

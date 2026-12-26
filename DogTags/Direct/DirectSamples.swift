@@ -62,9 +62,11 @@ enum DirectSamples {
         DirectPrinters.standIn = (printers: [], connect: { _ in throw DirectError.notReached("") })
     }
 
-    /// The badge most of it prints: two sides, a number on the magnetic stripe, black words, and a clear coat mark on the front.
+    /// The badge most of it prints: two sides, a number on the magnetic stripe, black words, and a clear coat mark on the front. Its
+    /// background runs far enough past the card to get into every corner of a printer's dots.
     static func badge(people: Int, spoiled: Bool = false) -> BadgeDesign {
         var design = PrintBench.design(people: people, spoiled: spoiled)
+        design.margins.bleed = 2.5
         design.stripe = MagneticStripe(track1: "Card {Number}", track2: "{Number}")
         design.back?.zones = [Zone(kind: .magneticStripe)]
         design.front.layers.append(Layer(name: "Black", content: .text(TextContent(string: "{Number}", font: .bold.withSize(16), color: .black)),

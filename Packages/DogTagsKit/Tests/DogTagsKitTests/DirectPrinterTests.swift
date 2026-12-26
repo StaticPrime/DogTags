@@ -154,6 +154,34 @@ import Testing
         #expect(try card(.color, nil, only).at(50, 15) == .white)
     }
 
+    @Test func artworkThatRunsPastTheCardLeavesNoPaleEdge() throws {
+        var design = RenderProbe.design([])
+        design.front.background = .solid(red)
+        let plan = try #require(printer().profile.plan(for: PrinterChoices()))
+        // As a printer has it: a few more dots than the card, all round.
+        let raster = CardRaster(width: 1016, height: 648, dotsPerInch: 300, origin: CGPoint(x: 2.5 * 25.4 / 300, y: 5 * 25.4 / 300))
+        /// How far apart the shades are along the card's own round corner.
+        func fringe(_ bleed: Double) throws -> Int {
+            let image = try #require(PrintSimulator.image(of: .front, in: design, assets: AssetStore(), plan: plan, raster: raster, bleed: bleed))
+            let card = try #require(RenderProbe.Bitmap(image, dpi: 300))
+            let shades = (0..<40).flatMap { y in (0..<40).map { card.pixel($0, y) } }.filter { $0.alpha == 255 }.map(\.green)
+            return try #require(shades.max()) - shades.min()!
+        }
+        #expect(try fringe(design.margins.bleed) <= 6)
+        #expect(try fringe(0) > 20)
+
+        // And what's sent goes past the round edge as far as the bleed does: with enough of it, into every corner of the printer's dots.
+        func dots(_ bleed: Double) throws -> P.Dots {
+            try #require(CardComposer.panels(.front, of: design, assets: AssetStore(), plan: plan, raster: raster, bleed: bleed).flatMap { P.Dots($0.color, raster) })
+        }
+        let usual = try dots(design.margins.bleed), wide = try dots(2), bare = try dots(0)
+        // Half a millimeter past the edge, on the way to the corner.
+        let place = design.stock.cornerRadius - (design.stock.cornerRadius + 0.5) / 2.0.squareRoot()
+        #expect(usual.at(place, place) == 0xFF_0000 && bare.at(place, place) == 0xFF_FFFF)
+        #expect(usual.dot(508, 0) == 0xFF_0000 && usual.dot(0, 324) == 0xFF_0000 && bare.dot(508, 0) == 0xFF_FFFF)
+        for (x, y) in [(0, 0), (1015, 0), (0, 647), (1015, 647)] { #expect(wide.dot(x, y) == 0xFF_0000 && bare.dot(x, y) == 0xFF_FFFF) }
+    }
+
     @Test func aTestCardSaysNothingIsTakenForResin() throws {
         let card = TestCard.design(for: printer().profile, choices: PrinterChoices())
         #expect(card.front.allLayers.contains { $0.text?.string == "None of these should be resin black." })

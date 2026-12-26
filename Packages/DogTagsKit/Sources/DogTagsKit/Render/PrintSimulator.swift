@@ -23,10 +23,10 @@ public enum PrintSimulator {
     /// solid resin, the bare edge and whatever the ribbon can't print left out. With `panel`, what that panel alone puts on the card.
     ///
     /// It's drawn in the printer's own dots, then sized to `dotsPerInch` if that's another number. `raster` is where the printer has the
-    /// card among them, when that isn't just the card. Like `CardRenderer.image`, it's see-through outside the card's rounded corners. A
-    /// panel the ribbon doesn't have gives a bare card.
+    /// card among them, when that isn't just the card, and `bleed` is how far the artwork runs past the card there. Like
+    /// `CardRenderer.image`, it's see-through outside the card's rounded corners. A panel the ribbon doesn't have gives a bare card.
     public static func image(of side: SideKind, in design: BadgeDesign, assets: AssetStore, plan: CardPlan, dotsPerInch: Double? = nil,
-                             panel: Panel? = nil, raster: CardRaster? = nil) -> CGImage? {
+                             panel: Panel? = nil, raster: CardRaster? = nil, bleed: Double = 0) -> CGImage? {
         let isAlone = raster == nil, raster = raster ?? CardRaster(card: design.size, dotsPerInch: plan.dotsPerInch)
         let shown = CardRaster(card: design.size, dotsPerInch: dotsPerInch ?? raster.dotsPerInch)
         guard raster.isDrawable, shown.isDrawable,
@@ -53,7 +53,7 @@ public enum PrintSimulator {
         let ribbon = plan.panels(on: side)
         let gaps = ribbon.contains(.overlay) ? self.gaps(on: side, of: design, plan: plan) : []
         // Only a driver of DogTags' own takes a picture for each panel.
-        let panels = plan.shapes == nil ? nil : CardComposer.panels(side, of: design, assets: assets, plan: plan, raster: raster)
+        let panels = plan.shapes == nil ? nil : CardComposer.panels(side, of: design, assets: assets, plan: plan, raster: raster, bleed: bleed)
         let coat = ribbon.contains(.overlay) ? panels?.others[.overlay] : nil
         if panel == .overlay {
             if ribbon.contains(.overlay) { drawSheen(on: design.bounds, except: gaps, shape: coat, at: place, in: context) }
@@ -62,7 +62,7 @@ public enum PrintSimulator {
         let printed = if let panels {
             self.printed(panels, side: side, plan: plan, panel: panel)
         } else {
-            self.printed(side, of: design, assets: assets, plan: plan, raster: raster, panel: panel)
+            self.printed(side, of: design, assets: assets, plan: plan, raster: raster, bleed: bleed, panel: panel)
         }
         if let printed {
             context.saveGState()
@@ -85,15 +85,16 @@ public enum PrintSimulator {
     // MARK: Panels
 
     /// What's on the card once it's printed, or what one panel puts there, on white; nil when that's nothing.
-    private static func printed(_ side: SideKind, of design: BadgeDesign, assets: AssetStore, plan: CardPlan, raster: CardRaster, panel: Panel?) -> CGImage? {
+    private static func printed(_ side: SideKind, of design: BadgeDesign, assets: AssetStore, plan: CardPlan, raster: CardRaster, bleed: Double,
+                                panel: Panel?) -> CGImage? {
         let ribbon = plan.panels(on: side)
         if let panel, !ribbon.contains(panel) { return nil }
         if panel == .uv || panel == .metallic {
-            return panel.flatMap { CardComposer.panels(side, of: design, assets: assets, plan: plan, raster: raster)?.others[$0] }
+            return panel.flatMap { CardComposer.panels(side, of: design, assets: assets, plan: plan, raster: raster, bleed: bleed)?.others[$0] }
         }
         let hasColor = ribbon.contains(.color), hasDye = hasColor || ribbon.contains(.dyeBlack)
         let hasResin = ribbon.contains(.resinBlack) && (plan.black != .color || !hasDye)
-        guard hasDye || hasResin, let page = CardComposer.drawPage(side, of: design, assets: assets, plan: plan, raster: raster),
+        guard hasDye || hasResin, let page = CardComposer.drawPage(side, of: design, assets: assets, plan: plan, raster: raster, bleed: bleed),
               let dots = DotBuffer(page) else { return nil }
         // A driver whose rule isn't known is sure to take pure black for resin.
         let resin = hasResin ? PanelPixels.darkDots(of: dots, upTo: plan.resin?.threshold ?? 0) : []

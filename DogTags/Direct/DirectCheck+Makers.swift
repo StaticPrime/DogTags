@@ -188,13 +188,15 @@ extension DirectCheck {
             for (side, got) in zip(sides, job.sides) {
                 let (own, others) = await Task.detached { () -> (String?, String?) in
                     func difference(from record: BadgeRecord) -> String? {
-                        guard let panels = CardComposer.panels(side, of: run.badge(for: record), assets: run.assets, plan: plan, raster: maker.raster) else { return "no panels" }
+                        guard let panels = CardComposer.panels(side, of: run.badge(for: record), assets: run.assets, plan: plan, raster: maker.raster, bleed: run.design.margins.bleed) else { return "no panels" }
                         return different(got, panels, shift: shift, slack: slack, shapesCoat: shapesCoat)
                     }
                     return (difference(from: record), difference(from: other))
                 }.value
                 check("\(name) \(place + 1): the \(side.rawValue) is what was drawn for them", own == nil, own ?? "")
                 check("\(name) \(place + 1): the \(side.rawValue) is nobody else's", others != nil)
+                let bare = bareCorners(got, shift: shift)
+                check("\(name) \(place + 1): the \(side.rawValue)'s background runs off every corner", bare.isEmpty, "bare at \(bare)")
             }
         }
     }

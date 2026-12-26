@@ -70,7 +70,9 @@ nonisolated struct PreviewJob: Sendable {
 
     private func picture(of design: BadgeDesign) -> CGImage? {
         func simulated(_ dotsPerInch: Double?) -> CGImage? {
-            PrintSimulator.image(of: subject.side, in: design, assets: assets, plan: subject.plan, dotsPerInch: dotsPerInch, panel: subject.panel)
+            // DogTags' own drivers print into the bleed, as Print Directly does.
+            PrintSimulator.image(of: subject.side, in: design, assets: assets, plan: subject.plan, dotsPerInch: dotsPerInch, panel: subject.panel,
+                                 bleed: subject.plan.shapes == nil ? 0 : design.margins.bleed)
         }
         guard case let .screen(wanted) = detail else { return simulated(nil) }
         let printed = subject.plan.dotsPerInch
