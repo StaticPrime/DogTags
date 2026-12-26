@@ -217,7 +217,9 @@ final class DirectPrinters {
     private nonisolated static func printer(at address: PrinterAddress, model: PrinterModel, of maker: PrinterMaker) -> FoundPrinter? {
         guard let profile = PrinterProfile.direct(model, of: maker) else { return nil }
         let printer = DirectPrinter(id: "address:\(address.host):\(address.port)", name: "\(maker.title(of: model)) at \(address.text)", profile: profile, way: .address(address.host, port: address.port))
-        return FoundPrinter(printer: printer, traces: PrinterTraces(hosts: [address.host]))
+        var traces = PrinterTraces(hosts: [address.host])
+        traces.port = address.port
+        return FoundPrinter(printer: printer, traces: traces)
     }
 
     // MARK: Connecting

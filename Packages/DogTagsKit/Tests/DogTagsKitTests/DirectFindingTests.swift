@@ -113,6 +113,14 @@ struct DirectFindingTests {
         #expect(!claiming.isSamePrinter(as: PrinterTraces(announcedName: "Back Desk", claiming: ["192.168.1.40"])), "nor hide another that announces itself")
     }
 
+    /// A box that puts several printers on the network has a port for each.
+    @Test func twoPortsOfOneBoxAreTwoPrinters() {
+        func queue(_ address: String) -> PrinterTraces { PrinterTraces(queueAddress: address, model: "roadster") }
+        #expect(!queue("socket://box.local:9100").isSamePrinter(as: queue("socket://box.local:9101")))
+        #expect(queue("socket://box.local").isSamePrinter(as: queue("socket://BOX.local:9100/")) && queue("socket://box.local:9101").isSamePrinter(as: queue("socket://box.local:9101")))
+        #expect(queue("socket://box.local:9101").isSamePrinter(as: queue("ipp://box.local:631/ipp")), "another way of printing has a port of its own, which tells nothing")
+    }
+
     @Test func picksTheSettingThatAnswers() {
         func setting(_ number: UInt8, _ way: UInt8, kind: UInt8 = 7) -> USBPrinterSetting { USBPrinterSetting(number: number, kind: kind, way: way) }
         #expect(USBPrinterSetting.best(of: [setting(0, 1), setting(1, 2), setting(2, 4)]) == setting(1, 2))

@@ -50,6 +50,8 @@ public struct PrinterTraces: Hashable, Sendable {
     public var serial: String?
     /// For one on the network.
     public var hosts: Set<String> = []
+    /// Which of the printers there, when that's known: a box that puts several on the network has a port for each.
+    public var port: UInt16?
     public var announcedName: String?
     /// Where one that announced itself says it is, which can be anywhere: nobody has checked.
     public var claimedHosts: Set<String> = []
@@ -89,6 +91,7 @@ public struct PrinterTraces: Hashable, Sendable {
             // Whatever comes before an @ is who to sign in as.
             guard let host = PrinterAddress(typed: String(place.split(separator: "@").last ?? "")) else { return }
             self = PrinterTraces(hosts: [host.host])
+            if queueAddress[..<scheme.lowerBound].lowercased() == "socket" { port = host.port }
         }
     }
 
@@ -99,7 +102,8 @@ public struct PrinterTraces: Hashable, Sendable {
             if let serial, let another = other.serial { return serial == another }
             return pluggedModel == model
         }
-        return !hosts.isDisjoint(with: other.hosts.union(other.claimedHosts)) || (announcedName != nil && announcedName == other.announcedName)
+        let isAnotherPort = port != nil && other.port != nil && port != other.port
+        return (!isAnotherPort && !hosts.isDisjoint(with: other.hosts.union(other.claimedHosts))) || (announcedName != nil && announcedName == other.announcedName)
     }
 
     private static func plain(_ host: String) -> String {
