@@ -44,10 +44,11 @@ struct EvolisCatalogTests {
         }
     }
 
-    /// The names these printers give themselves find the right one, and newer printers aren't taken for them.
+    /// The names these printers give themselves find the right one, and newer printers aren't taken for them, nor is one that rewrites cards
+    /// and has no ribbon.
     @Test func namesFindTheRightPrinter() {
         for (name, id) in [("Dualys 3", "dualys-3"), ("Dualys", "dualys"), ("Pebble", "new-pebble"), ("New Pebble", "new-pebble"), ("Tattoo", "tattoo"),
-                           ("Tattoo RW 2", "tattoo-rw-2"), ("Quantum", "quantum"), ("Quantum2", "quantum2"), ("Kiosk", "kiosk"),
+                           ("Tattoo RW 2", "tattoo-rw-2"), ("Tattoo RW", "tattoo-rw-2"), ("Quantum", "quantum"), ("Quantum2", "quantum2"), ("Kiosk", "kiosk"),
                            ("Primacy", "primacy"), ("Zenius", "zenius")] {
             #expect(PrinterCatalog.standard.match(PrinterIdentity(manufacturer: "Evolis", model: "Evolis \(name)"))?.model?.id == id, "\(name)")
         }
