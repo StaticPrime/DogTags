@@ -9,6 +9,8 @@ import DogTagsKit
     func dtExportPDF(_ sender: Any?)
     func dtExportPNG(_ sender: Any?)
     func dtPrintSheets(_ sender: Any?)
+    /// Prints with DogTags' own drivers.
+    func dtPrintDirectly(_ sender: Any?)
     func dtShowPrintHistory(_ sender: Any?)
     /// The app delegate's: it works with no badge open.
     func showPrinterDoctor(_ sender: Any?)
@@ -70,6 +72,10 @@ import DogTagsKit
     /// The item's `representedObject` is a `ZoneKind` raw value.
     func dtToggleZone(_ sender: Any?)
     func dtEditStripe(_ sender: Any?)
+    /// What's read from the card's chip and written to it.
+    func dtEditChip(_ sender: Any?)
+    /// Reads and writes people's cards on a card reader.
+    func dtEncodeChips(_ sender: Any?)
     // Data
     func dtEditFields(_ sender: Any?)
     func dtAddRecord(_ sender: Any?)
@@ -205,6 +211,8 @@ enum MenuBuilder {
         menu.addItem(.separator())
         menu.addItem(item("Print Badges…", #selector(NSDocument.printDocument(_:)), "p"))
         menu.addItem(item("Print on Sheets…", #selector(BadgeCommands.dtPrintSheets(_:)), "p", [.command, .option]))
+        menu.addItem(item("Print Directly…", #selector(BadgeCommands.dtPrintDirectly(_:)), "p", [.command, .shift]))
+        menu.addItem(item("Encode Smart Cards…", #selector(BadgeCommands.dtEncodeChips(_:))))
         menu.addItem(item("Print History", #selector(BadgeCommands.dtShowPrintHistory(_:))))
         menu.addItem(item("Printer Doctor", #selector(BadgeCommands.showPrinterDoctor(_:))))
         menu.addItem(.separator())
@@ -379,6 +387,7 @@ enum MenuBuilder {
         }
         menu.addItem(submenu(zones))
         menu.addItem(item("Magnetic Stripe…", #selector(BadgeCommands.dtEditStripe(_:))))
+        menu.addItem(item("Smart Card…", #selector(BadgeCommands.dtEditChip(_:))))
         return menu
     }
 

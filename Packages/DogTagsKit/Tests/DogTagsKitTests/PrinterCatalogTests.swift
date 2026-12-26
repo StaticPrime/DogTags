@@ -59,7 +59,7 @@ struct PrinterCatalogReadingTests {
 
     @Test(arguments: [
         (#"{ "id": "acme", "name": "Acme", "matches": ["Acme"], "modles": [] }"#,
-         "acme.json, modles: isn’t one of the properties here: alsoMakesOtherPrinters, drivers, id, matches, models, name, usbVendors"),
+         "acme.json, modles: isn’t one of the properties here: alsoMakesOtherPrinters, direct, drivers, id, matches, models, name, usbVendors"),
         (#"{ "id": "acme", "matches": ["Acme"] }"#, "acme.json, name: is missing"),
         (#"{ "id": "acme", "name": "Acme", "matches": [] }"#, "acme.json, matches: is missing or empty"),
         (#"{ "id": "acme", "name": "Acme", "matches": "Acme" }"#, "acme.json, matches: should be a list in brackets"),

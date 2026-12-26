@@ -12,6 +12,8 @@ let package = Package(
     targets: [
         .target(name: "DogTagsKit", resources: [.copy("Resources/Printers")]),
         .target(name: "PuggleUpdate"),
+        // Stands in for a card printer on the network, for trying DogTags' own drivers without one.
+        .executableTarget(name: "virtual-card-printer", dependencies: ["DogTagsKit"]),
         .testTarget(name: "DogTagsKitTests", dependencies: ["DogTagsKit"]),
         .testTarget(name: "PuggleUpdateTests", dependencies: ["PuggleUpdate"]),
     ]

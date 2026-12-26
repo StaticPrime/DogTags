@@ -19,17 +19,20 @@ public struct PrinterMaker: Hashable, Identifiable, Codable, Sendable {
     /// USB vendor ids, for a printer that's plugged in with no driver.
     public var usbVendors: [Int]
     public var drivers: [PrinterDriver]
+    /// DogTags' own drivers for its printers, each with a `language`. Their settings' keywords and choices are DogTags' own words.
+    public var direct: [PrinterDriver]
     public var models: [PrinterModel]
     /// Whether it makes office or label printers too, so one that isn't in `models` is left alone rather than taken for a card printer.
     public var alsoMakesOtherPrinters: Bool
 
     public init(id: String, name: String, matches: [String], usbVendors: [Int] = [], drivers: [PrinterDriver] = [], models: [PrinterModel] = [],
-                alsoMakesOtherPrinters: Bool = false) {
+                alsoMakesOtherPrinters: Bool = false, direct: [PrinterDriver] = []) {
         self.id = id
         self.name = name
         self.matches = matches
         self.usbVendors = usbVendors
         self.drivers = drivers
+        self.direct = direct
         self.models = models
         self.alsoMakesOtherPrinters = alsoMakesOtherPrinters
     }
@@ -71,11 +74,13 @@ public struct PrinterDriver: Hashable, Identifiable, Codable, Sendable {
     public var notes: [String]
     /// False when the ribbon levels it gives macOS are made up, so nothing is said about them; nil when that isn't known.
     public var reportsSupplies: Bool?
+    /// What DogTags speaks to the printer, for one of its own drivers; nil for a maker's.
+    public var language: DirectLanguage?
 
     public init(id: String, name: String, page: URL? = nil, version: String? = nil, architectures: [Architecture]? = nil,
                 minimumSystem: String? = nil, maximumSystem: String? = nil, evidence: PrinterEvidence = .guide, settings: [DriverSetting] = [],
                 resin: ResinRule? = nil, oneSided: [String: String] = [:], twoSided: [String: String] = [:], notes: [String] = [],
-                reportsSupplies: Bool? = nil) {
+                reportsSupplies: Bool? = nil, language: DirectLanguage? = nil) {
         self.id = id
         self.name = name
         self.page = page
@@ -90,6 +95,7 @@ public struct PrinterDriver: Hashable, Identifiable, Codable, Sendable {
         self.twoSided = twoSided
         self.notes = notes
         self.reportsSupplies = reportsSupplies
+        self.language = language
     }
 }
 
@@ -270,12 +276,14 @@ public struct PrinterModel: Hashable, Identifiable, Codable, Sendable {
     public var margin: Double
     /// The id of its driver in the maker's file; nil when there isn't one for macOS.
     public var driver: String?
+    /// How DogTags prints to it by itself; nil when it can't.
+    public var direct: DirectSupport?
     public var evidence: PrinterEvidence
     public var notes: [String]
 
     public init(id: String, name: String, matches: [String], kind: Kind = .card, method: Method = .dyeSublimation, dotsPerInch: Double = 300,
                 sides: Int = 1, cards: [String] = ["cr80"], margin: Double = 0, driver: String? = nil, evidence: PrinterEvidence = .guide,
-                notes: [String] = [], sidesVary: Bool = false, brand: String? = nil) {
+                notes: [String] = [], sidesVary: Bool = false, brand: String? = nil, direct: DirectSupport? = nil) {
         self.id = id
         self.name = name
         self.matches = matches
@@ -288,6 +296,7 @@ public struct PrinterModel: Hashable, Identifiable, Codable, Sendable {
         self.cards = cards
         self.margin = margin
         self.driver = driver
+        self.direct = direct
         self.evidence = evidence
         self.notes = notes
     }

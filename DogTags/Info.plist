@@ -6,6 +6,12 @@
 	<string>https://github.com/StaticPrime/DogTags/releases/latest/download/update.json</string>
 	<key>NSCameraUsageDescription</key>
 	<string>DogTags uses the camera to take photos for badges and to check badges held up to it, when you ask it to.</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>DogTags looks for card printers on your network, and prints to them, when you use Print Directly.</string>
+	<key>NSBonjourServices</key>
+	<array>
+		<string>_pdl-datastream._tcp</string>
+	</array>
 	<key>NSCameraUseContinuityCameraDeviceType</key>
 	<true/>
 	<key>CFBundleDocumentTypes</key>

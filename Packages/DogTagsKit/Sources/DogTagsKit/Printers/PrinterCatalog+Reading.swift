@@ -212,7 +212,7 @@ private extension KeyedDecodingContainer {
 }
 
 extension PrinterMaker {
-    enum CodingKeys: String, CodingKey, CaseIterable { case id, name, matches, usbVendors, alsoMakesOtherPrinters, drivers, models }
+    enum CodingKeys: String, CodingKey, CaseIterable { case id, name, matches, usbVendors, alsoMakesOtherPrinters, drivers, direct, models }
 
     public init(from decoder: Decoder) throws {
         let file = try decoder.properties(CodingKeys.self)
@@ -224,8 +224,15 @@ extension PrinterMaker {
         }
         try self.init(id: file.text(.id), name: file.text(.name), matches: file.texts(.matches), usbVendors: vendors,
                       drivers: file.list(.drivers, of: PrinterDriver.self), models: file.list(.models, of: PrinterModel.self),
-                      alsoMakesOtherPrinters: file.decodeIfPresent(Bool.self, forKey: .alsoMakesOtherPrinters) ?? false)
+                      alsoMakesOtherPrinters: file.decodeIfPresent(Bool.self, forKey: .alsoMakesOtherPrinters) ?? false,
+                      direct: file.list(.direct, of: PrinterDriver.self))
         guard !matches.isEmpty else { throw file.mistake(.matches, "is missing or empty") }
+        guard drivers.allSatisfy({ $0.language == nil }) else { throw file.mistake(.drivers, "are the maker’s, which have no “language”") }
+        guard direct.allSatisfy({ $0.language != nil }) else { throw file.mistake(.direct, "each need a “language”") }
+        for model in models {
+            guard let use = model.direct, !direct.contains(where: { $0.id == use.driver }) else { continue }
+            throw file.mistake(.models, "has “\(model.id)”, whose “direct” names a driver that isn’t in this file’s “direct”: “\(use.driver)”")
+        }
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -236,13 +243,14 @@ extension PrinterMaker {
         try file.encode(usbVendors.map { "0x" + String(format: "%04X", $0) }, forKey: .usbVendors)
         try file.encode(alsoMakesOtherPrinters, forKey: .alsoMakesOtherPrinters)
         try file.encode(drivers, forKey: .drivers)
+        if !direct.isEmpty { try file.encode(direct, forKey: .direct) }
         try file.encode(models, forKey: .models)
     }
 }
 
 extension PrinterDriver {
     enum CodingKeys: String, CodingKey, CaseIterable {
-        case id, name, page, version, architectures, minimumSystem, maximumSystem, evidence, settings, resin, oneSided, twoSided, reportsSupplies, notes
+        case id, name, page, version, architectures, minimumSystem, maximumSystem, evidence, settings, resin, oneSided, twoSided, reportsSupplies, notes, language
     }
 
     public init(from decoder: Decoder) throws {
@@ -259,7 +267,7 @@ extension PrinterDriver {
                       settings: file.list(.settings, of: DriverSetting.self), resin: file.decodeIfPresent(ResinRule.self, forKey: .resin),
                       oneSided: file.decodeIfPresent([String: String].self, forKey: .oneSided) ?? [:],
                       twoSided: file.decodeIfPresent([String: String].self, forKey: .twoSided) ?? [:], notes: file.texts(.notes),
-                      reportsSupplies: file.decodeIfPresent(Bool.self, forKey: .reportsSupplies))
+                      reportsSupplies: file.decodeIfPresent(Bool.self, forKey: .reportsSupplies), language: file.word(.language, of: DirectLanguage.self))
     }
 }
 
@@ -306,9 +314,36 @@ extension DriverChoice {
     }
 }
 
+extension DirectSupport {
+    enum CodingKeys: String, CodingKey, CaseIterable { case driver, dialect, usbProducts, writesStripe, stations, evidence }
+
+    public init(from decoder: Decoder) throws {
+        let file = try decoder.properties(CodingKeys.self)
+        let products = try file.texts(.usbProducts).map { text in
+            guard text.lowercased().hasPrefix("0x"), let product = Int(text.dropFirst(2), radix: 16), (0...0xFFFF).contains(product) else {
+                throw file.mistake(.usbProducts, "should be written like “0x4800”, not “\(text)”")
+            }
+            return product
+        }
+        try self.init(driver: file.text(.driver), dialect: file.contains(.dialect) ? file.text(.dialect) : nil, usbProducts: products,
+                      writesStripe: file.decodeIfPresent(Bool.self, forKey: .writesStripe) ?? false,
+                      stations: file.words(.stations, of: ChipStation.self) ?? [], evidence: file.word(.evidence, of: PrinterEvidence.self) ?? .guide)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var file = encoder.container(keyedBy: CodingKeys.self)
+        try file.encode(driver, forKey: .driver)
+        try file.encodeIfPresent(dialect, forKey: .dialect)
+        try file.encode(usbProducts.map { "0x" + String(format: "%04X", $0) }, forKey: .usbProducts)
+        try file.encode(writesStripe, forKey: .writesStripe)
+        try file.encode(stations, forKey: .stations)
+        try file.encode(evidence, forKey: .evidence)
+    }
+}
+
 extension PrinterModel {
     enum CodingKeys: String, CodingKey, CaseIterable {
-        case id, name, brand, matches, kind, method, dotsPerInch, sides, sidesVary, cards, margin, driver, evidence, notes
+        case id, name, brand, matches, kind, method, dotsPerInch, sides, sidesVary, cards, margin, driver, evidence, notes, direct
     }
 
     public init(from decoder: Decoder) throws {
@@ -320,7 +355,7 @@ extension PrinterModel {
                       cards: cards.isEmpty ? ["cr80"] : cards, margin: file.number(.margin, in: CatalogLimits.margin, or: 0),
                       driver: file.decodeIfPresent(String.self, forKey: .driver), evidence: file.word(.evidence, of: PrinterEvidence.self) ?? .guide,
                       notes: file.texts(.notes), sidesVary: file.decodeIfPresent(Bool.self, forKey: .sidesVary) ?? false,
-                      brand: file.contains(.brand) ? file.text(.brand) : nil)
+                      brand: file.contains(.brand) ? file.text(.brand) : nil, direct: file.decodeIfPresent(DirectSupport.self, forKey: .direct))
         guard !matches.isEmpty else { throw file.mistake(.matches, "is missing or empty") }
         guard !sidesVary || sides == 1 else { throw file.mistake(.sidesVary, "is for a printer whose “sides” is 1, or left out") }
     }
