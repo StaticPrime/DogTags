@@ -281,6 +281,9 @@ import Testing
         }
         #expect(try said(.ready).map(\.title) == ["Ready to print."] && said(.ready).first?.severity == .good)
         #expect(try said(.busy).map(\.title) == ["It’s busy."] && said(.unknown).map(\.title) == ["It doesn’t say how it is."])
+        // A Magicard with an error's number still says what ribbon it has.
+        #expect(try said(.unknown).first?.detail.hasPrefix("DogTags got no answer from it that could be read.") == true)
+        #expect(try said(.unknown, cardsLeft: 187).first?.detail == "It answers, but nothing DogTags knows says whether it’s ready. Look at its own screen or lights while it prints.")
         let problems: [DirectProblem] = [.noCards, .coverOpen, .cardStuck, .ribbonOut, .ribbonMissing, .wrongRibbon, .stripeNotWritten, .other("E 21\u{7}\u{202E} door")]
         let all = try said(.stopped(problems))
         #expect(all.map(\.id) == ["cards.empty", "cover.open", "cards.jam", "ribbon.empty", "ribbon.missing", "ribbon.wrong", "stripe.notWritten", "printer.fault"])

@@ -101,7 +101,9 @@ struct PrinterExamination {
             if printer.queue == nil { add("ready", .good, "Ready to print.", "The printer answers, and says nothing is wrong.") }
         case .busy: add("direct.busy", .note, "It’s busy.", "It’s printing, or getting ready to.")
         case .unknown:
-            add("direct.silent", .note, "It doesn’t say how it is.", "DogTags got no answer from it that could be read. Look at its own screen or lights while it prints.")
+            // One can answer with what's in it, and a number for how it is that nobody knows the meaning of.
+            let answer = status == DirectStatus() ? "DogTags got no answer from it that could be read." : "It answers, but nothing DogTags knows says whether it’s ready."
+            add("direct.silent", .note, "It doesn’t say how it is.", answer + " Look at its own screen or lights while it prints.")
         case let .stopped(problems): for problem in problems.prefix(20) { add(problem) }
         }
         if let left = status.cardsLeft, left >= 0, left <= Self.fewCards, !has("ribbon.empty"), !has("ribbon.missing") {
