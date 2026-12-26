@@ -252,11 +252,12 @@ final class DirectPrinting {
     }
 
     private func follow(_ sending: Task<Void, any Error>, _ taken: Taken) async throws {
+        let ending = DirectEnding { await sending.result }
         while true {
-            if let result = await DirectReach.within(.milliseconds(200), { await sending.result }) { return try result.get() }
+            if let result = await ending.value(within: .milliseconds(200)) { return try result.get() }
             if progress.stopsNow {
                 sending.cancel()
-                _ = await DirectReach.within(Self.pace.lettingGo) { await sending.result }
+                _ = await ending.value(within: Self.pace.lettingGo)
                 throw CancellationError()
             }
             let isStalled = taken.idle > Self.pace.stalled

@@ -24,7 +24,7 @@ enum DevicesCheck {
         DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
             Task {
                 await counter.run([("usb", checkUSB), ("trouble", checkUSBTrouble), ("answers", checkAnswers), ("queue", checkQueue), ("finders", checkFinders), ("list", checkList),
-                                   ("added", checkAdded), ("opening", checkOpening), ("registry", checkRegistry), ("words", checkWords)]
+                                   ("added", checkAdded), ("patience", checkPatience), ("opening", checkOpening), ("registry", checkRegistry), ("words", checkWords)]
                                   + (port.map { port in [("network", { await checkNetwork(port) }), ("two", { await checkTwo(port) }), ("cards", { await checkCards(port) })] } ?? [])
                                   + [("notice", { if port == nil { print("DTDevicesCheck: the network was LEFT OUT: use Tools/check-devices.sh") } })],
                                   only: defaults.string(forKey: "DTDevicesOnly"))
@@ -424,6 +424,25 @@ enum DevicesCheck {
         await way?.close()
         DirectPrinters.standIn = nil
         check("until it's taken away", shared.printers.isEmpty)
+    }
+
+    // MARK: Waiting for hours
+
+    private static func checkPatience() async {
+        // A printer that's out of cards over a weekend is looked in on five times a second.
+        let (gate, open) = AsyncStream<Void>.makeStream()
+        let card = Task.detached { for await _ in gate {} }, ending = DirectEnding { await card.value }
+        var isOver = false
+        for _ in 0..<1000 where await ending.value(within: .zero) != nil { isOver = true }
+        let before = CanvasInteractionCheck.footprint()
+        for _ in 0..<30_000 where await ending.value(within: .zero) != nil { isOver = true }
+        let more = CanvasInteractionCheck.footprint() - before
+        check("looking in on a card that waits leaves nothing in memory", more < 8 && !isOver, "\(more) MB")
+        let end = Task { await Support.outcome { check("and it's told at once when it's over", await ending.value(within: .seconds(100)) != nil) }.seconds }
+        try? await Task.sleep(for: .milliseconds(50))
+        open.finish()
+        let seconds = await end.value
+        check("(at once)", seconds < 5 * Support.slack, "\(seconds)")
     }
 
     // MARK: Opening

@@ -175,6 +175,30 @@ enum DirectReach {
     }
 }
 
+/// What comes of some work that can take hours, for one who looks in on it now and then. `DirectReach.within` would leave something in memory
+/// each time, until the work is over.
+final class DirectEnding<Value: Sendable> {
+    private var value: Value?
+    private var rest: Task<Void, Never>?
+
+    init(_ work: @escaping () async -> Value) {
+        Task {
+            value = await work()
+            rest?.cancel()
+        }
+    }
+
+    /// Nil when it isn't over yet after this long. Only one waits at a time.
+    func value(within time: Duration) async -> Value? {
+        if value == nil {
+            let rest = Task { _ = try? await Task.sleep(for: time) }
+            self.rest = rest
+            await rest.value
+        }
+        return value
+    }
+}
+
 /// How the printer chosen on a screen is, asked again every few seconds while the screen is up.
 @Observable
 final class DirectWatch {
