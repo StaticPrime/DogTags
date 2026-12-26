@@ -326,6 +326,45 @@ struct WiredConnectionTests {
         await way.close()
     }
 
+    @Test func whatWasSaidOfSomethingElseIsntAnAnswer() async throws {
+        // A printer keeps what nobody took over USB, and gives it to whoever opens it next. It can also have something to say of a job.
+        enum Before: CaseIterable { case another, anotherAndHungUp, job }
+        var pace = Self.brisk
+        pace.quiet = .ages
+        for before in Before.allCases {
+            let first = FakeWire(), second = FakeWire(), way = await WiredConnection.over(first, pace: pace) { second }
+            if before == .anotherAndHungUp {
+                first.hangUp()
+                #expect(await eventually { await way.hasHungUp })
+            }
+            if before != .another { try await way.send(job(10), sent: nil) }
+            let wire = before == .anotherAndHungUp ? second : first, taken = wire.taken
+            let asking = Task { try await way.ask(Data("?".utf8), within: .ages) { !$0.isEmpty } }
+            try await Task.sleep(for: .milliseconds(30))
+            wire.say("of something else")
+            #expect(await eventually { wire.isAllHeard })
+            try await Task.sleep(for: .milliseconds(30))
+            #expect(wire.taken == taken, "nothing's asked until the printer has been quiet for a while")
+            asking.cancel()
+            #expect(await error { _ = try await asking.value } is CancellationError)
+            await way.close()
+        }
+    }
+
+    @Test func whatOneThatHungUpSaysLastIsntHeardFromTheNext() async throws {
+        let first = FakeWire(), second = FakeWire(), way = await connection(first) { second }
+        // It's let go of after a question that couldn't be put, and only then gives what it was still saying.
+        first.lastWords = Data("old".utf8)
+        first.fail()
+        _ = await error { _ = try await way.ask(Data("?".utf8), within: .ages) { _ in true } }
+        try await way.send(job(10), sent: nil)
+        #expect(second.taken == job(10))
+        #expect(await eventually { first.hasSaidLast })
+        try await Task.sleep(for: .milliseconds(30))
+        #expect(await way.unheard.isEmpty)
+        await way.close()
+    }
+
     @Test func aBusyPrinterIsAskedOnceAndNotHeldUpFor() async throws {
         let wire = FakeWire(), way = await connection(wire)
         wire.reply = { $0 == Data("?".utf8) ? Data("!".utf8) : nil }

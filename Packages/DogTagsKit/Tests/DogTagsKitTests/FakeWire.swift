@@ -14,6 +14,10 @@ final class FakeWire: PrinterWire, @unchecked Sendable {
     private var goes = 0, lookCount = 0, overlaps = 0
     /// What's said back to a piece.
     var reply: (@Sendable (Data) -> Data?)?
+    /// What it still says a moment after it's let go of.
+    var lastWords: Data?
+    private var isAllSaid = false
+    var hasSaidLast: Bool { lock.withLock { isAllSaid } }
     /// How many things it says can wait to be heard before it takes no more.
     var mostUnread = Int.max
     /// How many bytes it has room for that haven't really reached the printer.
@@ -146,7 +150,12 @@ final class FakeWire: PrinterWire, @unchecked Sendable {
             return ([writer, drainer].compactMap(\.self), self.reader)
         }
         waiting.forEach { $0.resume(throwing: URLError(.cancelled)) }
-        reader?.resume(returning: nil)
+        guard let reader, let lastWords else { return reader?.resume(returning: nil) ?? () }
+        Task {
+            try? await Task.sleep(for: .milliseconds(20))
+            reader.resume(returning: lastWords)
+            lock.withLock { isAllSaid = true }
+        }
     }
 }
 

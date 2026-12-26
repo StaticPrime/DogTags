@@ -13,7 +13,7 @@ public actor WiredConnection: DirectConnection {
         public var looksMissed = 6
         /// The rest after hearing nothing: some printers answer at once, over and over, that they have nothing to say.
         public var rest: Duration = .milliseconds(100)
-        /// How long a printer has to be quiet, after a question it was slow with, before the next: a late answer isn't taken for another's.
+        /// How long a printer has to be quiet before a question, when it may still have something else to say: that isn't taken for the answer.
         public var quiet: Duration = .milliseconds(200)
 
         public init() {}
@@ -46,8 +46,9 @@ public actor WiredConnection: DirectConnection {
     private enum Question { case onItsWay, taken, failed(any Error) }
     /// The last question, which a busy printer may not have taken yet.
     private var question: Question?
-    /// Its answer didn't come in time, and may still.
-    private var isOwedAnswer = false
+    /// What it says next may not be an answer to the next question. The last one's can still come when it was late, a printer on a cable
+    /// keeps what nobody took and gives it to whoever opens it next, and it can have something to say of a job.
+    private var maySayMore = true
 
     private init(_ wire: any PrinterWire, again: (@Sendable () async throws -> any PrinterWire)?, pace: Pace) {
         self.wire = wire
@@ -97,6 +98,7 @@ public actor WiredConnection: DirectConnection {
                 sent?(data.distance(from: data.startIndex, to: start))
             }
             try await endingWithTask { try await $0.drain() }
+            if isJob { maySayMore = true }
         } catch {
             // Half a question spoils nothing, once the way is opened again.
             if isJob { isBroken = true } else { hasHungUp = true }
@@ -151,7 +153,7 @@ public actor WiredConnection: DirectConnection {
         }
         self.wire = wire
         unheard = Data()
-        isOwedAnswer = false
+        maySayMore = true
         hasHungUp = false
         listen()
     }
@@ -179,7 +181,8 @@ public actor WiredConnection: DirectConnection {
         listening = Task { [weak self, wire, pace] in
             var count = 0
             while !Task.isCancelled {
-                guard let said = try? await wire.read() else { break }
+                // What still comes from a wire that was let go of isn't said by the printer that was reached instead.
+                guard let said = try? await wire.read(), !Task.isCancelled else { break }
                 if !said.isEmpty { await self?.heard(said) }
                 // One that never stops talking is only heard so fast.
                 count += said.count
@@ -251,19 +254,19 @@ public actor WiredConnection: DirectConnection {
         return nil
     }
 
-    private func settled() { isOwedAnswer = false }
+    private func settled() { maySayMore = false }
 
     /// Sends a question, once the one before it is out of the way. False when the printer didn't take it in time.
     private func put(_ words: Data, by end: ContinuousClock.Instant) async throws -> Bool {
         guard try await isQuestionTaken(by: end) else { return false }
-        if isOwedAnswer {
+        if maySayMore {
             let clock = ContinuousClock(), quiet = pace.quiet
             // It can be saying something for ever: the time for the question is all there is.
             while case let left = end - clock.now, left > .zero, try await !hear(within: min(left, quiet), orHangingUp: true).isEmpty {}
         }
         // What was left from before isn't the answer.
         unheard = Data()
-        isOwedAnswer = true
+        maySayMore = true
         question = .onItsWay
         Task {
             do {
