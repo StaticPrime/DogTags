@@ -8,7 +8,7 @@ nonisolated final class NetworkWire: PrinterWire, @unchecked Sendable {
     let pieceSize = 1 << 16
 
     private let connection: NWConnection
-    private let queue = DispatchQueue(label: "DogTags.network.printer")
+    let queue = DispatchQueue(label: "DogTags.network.printer")
     private let lock = NSLock()
     /// Why it ended, once it has.
     private var ending: (any Error)?
@@ -124,15 +124,19 @@ nonisolated final class NetworkWire: PrinterWire, @unchecked Sendable {
         }
     }
 
-    /// How many bytes the printer hasn't said it has.
-    private var underway: UInt32 { (connection.metadata(definition: NWProtocolTCP.definition) as? NWProtocolTCP.Metadata)?.availableSendBuffer ?? 0 }
+    /// How many bytes the printer hasn't said it has; nil once the connection can't tell.
+    private var underway: UInt32? { (connection.metadata(definition: NWProtocolTCP.definition) as? NWProtocolTCP.Metadata)?.availableSendBuffer }
 
     func drain() async throws {
-        var rest = 1
+        var rest = 1, wasEmpty = false
         while true {
             if let ending = lock.withLock({ ending }) { throw ending }
-            if underway == 0 { return }
-            await withCheckedContinuation { done in queue.asyncAfter(deadline: .now() + .milliseconds(rest)) { done.resume() } }
+            // One that has just been lost has nothing underway either, and only says a moment later that it's lost. By the second look, which
+            // is made once `queue` has got that far, it has.
+            let isEmpty = underway == 0
+            if isEmpty, wasEmpty { return }
+            wasEmpty = isEmpty
+            await withCheckedContinuation { done in queue.asyncAfter(deadline: .now() + .milliseconds(isEmpty ? 5 : rest)) { done.resume() } }
             rest = min(rest * 2, 50)
         }
     }

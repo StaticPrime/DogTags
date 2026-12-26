@@ -562,6 +562,31 @@ enum DevicesCheck {
             }
             check("cancelling stops that job soon", await sender.value.error is CancellationError && stop.seconds < 1 * Support.slack, "\(stop.seconds)")
             check("and closing after it is quick", await Support.outcome { await way.close() }.seconds < 1 * Support.slack)
+
+            // The last of a job is on its way to a printer that has no room for it, and it's let go of, on a Mac that's a moment behind with its news.
+            var untrue = 0, turns = 0
+            let stall = NWEndpoint.hostPort(host: "127.0.0.1", port: NWEndpoint.Port(rawValue: port + Trouble.stall.rawValue)!), piece = Support.job(1 << 16)
+            for _ in 0..<10 {
+                let wire = try await NetworkWire.open(to: stall, name: "Front Desk", patience: .seconds(30))
+                var arriving: Task<(error: (any Error)?, seconds: Double), Never>, hasArrived: Locked<Bool>, pieces = 0
+                repeat {
+                    try await wire.write(piece)
+                    let isDone = Locked(false)
+                    arriving = Task.detached {
+                        let outcome = await Support.outcome { try await wire.drain() }
+                        isDone.withLock { $0 = true }
+                        return outcome
+                    }
+                    (hasArrived, pieces) = (isDone, pieces + 1)
+                    try? await Task.sleep(for: .milliseconds(80))
+                } while hasArrived.withLock { $0 } && pieces < 200
+                if pieces < 200 { turns += 1 }
+                wire.queue.async { Thread.sleep(forTimeInterval: 0.12) }
+                try? await Task.sleep(for: .milliseconds(70))
+                await wire.letGo()
+                if await arriving.value.error == nil { untrue += 1 }
+            }
+            check("a job that's stopped while the last of it is on its way isn't taken for sent", turns == 10 && untrue == 0, "\(untrue) of \(turns)")
             way = try await reach(port, .stall)
             let closed = Task { [way] in await Support.outcome { try await way.send(big, sent: nil) } }
             try? await Task.sleep(for: .milliseconds(500))
