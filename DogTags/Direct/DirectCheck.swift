@@ -319,7 +319,7 @@ enum DirectCheck {
         // How it is follows the printer.
         bench.printer.answer = "stopped cards,cover|Color ribbon|1"
         check("out of cards is said", await bench.says("The printer is out of cards", "The printer’s cover is open", "enough for about 1 card"), bench.words)
-        check("and that the ribbon won't last", await bench.says("The ribbon has enough for about 1 card. When it runs out, DogTags waits for a new one."), bench.words)
+        check("and that the ribbon won't last", await bench.says("The ribbon has enough for about 1 card. Have a new one ready."), bench.words)
         bench.printer.answer = "busy"
         check("busy is said", await bench.says("Busy"))
         bench.printer.answer = "???"

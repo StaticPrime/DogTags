@@ -239,7 +239,7 @@ final class PrintDirectlyModel {
     /// That the ribbon won't last for all of it.
     var ribbonNote: String? {
         guard case let .said(status) = watch.hearing, let left = status.cardsLeft, left < cardCount else { return nil }
-        return "The ribbon has enough for about \(left == 1 ? "1 card" : "\(left.formatted()) cards"). When it runs out, DogTags waits for a new one."
+        return "The ribbon has enough for about \(left == 1 ? "1 card" : "\(left.formatted()) cards"). Have a new one ready."
     }
 
     /// Keeps the printer and its settings for next time, on this Mac.
