@@ -114,8 +114,9 @@ final class DirectPrinting {
     private var silences = 0
     /// Whether a card may still be in the printer that didn't come out right. The next one would print on it.
     private var mayHoldCard: Bool
-    /// Whether anything has been sent that a card could be left inside of, since one was last put out.
-    private var hasSentCard = false
+    /// What this print knows of the cards inside: nothing yet, that one has gone in since, or that none is there.
+    private enum Inside { case unsure, sent, empty }
+    private var inside = Inside.unsure
 
     /// How many copies of each card have been sent, by its place.
     private(set) var sent: [Int: Int] = [:]
@@ -232,7 +233,7 @@ final class DirectPrinting {
         DirectStripes.note(tracks, sentTo: printer)
         progress.state = .printing
         progress.isSending = true
-        hasSentCard = true
+        inside = .sent
         defer { (progress.isSending, progress.isStalled) = (false, false) }
         for attempt in 1... {
             if connection == nil { try await connect() }
@@ -324,7 +325,7 @@ final class DirectPrinting {
         }
         guard !progress.isStopping else { return false }
         if !isOut { guard await askAboutCard() else { return false } }
-        (mayHoldCard, hasSentCard) = (false, false)
+        (mayHoldCard, inside) = (false, .empty)
         DirectReach.noteEmpty(printer, among: finder.printers)
         return !progress.isStopping
     }
@@ -346,7 +347,7 @@ final class DirectPrinting {
             guard !progress.isStopping else { return false }
             guard !progress.goesOn else { return true }
             guard let status = await ask() else {
-                if hasSentCard { mayHoldCard = true }
+                if inside == .sent { mayHoldCard = true }
                 if reason == .lastCard {
                     if let last { doubtful.insert(last) }
                     return true
@@ -421,7 +422,12 @@ final class DirectPrinting {
         var seen = Set<String>()
         let words = problems.isEmpty ? ["Something is wrong with the printer. Look at its lights or its screen."] : problems.map(\.words).filter { seen.insert($0).inserted }
         if let last, problems.contains(where: \.canSpoilACard) { doubtful.insert(last) }
-        if hasSentCard, problems.isEmpty || problems.contains(where: \.canLeaveACard) { mayHoldCard = true }
+        switch inside {
+        case .sent: if problems.isEmpty || problems.contains(where: \.canLeaveACard) { mayHoldCard = true }
+        // From a print before this one, that nobody waited for.
+        case .unsure: if problems.contains(.cardStuck) { mayHoldCard = true }
+        case .empty: break
+        }
         guard progress.state != .stopped(words) else { return }
         progress.state = .stopped(words)
         callAttention(words.joined(separator: " "))

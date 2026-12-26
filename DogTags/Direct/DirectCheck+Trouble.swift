@@ -187,6 +187,14 @@ extension DirectCheck {
         check("left inside at the end: a test card puts it out first", await all(bench.says("Print Test Card Directly", "Ready"), bench.print(), bench.isOver(), bench.printer.jobCount >= 1, bench.printer.timesEmptied == 1, bench.printer.cardsOnOthers == 0), bench.words)
         bench.close()
 
+        // One that says a card is stuck before this print has sent any: it's from one that nobody waited for.
+        bench = Bench(DirectSamples.badge(people: 2))
+        (bench.printer.holdsCard, bench.printer.answer) = (true, "stopped jam")
+        check("left inside before: it's said", await all(bench.open(), bench.print(), bench.says("A card is stuck in the printer.")), bench.words)
+        bench.printer.answer = "ready"
+        check("left inside before: it's put out first", await all(bench.isOver(), bench.printer.jobCount == 2, bench.printer.timesEmptied == 1, bench.printer.cardsOnOthers == 0), bench.words)
+        bench.close()
+
         // The same printer, found another way or not.
         let printer = DirectSamples.printer("Heron 1"), moved = DirectSamples.printer("Heron 1", called: "Moved"), other = DirectSamples.printer("Heron 2 Duo")
         DirectReach.forgetCards()
