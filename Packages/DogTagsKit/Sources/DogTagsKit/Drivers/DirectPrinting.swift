@@ -169,13 +169,21 @@ public protocol DirectConnection: Sendable {
     func send(_ data: Data, sent: (@Sendable (Int) -> Void)?) async throws
     /// What the printer has said since last time, waiting up to `patience` for something; empty when there's nothing.
     func hear(within patience: Duration) async throws -> Data
+    /// Asks something and waits for the whole answer; nil when none comes in time, or the printer is too busy to take the question.
+    /// There's one below for connections that don't have their own.
+    func ask(_ question: Data, within patience: Duration, until isWhole: (Data) -> Bool) async throws -> Data?
     /// Lets go of the printer. Nothing's sent after it.
     func close() async
 }
 
 extension DirectConnection {
+    /// Asks something and waits two seconds for the whole answer; nil when none comes in time.
+    public func ask(_ question: Data, until isWhole: (Data) -> Bool) async throws -> Data? {
+        try await ask(question, within: .seconds(2), until: isWhole)
+    }
+
     /// Asks something and waits for the whole answer; nil when none comes in time. No answer is taken past 64 KB.
-    public func ask(_ question: Data, within patience: Duration = .seconds(2), until isWhole: (Data) -> Bool) async throws -> Data? {
+    public func ask(_ question: Data, within patience: Duration, until isWhole: (Data) -> Bool) async throws -> Data? {
         guard hearsAnswers else { return nil }
         // What was left from before isn't the answer.
         _ = try await hear(within: .zero)
