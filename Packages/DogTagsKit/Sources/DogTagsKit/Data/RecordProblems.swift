@@ -23,13 +23,15 @@ public struct RecordProblem: Hashable, Sendable {
         case unknownFormula(FieldID)
         /// A track of the magnetic stripe that can't hold the record's value.
         case stripe(StripeError)
+        /// Something that can't be written to the record's smart card.
+        case chip(ChipError)
         /// The layer's rule is one this version of DogTags doesn't know, so the layer is left out.
         case unknownRule
     }
 
     public var record: RecordID
     public var side: SideKind
-    /// Nil when it's about the magnetic stripe, which is written whichever sides are printed.
+    /// Nil when it's about the magnetic stripe or the smart card, which are written whichever sides are printed.
     public var layer: LayerID?
     public var kind: Kind
     /// A sentence for the print sheet: "Ana Silva has no photo."
@@ -50,7 +52,9 @@ public struct RecordProblem: Hashable, Sendable {
 extension BadgeDesign {
     /// What would print wrong for a record, on `sides` (all of them by default). Layers that are hidden for the record are
     /// passed over, and so are ones that are never printed. What's wrong with the magnetic stripe is there whichever sides are
-    /// asked about, since it's written as the card goes through: it's on the side with the stripe's zone, or the back.
+    /// asked about, since it's written as the card goes through: it's on the side with the stripe's zone, or the back. So is what's
+    /// wrong with the smart card, on the side with the chip's zone, or the front. A field that's to have the card's number is taken as
+    /// having one, since it's read before anything's written.
     ///
     /// With the badge's `assets`, a person's picture that isn't among them (a damaged file's) is found too.
     ///
@@ -61,6 +65,7 @@ extension BadgeDesign {
         var finder = ProblemFinder(data: data, record: record, context: context, assets: assets, dotsPerInch: dotsPerInch, scale: scale, keyring: keyring)
         for side in self.sides where sides?.contains(side) ?? true { finder.look(through: self[side], on: side) }
         if let stripe, sides?.isEmpty != true { finder.check(stripe, on: stripeSide) }
+        if let chip, sides?.isEmpty != true { finder.check(chip, on: chipSide) }
         return finder.problems
     }
 
@@ -68,6 +73,9 @@ extension BadgeDesign {
     public var stripeSide: SideKind {
         front.zones.contains { $0.kind == .magneticStripe || $0.kind == .magneticStripeTwoTrack } ? .front : .back
     }
+
+    /// The side the card's chip is on: the one with a zone for its contacts, or else the front. One that's read through the air has none.
+    public var chipSide: SideKind { back?.zones.contains { $0.kind == .contactChip } == true && !front.zones.contains { $0.kind == .contactChip } ? .back : .front }
 }
 
 struct ProblemFinder {
@@ -136,10 +144,10 @@ struct ProblemFinder {
         }
     }
 
-    /// Finds the names in braces that aren't fields', in text (a layer's, or a track's with no layer) or in the computed fields it
-    /// shows, and with `includingEmpty`, the fields that are empty.
-    private mutating func checkTokens(in text: String, includingEmpty: Bool, of layer: Layer?, on side: SideKind) {
-        let index = merger.text.index
+    /// Finds the names in braces that aren't fields', in text (a layer's, or a track's or a chip's with no layer) or in the computed
+    /// fields it shows, and with `includingEmpty`, the fields that are empty. The values are the record's, unless there's another reader.
+    private mutating func checkTokens(in text: String, includingEmpty: Bool, of layer: Layer?, on side: SideKind, by reader: RecordReader? = nil) {
+        let reader = reader ?? merger.text, index = reader.index
         var seen = Set<Int>(), unknown = Set<String>(), unworkable = Set<Int>()
         func noteUnknown(in text: String) -> [String] {
             FieldTokens.tokens(in: text).filter { index.index(named: $0.name) == nil && Self.isMeantAsField($0.name) }
@@ -154,14 +162,14 @@ struct ProblemFinder {
                     if case let .combined(text)? = index.fields[step].formula { strays += noteUnknown(in: text) }
                 }
             }
-            let causes = merger.text.unknownFormulas(of: place)
+            let causes = reader.unknownFormulas(of: place)
             for cause in causes where unworkable.insert(cause).inserted {
                 let field = index.fields[cause]
                 add(.unknownFormula(field.id), "\(title)’s \(field.name) is blank: this version of DogTags can’t work it out.", layer, side)
             }
             guard causes.isEmpty else { continue }
             // A picture's field has no text for anyone, so it says nothing about this record.
-            if includingEmpty, field.kind != .picture, merger.text.isBlank(place) {
+            if includingEmpty, field.kind != .picture, reader.isBlank(place) {
                 add(.emptyField(field.id), "\(title)’s \(field.name) is empty.", layer, side)
             }
         }
@@ -295,6 +303,20 @@ struct ProblemFinder {
                 add(.stripe(error), "\(title)’s magnetic stripe can’t be written. \(error.localizedDescription)", nil, side)
             }
         }
+    }
+
+    /// Finds what can't be written to the person's smart card, whichever card it is.
+    mutating func check(_ chip: ChipRecipe, on side: SideKind) {
+        var merger = merger
+        // The card's number is read before anything's written, so what it's for won't be empty. Most have seven bytes.
+        if let field = chip.numberField.flatMap(data.field(id:)), field.kind.isTyped, merger.record[field.id].trimmed.isEmpty {
+            var record = merger.record
+            record[field.id] = chip.numberFormat.text(for: Data([4, 1, 2, 3, 4, 5, 6]))
+            merger = RecordMerger(data, record: record, context: context)
+        }
+        let found = merger.merged(chip).problems
+        checkTokens(in: chip.allWords, includingEmpty: found.isEmpty, of: nil, on: side, by: merger.text)
+        for error in found { add(.chip(error), "\(title)’s smart card can’t be written. \(error.localizedDescription)", nil, side) }
     }
 
     private mutating func addMissingPicture(_ placeholder: PlaceholderContent, isLost: Bool, of layer: Layer, on side: SideKind) {

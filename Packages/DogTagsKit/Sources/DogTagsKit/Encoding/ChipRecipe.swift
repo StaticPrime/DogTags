@@ -20,6 +20,15 @@ public struct ChipRecipe: Hashable, Sendable {
         self.sectors = sectors
     }
 
+    /// Everything it writes, a line each, to find fields in: tokens are on one line.
+    var allWords: String { (messages.map(\.words) + sectors.map(\.words)).joined(separator: "\n") }
+
+    /// Changes the words of every message and sector.
+    mutating func editEachWords(_ edit: (String) -> String) {
+        for index in messages.indices { messages[index].words = edit(messages[index].words) }
+        for index in sectors.indices { sectors[index].words = edit(sectors[index].words) }
+    }
+
     /// Whether there's nothing to read or write.
     public var isEmpty: Bool { numberField == nil && messages.allSatisfy { $0.words.isEmpty } && sectors.allSatisfy { $0.words.isEmpty } }
 }
@@ -113,11 +122,16 @@ public enum ChipError: Error, Hashable, Sendable {
     case wrongKind(ChipKind)
     /// The messages are longer than the chip has room for, in bytes.
     case tooLong(count: Int, most: Int)
+    /// A link no phone could open, with why. The link itself, which may be about somebody, is never in it.
     case badLink(String)
     /// The sector's words are longer than what's left of it.
     case sectorTooLong(sector: Int, count: Int, most: Int)
     /// The sector doesn't exist on the card, or the block can't be written.
     case badSector(Int)
+    /// Two of the recipe's sectors have the same block to write.
+    case sectorsOverlap(Int)
+    /// The recipe has messages and sectors, and no card takes both.
+    case messagesAndSectors
     /// The key doesn't open the sector.
     case wrongKey(sector: Int)
     /// The key isn't in this Mac's Keychain, by its name.
@@ -145,8 +159,16 @@ extension ChipRecipe: Codable {
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         self.init(numberField: container.decode(.numberField, or: nil), numberFormat: container.decode(.numberFormat, or: .hex),
-                  messages: container.decodeLossyArray(.messages), sectors: container.decodeLossyArray(.sectors))
+                  messages: Array(container.decodeLossyArray(.messages).prefix(Self.mostEntries)),
+                  sectors: Array(container.decodeLossyArray(.sectors).prefix(Self.mostEntries)))
+        // They're found by their ids, so ones that share one (in a damaged file) each get their own.
+        var seen = Set<UUID>()
+        for index in messages.indices where !seen.insert(messages[index].id).inserted { messages[index].id = UUID() }
+        for index in sectors.indices where !seen.insert(sectors[index].id).inserted { sectors[index].id = UUID() }
     }
+
+    /// The most messages, or sectors, read from a file: more than any card has room for.
+    static let mostEntries = 1_000
 
     public func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
@@ -172,7 +194,9 @@ extension ChipSector: Codable {
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         let key: UUID? = container.decode(.key, or: nil)
-        self.init(id: container.decode(.id, or: UUID()), sector: container.decode(.sector, or: 1), block: container.decode(.block, or: 0),
+        // Words whose place can't be read aren't put somewhere else.
+        self.init(id: container.decode(.id, or: UUID()), sector: try container.decodeIfPresent(Int.self, forKey: .sector) ?? 1,
+                  block: try container.decodeIfPresent(Int.self, forKey: .block) ?? 0,
                   words: container.decode(.words, or: ""), key: key.map { .kept($0, name: container.decode(.keyName, or: "")) } ?? .factory,
                   isKeyB: container.decode(.isKeyB, or: false))
     }

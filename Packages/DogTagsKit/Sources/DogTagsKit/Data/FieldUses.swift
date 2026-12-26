@@ -11,6 +11,10 @@ public enum FieldUse: Hashable, Sendable {
     case rule(layer: String, side: SideKind)
     /// Named in what these tracks of the magnetic stripe hold.
     case stripe([StripeTrack])
+    /// Named in what's written to the smart card.
+    case chip
+    /// Given each smart card's own number.
+    case chipNumber
     /// Used by a computed field, given by its name.
     case field(String)
 
@@ -21,6 +25,8 @@ public enum FieldUse: Hashable, Sendable {
         case let .rule(layer, side): "when “\(layer)” shows on the \(side.title.lowercased())"
         case let .stripe(tracks):
             "track\(tracks.count == 1 ? "" : "s") \(Wording.list(tracks.map { "\($0.rawValue)" })) of the magnetic stripe"
+        case .chip: "what’s written to the smart card"
+        case .chipNumber: "the smart card’s number"
         case let .field(name): "the field “\(name)”"
         }
     }
@@ -28,8 +34,8 @@ public enum FieldUse: Hashable, Sendable {
     /// Whether it's words that name the field, which stay behind when the field goes.
     var isNamed: Bool {
         switch self {
-        case .text, .barcode, .stripe, .field: true
-        case .placeholder, .rule: false
+        case .text, .barcode, .stripe, .chip, .field: true
+        case .placeholder, .rule, .chipNumber: false
         }
     }
 }
@@ -61,6 +67,12 @@ extension BadgeDesign {
         guard let stripe, let name = data.field(id: id)?.name else { return nil }
         let tracks = StripeTrack.allCases.filter { FieldTokens.names(name, in: stripe[$0]) }
         return tracks.isEmpty ? nil : .stripe(tracks)
+    }
+
+    /// How the smart card uses a field: for its number, in what's written to it, or both.
+    public func chipUses(of id: FieldID) -> [FieldUse] {
+        guard let chip, let name = data.field(id: id)?.name else { return [] }
+        return (chip.numberField == id ? [.chipNumber] : []) + (FieldTokens.names(name, in: chip.allWords) ? [.chip] : [])
     }
 }
 

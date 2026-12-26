@@ -228,7 +228,7 @@ public struct FieldDraft: Sendable {
 
     // MARK: Where it's used
 
-    /// Everywhere a field is used: on the card and its magnetic stripe, and by computed fields as they are now.
+    /// Everywhere a field is used: on the card, its magnetic stripe and its chip, and by computed fields as they are now.
     public func uses(of id: FieldID) -> [FieldUse] {
         guard let field = field(id) else { return [] }
         let key = BadgeData.key(for: known[id] ?? field.name)
@@ -240,7 +240,7 @@ public struct FieldDraft: Sendable {
             default: return false
             }
         }
-        return design.layerUses(of: id) + [design.stripeUse(of: id)].compactMap(\.self) + computed.map { .field($0.name.trimmed) }
+        return design.layerUses(of: id) + [design.stripeUse(of: id)].compactMap(\.self) + design.chipUses(of: id) + computed.map { .field($0.name.trimmed) }
     }
 
     /// How many records have a value or a picture for the field.
@@ -362,6 +362,8 @@ public struct FieldDraft: Sendable {
                 design.data.records[index][id] = BadgeData.storedValue(from: typed, kind: new, context: context)
             }
         }
+        // A card's number is typed in, as it were.
+        if !new.isTyped { design.stopKeepingChipNumber(in: id) }
         guard old == .picture else { return }
         for side in design.sides {
             for layer in design[side].allLayers where layer.placeholder?.field == id {
