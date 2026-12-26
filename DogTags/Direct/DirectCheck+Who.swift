@@ -10,6 +10,7 @@ extension DirectCheck {
     static func checkWho() async {
         await checkLostOnTheWay()
         await checkFrontsLost()
+        await checkSilentForAWhile()
     }
 
     /// Whether something's said, and soon: all of it is a matter of moments here.
@@ -88,6 +89,24 @@ extension DirectCheck {
         check("the only front lost: nothing more was sent", bench.printer.jobCount == 1)
         _ = await bench.press("OK")
         check("the only front lost: it's over", await bench.isOver())
+        bench.close()
+    }
+
+    // MARK: A printer that's silent for a while
+
+    /// One that can be asked and is slow to say isn't given up on: it can get stuck later on, and the next cards would print on that one.
+    private static func checkSilentForAWhile() async {
+        let bench = Bench(DirectSamples.badge(people: 8))
+        bench.printer.cardCame = { [printer = bench.printer] in
+            if $0 == 1 { printer.isMute = true }
+            if $0 == 5 { (printer.isMute, printer.answer) = (false, "stopped jam") }
+        }
+        check("silent for four cards: then it's stuck, and it's said", await all(bench.open(), bench.print(), bench.says("A card is stuck in the printer.")), "\(bench.printer.jobCount) \(bench.words)")
+        check("silent for four cards: nothing went on top of it", bench.printer.jobCount == 5 && bench.printer.cardsOnOthers == 0, "\(bench.printer.jobCount) \(bench.printer.cardsOnOthers)")
+        (bench.printer.cardCame, bench.printer.answer) = (nil, "ready")
+        check("silent for four cards: whose it was", await soon(bench, "Look at \(PrintBench.name(4))’s card before you use it"), bench.words)
+        if bench.sheet != nil { _ = await bench.press("OK") }
+        check("silent for four cards: everybody's was sent", await bench.isOver() && fronts(bench) == Array(0..<8), "\(fronts(bench))")
         bench.close()
     }
 }

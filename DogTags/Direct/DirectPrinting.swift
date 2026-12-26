@@ -302,8 +302,8 @@ final class DirectPrinting {
     private func isWell() async -> Bool? {
         progress.goesOn = false
         defer { (progress.offersToGoOn, progress.goesOn) = (false, false) }
-        // One that has said nothing for three cards has nothing to say.
-        guard connection?.hearsAnswers != false, silences < 3 else {
+        // One that has said nothing for three cards has nothing to say. One that has said something before can get stuck later on.
+        guard connection?.hearsAnswers != false, silences < 3 || progress.hasAnswered else {
             noteSilence()
             return progress.isStopping ? nil : false
         }
@@ -333,7 +333,7 @@ final class DirectPrinting {
 
     /// Waits for the last card to come out, so whatever goes wrong with it is said too.
     private func waitForLastCard() async {
-        guard progress.hasAnswered, silences == 0, !progress.isStopping else { return }
+        guard progress.hasAnswered, !progress.isStopping else { return }
         progress.state = .finishing
         progress.goesOn = false
         _ = await wait(for: .lastCard)
