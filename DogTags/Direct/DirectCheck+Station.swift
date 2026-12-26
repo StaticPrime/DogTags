@@ -208,6 +208,15 @@ extension DirectCheck {
                                                                             wait { bench.sheet == nil || bench.words.contains("track") }, bench.sheet == nil, bench.isOver()), bench.words)
         check("nothing to write, another track: each with their own", await people("nothing to write, another track", bench) == [0, 2])
         bench.close()
+
+        // Chips that are only read for their numbers. Nothing's said to be written on them.
+        design = chipBadge(people: 2)
+        design.chip?.messages = []
+        bench = ChipBench(design, cards: deal(2, spoiled: [0: .mute], pace: .milliseconds(60)))
+        check("only read: it goes on without one", await all(bench.start(), bench.print(), wait { bench.numbers[1].isEmpty == false }), bench.words)
+        bench.flow?.progress?.stopNow()
+        check("only read: what's said is true", await bench.says("\(PrintBench.name(1))’s card had its chip read and then wasn’t printed.") && !bench.words.contains("written"), bench.words)
+        check("only read: it's over", await all(bench.press("OK"), bench.says("Badges"), bench.press("Cancel"), bench.isOver(), isClean(bench)))
         bench.close()
     }
 

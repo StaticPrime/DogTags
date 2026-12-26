@@ -199,10 +199,10 @@ extension DirectJob {
             words.append("\(isOne ? "That card" : "Those cards") came out with nothing printed on \(isOne ? "it" : "them"). Don’t give \(isOne ? "it" : "them") to anybody.")
         }
         for place in station.unprinted.sorted() {
-            words.append("\(whose(place)) had its chip written and then wasn’t printed. It comes out with nothing on it: don’t give it to anybody.")
+            words.append("\(whose(place)) had its chip \(station.writes ? "written" : "read") and then wasn’t printed. It comes out with nothing on it: don’t give it to anybody.")
         }
         if let stayed = station.stayed {
-            words.append("\(whose(stayed)) is still on the reader “\(ChipWords.name(ofReader: station.readerName))”, though it was sent to print. If that isn’t the reader in the printer, the chip that was written is another card’s: look at both before you use them.")
+            words.append("\(whose(stayed)) is still on the reader “\(ChipWords.name(ofReader: station.readerName))”, though it was sent to print. If that isn’t the reader in the printer, the chip that was \(station.writes ? "written" : "read") is another card’s: look at both before you use them.")
         }
         if station.isCardInside { words.append("There may still be a card in the printer. DogTags sees to it before it prints there again. Take it out yourself before anything else does.") }
         return words

@@ -40,6 +40,8 @@ final class DirectStation {
     private(set) var records: [BadgeRecord]
     /// Whether the chip's number is on the card or its stripe, so a card can't be made before it's been read.
     let printsNumber: Bool
+    /// Whether chips are written, and not only read for their numbers.
+    var writes: Bool { encoding.people.recipe.writes }
     /// Why people's cards couldn't be written, by their places.
     private(set) var problems: [Int: StationProblem] = [:]
     /// The cards that were written and then not printed.
@@ -275,7 +277,7 @@ final class DirectStation {
     private func encode(_ place: Int, after before: [String: Int], for printing: DirectPrinting) async throws {
         guard let reader else { throw StationProblem.noReader(shownName) }
         let record = records.indices.contains(place) ? records[place] : nil
-        printing.show(encoding.people.recipe.writes ? .writingChip : .readingChip)
+        printing.show(writes ? .writingChip : .readingChip)
         /// The card's own number, once it's been read: nothing's written to any other. The inner one is nil for a card that has none.
         var number: Data??
         for attempt in 1... {
