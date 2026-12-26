@@ -169,16 +169,26 @@ final class PrintDirectlyFlow {
         case .show: return end()
         }
         guard isOpen, let printer = model.printer, var maker = model.maker else { return showOptions() }
-        var heldBack: Set<Int> = []
-        if maker.driver.keepsTracks, model.passes.contains(where: maker.writesStripe) {
-            guard let shared = await askAboutStripes(maker, printer) else { return showOptions() }
-            maker.sharedTracks = shared.written
-            heldBack = Set(shared.gaps.map(\.place))
-        }
         model.watch.stop()
+        // Before anything's asked about it: another print could begin while the question is up, and make the answer wrong.
         guard await DirectReach.take(printer) else {
             await say("DogTags is already printing to the \(printer.name).", "Wait until that print is over, or choose another printer.")
             return showOptions()
+        }
+        var heldBack: Set<Int> = []
+        if maker.driver.keepsTracks, model.passes.contains(where: maker.writesStripe) {
+            guard let shared = await askAboutStripes(maker, printer) else {
+                DirectReach.giveBack(printer)
+                return showOptions()
+            }
+            guard DirectReach.startWriting(shared.written, to: printer, among: model.printers) else {
+                DirectReach.giveBack(printer)
+                await say("DogTags is already printing to a printer that may be this one.",
+                          "The \(printer.name) may have been found in two ways. The other print writes other tracks of the magnetic stripe, and one person’s details could come out on somebody else’s card.\n\nWait until that print is over, or choose another printer.")
+                return showOptions()
+            }
+            maker.sharedTracks = shared.written
+            heldBack = Set(shared.gaps.map(\.place))
         }
         // The Mac sleeping would leave a print half done.
         let activity = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .idleSystemSleepDisabled], reason: "Printing badges")
@@ -207,11 +217,13 @@ final class PrintDirectlyFlow {
         if !shared.gaps.isEmpty {
             guard await DirectStripes.ask(about: shared, names: names(of: records), on: window) else { return nil }
         }
-        let left = DirectStripes.leftOut(by: shared.written, in: printer, among: model.printers)
-        if !left.isEmpty {
+        while true {
+            let left = DirectStripes.leftOut(by: shared.written, in: printer, among: model.printers), prints = DirectReach.stripePrints
+            guard !left.isEmpty else { return shared }
             guard isOpen, await DirectStripes.askForRestart(of: printer, left: left, on: window) else { return nil }
+            // Another print can have written to it while that was up, by another of its names. Whether it was before or after nobody can say.
+            if prints == DirectReach.stripePrints { DirectStripes.restarted(printer) }
         }
-        return shared
     }
 
     private func names(of records: [BadgeRecord]) -> [String] {

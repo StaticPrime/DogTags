@@ -95,7 +95,28 @@ enum DirectReach {
         return true
     }
 
-    static func giveBack(_ printer: DirectPrinter) { printing.remove(printer.id) }
+    static func giveBack(_ printer: DirectPrinter) {
+        printing.remove(printer.id)
+        writing[printer.id] = nil
+    }
+
+    // MARK: Stripes on a printer that keeps them
+
+    /// The prints under way that write stripes on a printer that keeps an earlier card's tracks, by its id: which printer, and which tracks.
+    private static var writing: [String: (printer: DirectPrinter, tracks: Set<StripeTrack>)] = [:]
+    /// How many of them there have been.
+    private(set) static var stripePrints = 0
+
+    /// Notes that a print that has taken a printer is about to write these tracks on every card. False when another writes others on what may
+    /// be the same printer, found another way: their cards would come one after another, and a track of one print's on a card of the other's.
+    static func startWriting(_ tracks: Set<StripeTrack>, to printer: DirectPrinter, among printers: [DirectPrinter]) -> Bool {
+        guard !tracks.isEmpty else { return true }
+        let others = others(than: printer, among: printers)
+        guard !writing.values.contains(where: { $0.tracks != tracks && !others.contains($0.printer.id) && model(of: $0.printer) == model(of: printer) }) else { return false }
+        writing[printer.id] = (printer, tracks)
+        stripePrints += 1
+        return true
+    }
 
     // MARK: A card left inside
 

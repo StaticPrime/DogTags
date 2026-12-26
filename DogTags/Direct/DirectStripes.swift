@@ -86,11 +86,9 @@ enum DirectStripes {
         return await ask(words, goOn: rest == 0 ? nil : rest == 1 ? "Print the Other Card" : "Print the Other \(rest.formatted())", on: window)
     }
 
-    /// Asks for the printer to be turned off and on. False to stop.
+    /// Asks for the printer to be turned off and on: whether it has been. False to stop.
     static func askForRestart(of printer: DirectPrinter, left: [StripeTrack], on window: NSWindow) async -> Bool {
-        guard await ask(words(for: left, in: printer), goOn: "I’ve Turned It Off and On", isPlain: false, on: window) else { return false }
-        restarted(printer)
-        return true
+        await ask(words(for: left, in: printer), goOn: "I’ve Turned It Off and On", isPlain: false, on: window)
     }
 
     /// With nothing to go on with, there's only OK. One that isn't `isPlain` has to be pressed: Return doesn't, for whoever presses it unread.
