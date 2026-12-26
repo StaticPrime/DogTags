@@ -351,6 +351,49 @@ struct WiredConnectionTests {
         }
     }
 
+    /// A printer that lets go while the Mac sleeps isn't heard to, and the next card would go nowhere.
+    @Test func oneThatWasLeftWhileTheMacSleptIsReachedAgain() async throws {
+        let wires = [FakeWire(), FakeWire(), FakeWire()], asleep = Marks(), reached = Marks()
+        var pace = Self.brisk
+        pace.asleep = { .seconds(asleep.all.reduce(0, +)) }
+        let way = await WiredConnection.over(wires[0], pace: pace) {
+            reached.add(1)
+            return wires[reached.all.count]
+        }
+        try await way.send(job(10, 1), sent: nil)
+        try await way.send(job(10, 2), sent: nil)
+        #expect(reached.all.isEmpty && wires[0].taken.count == 20)
+        asleep.add(60)
+        try await way.send(job(10, 3), sent: nil)
+        try #require(wires[0].taken.count == 20 && wires[0].timesLetGo > 0 && wires[1].taken == job(10, 3), "it went to one that had let go")
+        try await way.send(job(10, 4), sent: nil)
+        #expect(reached.all.count == 1 && wires[1].taken.count == 20, "once is enough")
+
+        // It sleeps in the middle of a card, which the printer waits for. That it took the rest says that it's there.
+        wires[1].fill()
+        let sending = Task { try await way.send(job(1500, 5), sent: nil) }
+        #expect(await eventually { wires[1].isWaiting })
+        asleep.add(60)
+        wires[1].empty()
+        try await sending.value
+        try await way.send(job(10, 6), sent: nil)
+        #expect(reached.all.count == 1 && wires[1].taken.count == 1530)
+
+        // A question is no different.
+        wires[2].reply = { _ in Data("OK".utf8) }
+        asleep.add(60)
+        #expect(try await way.ask(Data("?".utf8), within: .seconds(5)) { _ in true } == Data("OK".utf8))
+        #expect(reached.all.count == 2 && wires[2].taken == Data("?".utf8))
+        await way.close()
+
+        // With no way to reach it again, the one there is has to do.
+        let only = FakeWire(), last = await WiredConnection.over(only, pace: pace)
+        asleep.add(60)
+        try await last.send(job(10), sent: nil)
+        #expect(only.taken == job(10))
+        await last.close()
+    }
+
     @Test func whatOneThatHungUpSaysLastIsntHeardFromTheNext() async throws {
         let first = FakeWire(), second = FakeWire(), way = await connection(first) { second }
         // It's let go of after a question that couldn't be put, and only then gives what it was still saying.

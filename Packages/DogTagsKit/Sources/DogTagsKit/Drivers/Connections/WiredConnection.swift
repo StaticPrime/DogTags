@@ -15,6 +15,11 @@ public actor WiredConnection: DirectConnection {
         public var rest: Duration = .milliseconds(100)
         /// How long a printer has to be quiet before a question, when it may still have something else to say: that isn't taken for the answer.
         public var quiet: Duration = .milliseconds(200)
+        /// How long the Mac has been asleep, all in all, since it was started.
+        public var asleep: @Sendable () -> Duration = {
+            let (all, awake) = (clock_gettime_nsec_np(CLOCK_MONOTONIC_RAW), clock_gettime_nsec_np(CLOCK_UPTIME_RAW))
+            return .nanoseconds(all > awake ? all - awake : 0)
+        }
 
         public init() {}
     }
@@ -35,6 +40,8 @@ public actor WiredConnection: DirectConnection {
     private var isBroken = false
     /// The printer hung up, or nothing more can be heard from it.
     public private(set) var hasHungUp = false
+    /// How long the Mac had been asleep, all in all, when the printer was last known to be there.
+    private var asleep: Duration
     /// Pieces taken so far, to tell a printer that's slow from one that's stopped.
     private var taken = 0
 
@@ -54,6 +61,7 @@ public actor WiredConnection: DirectConnection {
         self.wire = wire
         self.again = again
         self.pace = pace
+        asleep = pace.asleep()
         hearsAnswers = wire.hearsAnswers
     }
 
@@ -81,6 +89,8 @@ public actor WiredConnection: DirectConnection {
         try Task.checkCancellation()
         guard !data.isEmpty else { return }
         guard !isClosed, !isBroken else { throw DirectError.cutOff }
+        // One that hangs up while the Mac sleeps isn't heard to. What's sent then seems to go, and never arrives.
+        if again != nil, pace.asleep() - asleep > .seconds(1) { hasHungUp = true }
         if hasHungUp { try await reach() }
 
         let watch = watch(wire)
@@ -98,6 +108,7 @@ public actor WiredConnection: DirectConnection {
                 sent?(data.distance(from: data.startIndex, to: start))
             }
             try await endingWithTask { try await $0.drain() }
+            asleep = pace.asleep()
             if isJob { maySayMore = true }
         } catch {
             // Half a question spoils nothing, once the way is opened again.
@@ -152,6 +163,7 @@ public actor WiredConnection: DirectConnection {
             throw DirectError.cutOff
         }
         self.wire = wire
+        asleep = pace.asleep()
         unheard = Data()
         maySayMore = true
         hasHungUp = false
