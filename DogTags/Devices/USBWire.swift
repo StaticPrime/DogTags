@@ -38,6 +38,8 @@ nonisolated final class USBWire: PrinterWire, @unchecked Sendable {
     private let pipes: any USBPipes
     // Each waits on a thread of its own: a printer can take minutes over a piece.
     private let sending = DispatchQueue(label: "DogTags.usb.out"), hearing = DispatchQueue(label: "DogTags.usb.back"), asking = DispatchQueue(label: "DogTags.usb.ask")
+    /// Whether the printer has taken some of a job and not all of it. Only `sending` looks at it.
+    private var isMidJob = false
     private let lock = NSLock()
     private var isGone = false
     /// Held while the pipes are closed, and while waits on them are ended: one never happens during the other.
@@ -60,20 +62,25 @@ nonisolated final class USBWire: PrinterWire, @unchecked Sendable {
             for _ in 0..<Self.mostStops {
                 guard !hasLetGo else { return .cutOff }
                 let result = piece.withUnsafeBytes { $0.isEmpty ? kIOReturnSuccess : pipes.write($0) }
-                if result == kIOReturnSuccess { return nil }
-                // How much of the piece had gone isn't told. When it's none, as when a printer stops before it takes any, sending it again
-                // is right; otherwise the card was spoiled already.
+                if result == kIOReturnSuccess {
+                    isMidJob = true
+                    return nil
+                }
+                // How much of the piece had gone isn't told. At the start of a job it's none: the pipe was left stopped by what went before.
+                // In the middle it can be some, and sending that twice would move the rest of the picture and leave bytes over, which the
+                // printer would take for commands. So the card's given up on, and the pipe left in order for the next.
                 guard result == USBTrouble.stopped, !hasLetGo, pipes.clear(.out) == kIOReturnSuccess else {
                     return USBTrouble.error(result, isPluggedIn: pipes.isPluggedIn())
                 }
+                if isMidJob { break }
             }
             return .cutOff
         }
         if let failure { throw failure }
     }
 
-    /// Whatever has been taken over USB is in the printer already.
-    func drain() async throws {}
+    /// Whatever has been taken over USB is in the printer already, so this only ends the job.
+    func drain() async throws { await on(sending) { [self] in isMidJob = false } }
 
     func read() async throws -> Data? {
         guard hearsAnswers else { return nil }

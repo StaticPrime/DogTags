@@ -86,10 +86,21 @@ enum DevicesCheck {
         var pipes = Support.Pipes(), way = await plug(pipes)
         pipes.stop(out: 2, back: 1)
         check("a stalled printer is set going again", await Support.outcome { try await way.send(job, sent: nil) }.error == nil && pipes.taken == Support.Taken(job))
+        pipes.stop(out: 2)
+        check("also at the start of the next job", await Support.outcome { try await way.send(job, sent: nil) }.error == nil && pipes.taken == Support.Taken(job, job))
         pipes.stop(out: 100)
         let stalled = await Support.outcome { try await way.send(job, sent: nil) }
         check("one that keeps stalling is given up on", stalled.error as? DirectError == .cutOff && stalled.seconds < 1 * Support.slack, "\(stalled)")
         check("and given back", await isLetGo(way, pipes))
+
+        // It stops with half of a piece in it. Nobody's told how much it took.
+        pipes = Support.Pipes()
+        way = await plug(pipes)
+        pipes.stopHalfway(after: 100_000)
+        let halved = await Support.outcome { try await way.send(job, sent: nil) }
+        check("one that stalls partway through a piece isn't given it twice", halved.error as? DirectError == .cutOff && pipes.taken.bytes < 100_000 + 2 * USBWire.piece, "\(halved) \(pipes.taken.bytes)")
+        check("and that card isn't called sent", halved.error != nil)
+        check("and the printer's given back", await isLetGo(way, pipes))
 
         // Out of cards: far longer than a printer that's gone is given.
         pipes = Support.Pipes()

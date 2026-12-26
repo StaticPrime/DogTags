@@ -89,7 +89,11 @@ enum DevicesCheckSupport {
         private var printer: VirtualPrinter?
         private var said: [Data] = [], repeats = 0
         private var stopsOut = 0, stopsBack = 0, isStopped = false
+        /// It stops the pipe once it has this much, after it took half of the piece it was given.
+        private var halfway: Int?
         private var aborts = 0, waits = 0, writes = 0
+        /// How long it takes from asking for what it says to waiting for it, and whether somebody is in between.
+        private var hesitation: TimeInterval = 0, isHesitating = false
         private var bytes = 0, hash = SHA256(), largest = 0
         private var wasClosed = 0, wasUsedAfter = false, wasClosedInUse = false
         /// The printer goes into this state once it has this much.
@@ -115,6 +119,9 @@ enum DevicesCheckSupport {
         func say(_ data: Data, times: Int = 1) { change { said = [data]; repeats = times } }
         func say(_ all: [Data]) { change { said += all; repeats = 1 } }
         func stop(out: Int = 0, back: Int = 0) { change { (stopsOut, stopsBack) = (out, back) } }
+        func stopHalfway(after bytes: Int) { change { halfway = bytes } }
+        func hesitate(_ seconds: TimeInterval) { change { hesitation = seconds } }
+        var isAboutToWait: Bool { change { isHesitating } }
         func slow(_ seconds: TimeInterval) { change { pause = seconds } }
         var taken: Taken { change { Taken(bytes: bytes, hash: hash.finalize()) } }
         var largestPiece: Int { change { largest } }
@@ -157,17 +164,28 @@ enum DevicesCheckSupport {
                 let result = wait { state == .taking }
                 writes -= 1
                 guard result == kIOReturnSuccess else { return result }
-                let data = Data(piece)
+                let isCut = halfway.map { bytes >= $0 } ?? false
+                let data = Data(piece.prefix(isCut ? piece.count / 2 : piece.count))
                 hash.update(data: data)
                 (bytes, largest) = (bytes + data.count, max(largest, data.count))
                 if let answer = printer?.take(data).answer, !answer.isEmpty { (said, repeats) = (said + [answer], 1) }
                 if let turn, bytes >= turn.after { (state, self.turn) = (turn.to, nil) }
+                if isCut {
+                    (halfway, isStopped) = (nil, true)
+                    return USBTrouble.stopped
+                }
                 return kIOReturnSuccess
             }
         }
 
         func read(into buffer: UnsafeMutableRawBufferPointer) -> (result: IOReturn, count: Int) {
-            change {
+            let rest = change { () -> TimeInterval in
+                isHesitating = hesitation > 0
+                return hesitation
+            }
+            if rest > 0 { Thread.sleep(forTimeInterval: rest) }
+            return change {
+                isHesitating = false
                 guard enter() else { return (kIOReturnNotOpen, 0) }
                 if stopsBack > 0 {
                     stopsBack -= 1
