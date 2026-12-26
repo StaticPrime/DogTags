@@ -214,6 +214,16 @@ import Testing
         #expect(messages([named("Seal", P.box(.black, frame, .uv))]) == ["“Seal” is for a UV panel, which this printer can’t print, so it’s left out."])
     }
 
+    /// On a printer that doesn't turn cards, the back still has a clear coat of its own to be right about.
+    @Test func eachSidesOwnClearCoat() {
+        var design = RenderProbe.design([P.box(red, frame, .color)])
+        design.back = design.front
+        func bare(_ front: String, _ back: String) -> [SideKind?] {
+            design.advice(for: printer(backCoat: true).profile, choices: PrinterChoices([.frontCoat: front, .backCoat: back])).filter { $0.kind == .ribbonLacks(.overlay) }.map(\.side)
+        }
+        #expect(bare("none", "all") == [.front] && bare("all", "none") == [.back] && bare("none", "none") == [.front, .back] && bare("all", "all") == [])
+    }
+
     @Test func aClearCoatOnTheStripe() {
         let all = named("All", P.box(.black, CGRect(x: 0, y: 0, width: 85.6, height: 54), .overlayMask))
         #expect(messages([all], zones: [.magneticStripe]) == ["“All” covers the magnetic stripe, which has to stay clean to be read."])

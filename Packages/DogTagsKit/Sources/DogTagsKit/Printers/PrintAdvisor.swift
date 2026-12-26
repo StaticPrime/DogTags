@@ -122,9 +122,10 @@ struct PrintAdvisor {
         }
     }
 
-    /// The panels a side is printed with. A printer that doesn't turn cards over prints both sides as fronts.
+    /// The panels a side is printed with. A printer that doesn't turn cards over prints both sides as fronts, though with a driver of DogTags'
+    /// own, each with the clear coat chosen for it.
     private func ribbon(for side: SideKind) -> Set<Panel>? {
-        plan.map { turnsCards ? $0.panels(on: side) : $0.front }
+        plan.map { turnsCards || $0.shapes != nil ? $0.panels(on: side) : $0.front }
     }
 
     private func ribbon(_ parts: [Part], _ side: SideKind) -> [PrintAdvice] {
