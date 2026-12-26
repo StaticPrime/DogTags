@@ -686,7 +686,12 @@ extension DirectPrinting {
     }
 
     /// How the printer is; nil while it can't be reached, which is said.
-    func look() async -> DirectStatus? { await ask() }
+    func look() async -> DirectStatus? {
+        let status = await ask()
+        // Whatever it had stopped for is over, so what it's sent from here on is as good as any.
+        if status?.state == .ready { (isStopped, sentAnyway) = (false, []) }
+        return status
+    }
 
     func show(_ state: DirectProgress.State) {
         progress.offersToGoOn = false

@@ -407,6 +407,13 @@ extension DirectCheck {
         check("stuck without a word: somebody looks before the next", await all(bench.says("Look for a card in the printer."), bench.printer.timesEmptied <= 1, bench.press("It’s Empty")), what(bench))
         check("stuck without a word: that card is to be looked at", await all(bench.says("Look at \(PrintBench.name(0))’s card before you use it"), bench.press("OK"), bench.isOver(), people("stuck without a word", bench) == [0, 1], isClean(bench)), what(bench))
         bench.close()
+        // It still says it had no cards, and then that all's well.
+        bench = ChipBench(chipBadge(people: 1), cards: deal(1))
+        (bench.printer.atWork, bench.printer.condition) = (.milliseconds(2_500), .noCards)
+        bench.printer.cardCalled = { [weak bench] in bench?.printer.condition = .ready }
+        check("well after going on: nothing's to be looked at", await all(bench.start(), bench.print(), bench.press("Go On Anyway"), bench.isOver(), people("well after going on", bench) == [0]), what(bench))
+        bench.close()
+
         // Cut off while a card that's written prints: it can come out all the same, so its number is kept.
         bench = ChipBench(chipBadge(people: 3), cards: deal(4))
         bench.printer.gate.cutOff(2)
