@@ -44,12 +44,15 @@ public struct DirectCard: Sendable {
     /// The tracks as they're to be written, with a person's details in them; nil to leave the stripe alone.
     public var stripe: MagneticStripe?
     public var copies: Int
+    /// `DirectStatus.setup` from the printer it goes to, as it was; empty when it hasn't said.
+    public var setup: [String: String]
 
-    public init(front: CardPanels? = nil, back: CardPanels? = nil, stripe: MagneticStripe? = nil, copies: Int = 1) {
+    public init(front: CardPanels? = nil, back: CardPanels? = nil, stripe: MagneticStripe? = nil, copies: Int = 1, setup: [String: String] = [:]) {
         self.front = front
         self.back = back
         self.stripe = stripe
         self.copies = copies
+        self.setup = setup
     }
 }
 
@@ -91,12 +94,16 @@ public struct DirectStatus: Hashable, Sendable {
     public var cardsLeft: Int?
     /// What its own program calls itself, for Printer Doctor.
     public var firmware: String?
+    /// How this one printer is set up, in its driver's own words, for `DirectCard.setup`: where its print head sits, say, so the picture
+    /// isn't printed to one side.
+    public var setup: [String: String]
 
-    public init(_ state: State = .unknown, ribbon: String? = nil, cardsLeft: Int? = nil, firmware: String? = nil) {
+    public init(_ state: State = .unknown, ribbon: String? = nil, cardsLeft: Int? = nil, firmware: String? = nil, setup: [String: String] = [:]) {
         self.state = state
         self.ribbon = ribbon
         self.cardsLeft = cardsLeft
         self.firmware = firmware
+        self.setup = setup
     }
 }
 

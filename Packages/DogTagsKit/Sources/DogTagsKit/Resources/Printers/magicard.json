@@ -223,106 +223,658 @@
       ]
     }
   ],
+  "direct": [
+    {
+      "id": "enduro",
+      "name": "DogTags for Enduro",
+      "language": "magicard",
+      "evidence": "driver",
+      "settings": [
+        {
+          "role": "ribbon",
+          "keyword": "ribbon",
+          "choices": [
+            { "id": "color", "title": "Color, black and clear coat (YMCKO or YMCKOK)", "front": ["color", "resinBlack", "overlay"], "back": ["color", "resinBlack", "overlay"] },
+            { "id": "black", "title": "Black (K)", "front": ["resinBlack"], "back": ["resinBlack"] },
+            { "id": "black-coat", "title": "Black and clear coat (KO)", "front": ["resinBlack", "overlay"], "back": ["resinBlack", "overlay"] }
+          ]
+        },
+        {
+          "role": "backColors",
+          "keyword": "back-colors",
+          "choices": [
+            { "id": "black", "title": "Black only", "back": ["resinBlack"] },
+            { "id": "black-coat", "title": "Black and clear coat", "back": ["resinBlack", "overlay"] },
+            { "id": "color", "title": "Color, black and clear coat", "back": ["color", "resinBlack", "overlay"] }
+          ]
+        },
+        {
+          "role": "black",
+          "keyword": "black",
+          "choices": [
+            { "id": "resin", "title": "Resin only", "black": "resinOnly" },
+            { "id": "color", "title": "Color only", "black": "color" }
+          ]
+        },
+        {
+          "role": "frontCoat",
+          "keyword": "front-coat",
+          "choices": [
+            { "id": "whole", "title": "Whole card", "bare": [] },
+            { "id": "stripe", "title": "All but the magnetic stripe", "bare": ["magneticStripe"] },
+            { "id": "wide-stripe", "title": "All but a wide magnetic stripe", "bare": ["magneticStripe"] },
+            { "id": "chip", "title": "All but the chip", "bare": ["chip"] },
+            { "id": "large-chip", "title": "All but a large chip", "bare": ["chip"] },
+            { "id": "none", "title": "None", "bare": ["everything"] }
+          ]
+        },
+        {
+          "role": "backCoat",
+          "keyword": "back-coat",
+          "choices": [
+            { "id": "whole", "title": "Whole card", "bare": [] },
+            { "id": "stripe", "title": "All but the magnetic stripe", "bare": ["magneticStripe"] },
+            { "id": "wide-stripe", "title": "All but a wide magnetic stripe", "bare": ["magneticStripe"] },
+            { "id": "none", "title": "None", "bare": ["everything"] }
+          ]
+        },
+        {
+          "role": "watermark",
+          "keyword": "watermark",
+          "choices": [
+            { "id": "none", "title": "None" },
+            { "id": "key", "title": "HoloKote, UltraSecure Key" },
+            { "id": "rings", "title": "HoloKote, Interlocking Rings" },
+            { "id": "globe", "title": "HoloKote, Globe" },
+            { "id": "waves", "title": "HoloKote, Waves" }
+          ]
+        },
+        {
+          "role": "quality",
+          "keyword": "quality",
+          "choices": [
+            { "id": "normal", "title": "Normal" },
+            { "id": "best", "title": "Best black" },
+            { "id": "fast", "title": "Faster" }
+          ]
+        }
+      ],
+      "notes": [
+        "Colors are sent as they are, so they can come out different from the maker’s own driver’s.",
+        "The clear coat can only leave out a stripe or a chip, so clear coat artwork isn’t printed."
+      ]
+    },
+    {
+      "id": "enduro-plain",
+      "name": "DogTags for Enduro (other names)",
+      "language": "magicard",
+      "evidence": "driver",
+      "settings": [
+        {
+          "role": "ribbon",
+          "keyword": "ribbon",
+          "choices": [
+            { "id": "color", "title": "Color, black and clear coat (YMCKO or YMCKOK)", "front": ["color", "resinBlack", "overlay"], "back": ["color", "resinBlack", "overlay"] },
+            { "id": "black", "title": "Black (K)", "front": ["resinBlack"], "back": ["resinBlack"] },
+            { "id": "black-coat", "title": "Black and clear coat (KO)", "front": ["resinBlack", "overlay"], "back": ["resinBlack", "overlay"] }
+          ]
+        },
+        {
+          "role": "backColors",
+          "keyword": "back-colors",
+          "choices": [
+            { "id": "black", "title": "Black only", "back": ["resinBlack"] },
+            { "id": "black-coat", "title": "Black and clear coat", "back": ["resinBlack", "overlay"] },
+            { "id": "color", "title": "Color, black and clear coat", "back": ["color", "resinBlack", "overlay"] }
+          ]
+        },
+        {
+          "role": "black",
+          "keyword": "black",
+          "choices": [
+            { "id": "resin", "title": "Resin only", "black": "resinOnly" },
+            { "id": "color", "title": "Color only", "black": "color" }
+          ]
+        },
+        {
+          "role": "frontCoat",
+          "keyword": "front-coat",
+          "choices": [
+            { "id": "whole", "title": "Whole card", "bare": [] },
+            { "id": "stripe", "title": "All but the magnetic stripe", "bare": ["magneticStripe"] },
+            { "id": "wide-stripe", "title": "All but a wide magnetic stripe", "bare": ["magneticStripe"] },
+            { "id": "chip", "title": "All but the chip", "bare": ["chip"] },
+            { "id": "large-chip", "title": "All but a large chip", "bare": ["chip"] },
+            { "id": "none", "title": "None", "bare": ["everything"] }
+          ]
+        },
+        {
+          "role": "backCoat",
+          "keyword": "back-coat",
+          "choices": [
+            { "id": "whole", "title": "Whole card", "bare": [] },
+            { "id": "stripe", "title": "All but the magnetic stripe", "bare": ["magneticStripe"] },
+            { "id": "wide-stripe", "title": "All but a wide magnetic stripe", "bare": ["magneticStripe"] },
+            { "id": "none", "title": "None", "bare": ["everything"] }
+          ]
+        },
+        {
+          "role": "quality",
+          "keyword": "quality",
+          "choices": [
+            { "id": "normal", "title": "Normal" },
+            { "id": "best", "title": "Best black" },
+            { "id": "fast", "title": "Faster" }
+          ]
+        }
+      ],
+      "notes": [
+        "Colors are sent as they are, so they can come out different from the maker’s own driver’s.",
+        "The clear coat can only leave out a stripe or a chip, so clear coat artwork isn’t printed.",
+        "This printer has its own HoloKote patterns, which DogTags doesn’t offer."
+      ]
+    },
+    {
+      "id": "rio-pro",
+      "name": "DogTags for Rio Pro",
+      "language": "magicard",
+      "evidence": "driver",
+      "settings": [
+        {
+          "role": "ribbon",
+          "keyword": "ribbon",
+          "choices": [
+            { "id": "color", "title": "Color, black and clear coat (YMCKO or YMCKOK)", "front": ["color", "resinBlack", "overlay"], "back": ["color", "resinBlack", "overlay"] },
+            { "id": "black", "title": "Black (K)", "front": ["resinBlack"], "back": ["resinBlack"] },
+            { "id": "black-coat", "title": "Black and clear coat (KO)", "front": ["resinBlack", "overlay"], "back": ["resinBlack", "overlay"] }
+          ]
+        },
+        {
+          "role": "backColors",
+          "keyword": "back-colors",
+          "choices": [
+            { "id": "black", "title": "Black only", "back": ["resinBlack"] },
+            { "id": "black-coat", "title": "Black and clear coat", "back": ["resinBlack", "overlay"] },
+            { "id": "color", "title": "Color, black and clear coat", "back": ["color", "resinBlack", "overlay"] }
+          ]
+        },
+        {
+          "role": "black",
+          "keyword": "black",
+          "choices": [
+            { "id": "resin", "title": "Resin only", "black": "resinOnly" },
+            { "id": "color", "title": "Color only", "black": "color" }
+          ]
+        },
+        {
+          "role": "frontCoat",
+          "keyword": "front-coat",
+          "choices": [
+            { "id": "whole", "title": "Whole card", "bare": [] },
+            { "id": "stripe", "title": "All but the magnetic stripe", "bare": ["magneticStripe"] },
+            { "id": "wide-stripe", "title": "All but a wide magnetic stripe", "bare": ["magneticStripe"] },
+            { "id": "chip", "title": "All but the chip", "bare": ["chip"] },
+            { "id": "large-chip", "title": "All but a large chip", "bare": ["chip"] },
+            { "id": "none", "title": "None", "bare": ["everything"] }
+          ]
+        },
+        {
+          "role": "backCoat",
+          "keyword": "back-coat",
+          "choices": [
+            { "id": "whole", "title": "Whole card", "bare": [] },
+            { "id": "stripe", "title": "All but the magnetic stripe", "bare": ["magneticStripe"] },
+            { "id": "wide-stripe", "title": "All but a wide magnetic stripe", "bare": ["magneticStripe"] },
+            { "id": "none", "title": "None", "bare": ["everything"] }
+          ]
+        },
+        {
+          "role": "watermark",
+          "keyword": "watermark",
+          "choices": [
+            { "id": "none", "title": "None" },
+            { "id": "key", "title": "HoloKote, UltraSecure Key" },
+            { "id": "rings", "title": "HoloKote, Interlocking Rings" },
+            { "id": "globe", "title": "HoloKote, Globe" },
+            { "id": "cubes", "title": "HoloKote, Cubes" },
+            { "id": "flex", "title": "HoloKote Flex" }
+          ]
+        },
+        {
+          "role": "quality",
+          "keyword": "quality",
+          "choices": [
+            { "id": "normal", "title": "Best color" },
+            { "id": "fast", "title": "Faster" }
+          ]
+        }
+      ],
+      "notes": [
+        "Colors are sent as they are, so they can come out different from the maker’s own driver’s.",
+        "The clear coat can only leave out a stripe or a chip, so clear coat artwork isn’t printed."
+      ]
+    },
+    {
+      "id": "rio-pro-plain",
+      "name": "DogTags for Rio Pro (other names)",
+      "language": "magicard",
+      "evidence": "driver",
+      "settings": [
+        {
+          "role": "ribbon",
+          "keyword": "ribbon",
+          "choices": [
+            { "id": "color", "title": "Color, black and clear coat (YMCKO or YMCKOK)", "front": ["color", "resinBlack", "overlay"], "back": ["color", "resinBlack", "overlay"] },
+            { "id": "black", "title": "Black (K)", "front": ["resinBlack"], "back": ["resinBlack"] },
+            { "id": "black-coat", "title": "Black and clear coat (KO)", "front": ["resinBlack", "overlay"], "back": ["resinBlack", "overlay"] }
+          ]
+        },
+        {
+          "role": "backColors",
+          "keyword": "back-colors",
+          "choices": [
+            { "id": "black", "title": "Black only", "back": ["resinBlack"] },
+            { "id": "black-coat", "title": "Black and clear coat", "back": ["resinBlack", "overlay"] },
+            { "id": "color", "title": "Color, black and clear coat", "back": ["color", "resinBlack", "overlay"] }
+          ]
+        },
+        {
+          "role": "black",
+          "keyword": "black",
+          "choices": [
+            { "id": "resin", "title": "Resin only", "black": "resinOnly" },
+            { "id": "color", "title": "Color only", "black": "color" }
+          ]
+        },
+        {
+          "role": "frontCoat",
+          "keyword": "front-coat",
+          "choices": [
+            { "id": "whole", "title": "Whole card", "bare": [] },
+            { "id": "stripe", "title": "All but the magnetic stripe", "bare": ["magneticStripe"] },
+            { "id": "wide-stripe", "title": "All but a wide magnetic stripe", "bare": ["magneticStripe"] },
+            { "id": "chip", "title": "All but the chip", "bare": ["chip"] },
+            { "id": "large-chip", "title": "All but a large chip", "bare": ["chip"] },
+            { "id": "none", "title": "None", "bare": ["everything"] }
+          ]
+        },
+        {
+          "role": "backCoat",
+          "keyword": "back-coat",
+          "choices": [
+            { "id": "whole", "title": "Whole card", "bare": [] },
+            { "id": "stripe", "title": "All but the magnetic stripe", "bare": ["magneticStripe"] },
+            { "id": "wide-stripe", "title": "All but a wide magnetic stripe", "bare": ["magneticStripe"] },
+            { "id": "none", "title": "None", "bare": ["everything"] }
+          ]
+        },
+        {
+          "role": "quality",
+          "keyword": "quality",
+          "choices": [
+            { "id": "normal", "title": "Best color" },
+            { "id": "fast", "title": "Faster" }
+          ]
+        }
+      ],
+      "notes": [
+        "Colors are sent as they are, so they can come out different from the maker’s own driver’s.",
+        "The clear coat can only leave out a stripe or a chip, so clear coat artwork isn’t printed.",
+        "This printer has its own HoloKote patterns, which DogTags doesn’t offer."
+      ]
+    },
+    {
+      "id": "slots-10",
+      "name": "DogTags for the 360 and 600 families",
+      "language": "magicard",
+      "evidence": "driver",
+      "settings": [
+        {
+          "role": "ribbon",
+          "keyword": "ribbon",
+          "choices": [
+            { "id": "color", "title": "Color, black and clear coat (YMCKO or YMCKOK)", "front": ["color", "resinBlack", "overlay"], "back": ["color", "resinBlack", "overlay"] },
+            { "id": "black", "title": "Black (K)", "front": ["resinBlack"], "back": ["resinBlack"] },
+            { "id": "black-coat", "title": "Black and clear coat (KO)", "front": ["resinBlack", "overlay"], "back": ["resinBlack", "overlay"] }
+          ]
+        },
+        {
+          "role": "backColors",
+          "keyword": "back-colors",
+          "choices": [
+            { "id": "black", "title": "Black only", "back": ["resinBlack"] },
+            { "id": "black-coat", "title": "Black and clear coat", "back": ["resinBlack", "overlay"] },
+            { "id": "color", "title": "Color, black and clear coat", "back": ["color", "resinBlack", "overlay"] }
+          ]
+        },
+        {
+          "role": "black",
+          "keyword": "black",
+          "choices": [
+            { "id": "resin", "title": "Resin only", "black": "resinOnly" },
+            { "id": "color", "title": "Color only", "black": "color" }
+          ]
+        },
+        {
+          "role": "frontCoat",
+          "keyword": "front-coat",
+          "choices": [
+            { "id": "whole", "title": "Whole card", "bare": [] },
+            { "id": "stripe", "title": "All but the magnetic stripe", "bare": ["magneticStripe"] },
+            { "id": "wide-stripe", "title": "All but a wide magnetic stripe", "bare": ["magneticStripe"] },
+            { "id": "chip", "title": "All but the chip", "bare": ["chip"] },
+            { "id": "large-chip", "title": "All but a large chip", "bare": ["chip"] },
+            { "id": "none", "title": "None", "bare": ["everything"] }
+          ]
+        },
+        {
+          "role": "backCoat",
+          "keyword": "back-coat",
+          "choices": [
+            { "id": "whole", "title": "Whole card", "bare": [] },
+            { "id": "stripe", "title": "All but the magnetic stripe", "bare": ["magneticStripe"] },
+            { "id": "wide-stripe", "title": "All but a wide magnetic stripe", "bare": ["magneticStripe"] },
+            { "id": "none", "title": "None", "bare": ["everything"] }
+          ]
+        },
+        {
+          "role": "watermark",
+          "keyword": "watermark",
+          "choices": [
+            { "id": "none", "title": "None" },
+            { "id": "slot-1", "title": "HoloKote, Slot 1" },
+            { "id": "slot-2", "title": "HoloKote, Slot 2" },
+            { "id": "slot-3", "title": "HoloKote, Slot 3" },
+            { "id": "slot-4", "title": "HoloKote, Slot 4" },
+            { "id": "slot-5", "title": "HoloKote, Slot 5" },
+            { "id": "slot-6", "title": "HoloKote, Slot 6" },
+            { "id": "slot-7", "title": "HoloKote, Slot 7" },
+            { "id": "slot-8", "title": "HoloKote, Slot 8" },
+            { "id": "slot-9", "title": "HoloKote, Slot 9" },
+            { "id": "slot-10", "title": "HoloKote, Slot 10" }
+          ]
+        },
+        {
+          "role": "quality",
+          "keyword": "quality",
+          "choices": [
+            { "id": "normal", "title": "Best color" },
+            { "id": "best", "title": "Best color and black" },
+            { "id": "fast", "title": "Faster" }
+          ]
+        }
+      ],
+      "notes": [
+        "Colors are sent as they are, so they can come out different from the maker’s own driver’s.",
+        "The clear coat can only leave out a stripe or a chip, so clear coat artwork isn’t printed.",
+        "HoloKote slots are set up on the printer, and DogTags can’t see what’s in them.",
+        "This printer can’t tell DogTags how it is, so look at it when something seems wrong."
+      ]
+    },
+    {
+      "id": "slots-4",
+      "name": "DogTags for the 100 family",
+      "language": "magicard",
+      "evidence": "driver",
+      "settings": [
+        {
+          "role": "ribbon",
+          "keyword": "ribbon",
+          "choices": [
+            { "id": "color", "title": "Color, black and clear coat (YMCKO or YMCKOK)", "front": ["color", "resinBlack", "overlay"], "back": ["color", "resinBlack", "overlay"] },
+            { "id": "black", "title": "Black (K)", "front": ["resinBlack"], "back": ["resinBlack"] },
+            { "id": "black-coat", "title": "Black and clear coat (KO)", "front": ["resinBlack", "overlay"], "back": ["resinBlack", "overlay"] }
+          ]
+        },
+        {
+          "role": "backColors",
+          "keyword": "back-colors",
+          "choices": [
+            { "id": "black", "title": "Black only", "back": ["resinBlack"] },
+            { "id": "black-coat", "title": "Black and clear coat", "back": ["resinBlack", "overlay"] },
+            { "id": "color", "title": "Color, black and clear coat", "back": ["color", "resinBlack", "overlay"] }
+          ]
+        },
+        {
+          "role": "black",
+          "keyword": "black",
+          "choices": [
+            { "id": "resin", "title": "Resin only", "black": "resinOnly" },
+            { "id": "color", "title": "Color only", "black": "color" }
+          ]
+        },
+        {
+          "role": "frontCoat",
+          "keyword": "front-coat",
+          "choices": [
+            { "id": "whole", "title": "Whole card", "bare": [] },
+            { "id": "stripe", "title": "All but the magnetic stripe", "bare": ["magneticStripe"] },
+            { "id": "wide-stripe", "title": "All but a wide magnetic stripe", "bare": ["magneticStripe"] },
+            { "id": "chip", "title": "All but the chip", "bare": ["chip"] },
+            { "id": "large-chip", "title": "All but a large chip", "bare": ["chip"] },
+            { "id": "none", "title": "None", "bare": ["everything"] }
+          ]
+        },
+        {
+          "role": "backCoat",
+          "keyword": "back-coat",
+          "choices": [
+            { "id": "whole", "title": "Whole card", "bare": [] },
+            { "id": "stripe", "title": "All but the magnetic stripe", "bare": ["magneticStripe"] },
+            { "id": "wide-stripe", "title": "All but a wide magnetic stripe", "bare": ["magneticStripe"] },
+            { "id": "none", "title": "None", "bare": ["everything"] }
+          ]
+        },
+        {
+          "role": "watermark",
+          "keyword": "watermark",
+          "choices": [
+            { "id": "none", "title": "None" },
+            { "id": "slot-1", "title": "HoloKote, Slot 1" },
+            { "id": "slot-2", "title": "HoloKote, Slot 2" },
+            { "id": "slot-3", "title": "HoloKote, Slot 3" },
+            { "id": "slot-4", "title": "HoloKote, Slot 4" }
+          ]
+        },
+        {
+          "role": "quality",
+          "keyword": "quality",
+          "choices": [
+            { "id": "normal", "title": "Best color" },
+            { "id": "best", "title": "Best color and black" },
+            { "id": "fast", "title": "Faster" }
+          ]
+        }
+      ],
+      "notes": [
+        "Colors are sent as they are, so they can come out different from the maker’s own driver’s.",
+        "The clear coat can only leave out a stripe or a chip, so clear coat artwork isn’t printed.",
+        "HoloKote slots are set up on the printer, and DogTags can’t see what’s in them.",
+        "This printer can’t tell DogTags how it is, so look at it when something seems wrong."
+      ]
+    },
+    {
+      "id": "slots-3",
+      "name": "DogTags for the 300 family",
+      "language": "magicard",
+      "evidence": "driver",
+      "settings": [
+        {
+          "role": "ribbon",
+          "keyword": "ribbon",
+          "choices": [
+            { "id": "color", "title": "Color, black and clear coat (YMCKO or YMCKOK)", "front": ["color", "resinBlack", "overlay"], "back": ["color", "resinBlack", "overlay"] },
+            { "id": "black", "title": "Black (K)", "front": ["resinBlack"], "back": ["resinBlack"] },
+            { "id": "black-coat", "title": "Black and clear coat (KO)", "front": ["resinBlack", "overlay"], "back": ["resinBlack", "overlay"] }
+          ]
+        },
+        {
+          "role": "backColors",
+          "keyword": "back-colors",
+          "choices": [
+            { "id": "black", "title": "Black only", "back": ["resinBlack"] },
+            { "id": "black-coat", "title": "Black and clear coat", "back": ["resinBlack", "overlay"] },
+            { "id": "color", "title": "Color, black and clear coat", "back": ["color", "resinBlack", "overlay"] }
+          ]
+        },
+        {
+          "role": "black",
+          "keyword": "black",
+          "choices": [
+            { "id": "resin", "title": "Resin only", "black": "resinOnly" },
+            { "id": "color", "title": "Color only", "black": "color" }
+          ]
+        },
+        {
+          "role": "frontCoat",
+          "keyword": "front-coat",
+          "choices": [
+            { "id": "whole", "title": "Whole card", "bare": [] },
+            { "id": "stripe", "title": "All but the magnetic stripe", "bare": ["magneticStripe"] },
+            { "id": "wide-stripe", "title": "All but a wide magnetic stripe", "bare": ["magneticStripe"] },
+            { "id": "chip", "title": "All but the chip", "bare": ["chip"] },
+            { "id": "large-chip", "title": "All but a large chip", "bare": ["chip"] },
+            { "id": "none", "title": "None", "bare": ["everything"] }
+          ]
+        },
+        {
+          "role": "backCoat",
+          "keyword": "back-coat",
+          "choices": [
+            { "id": "whole", "title": "Whole card", "bare": [] },
+            { "id": "stripe", "title": "All but the magnetic stripe", "bare": ["magneticStripe"] },
+            { "id": "wide-stripe", "title": "All but a wide magnetic stripe", "bare": ["magneticStripe"] },
+            { "id": "none", "title": "None", "bare": ["everything"] }
+          ]
+        },
+        {
+          "role": "watermark",
+          "keyword": "watermark",
+          "choices": [
+            { "id": "none", "title": "None" },
+            { "id": "slot-1", "title": "HoloKote, Slot 1" },
+            { "id": "slot-2", "title": "HoloKote, Slot 2" },
+            { "id": "slot-3", "title": "HoloKote, Slot 3" }
+          ]
+        },
+        {
+          "role": "quality",
+          "keyword": "quality",
+          "choices": [
+            { "id": "normal", "title": "Best color" },
+            { "id": "best", "title": "Best color and black" },
+            { "id": "fast", "title": "Faster" }
+          ]
+        }
+      ],
+      "notes": [
+        "Colors are sent as they are, so they can come out different from the maker’s own driver’s.",
+        "The clear coat can only leave out a stripe or a chip, so clear coat artwork isn’t printed.",
+        "HoloKote slots are set up on the printer, and DogTags can’t see what’s in them.",
+        "This printer can’t tell DogTags how it is, so look at it when something seems wrong."
+      ]
+    }
+  ],
   "models": [
-    { "id": "enduro", "name": "Enduro", "matches": ["Enduro"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra", "evidence": "driver" },
-    { "id": "enduro-neo", "name": "Enduro NEO", "matches": ["Enduro NEO"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra", "evidence": "driver" },
-    { "id": "enduro-plus", "name": "Enduro+", "matches": ["Enduro+"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra", "evidence": "driver" },
-    { "id": "enduro3e", "name": "Enduro3E", "matches": ["Enduro3E"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra", "evidence": "driver" },
-    { "id": "enduro3e-le", "name": "Enduro3E LE", "matches": ["Enduro3E LE"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra", "evidence": "driver" },
+    { "id": "enduro", "name": "Enduro", "matches": ["Enduro"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra", "direct": { "driver": "enduro", "writesStripe": true, "evidence": "driver" }, "evidence": "driver" },
+    { "id": "enduro-neo", "name": "Enduro NEO", "matches": ["Enduro NEO"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra", "direct": { "driver": "enduro", "writesStripe": true, "evidence": "driver" }, "evidence": "driver" },
+    { "id": "enduro-plus", "name": "Enduro+", "matches": ["Enduro+"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra", "direct": { "driver": "enduro", "writesStripe": true, "evidence": "driver" }, "evidence": "driver" },
+    { "id": "enduro3e", "name": "Enduro3E", "matches": ["Enduro3E"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra", "direct": { "driver": "enduro", "writesStripe": true, "evidence": "driver" }, "evidence": "driver" },
+    { "id": "enduro3e-le", "name": "Enduro3E LE", "matches": ["Enduro3E LE"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra", "direct": { "driver": "enduro", "writesStripe": true, "evidence": "driver" }, "evidence": "driver" },
     { "id": "helix", "name": "Helix", "matches": ["Helix"], "method": "retransfer", "sidesVary": true, "driver": "ultra-retransfer", "evidence": "driver" },
-    { "id": "magicard-100-neo", "name": "Magicard 100 NEO", "matches": ["Magicard 100 NEO", "Magicard 100NEO"], "cards": ["cr80", "cr79"], "driver": "ultra-360", "evidence": "driver" },
-    { "id": "magicard-300", "name": "Magicard 300", "matches": ["Magicard 300"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra-360", "evidence": "driver" },
-    { "id": "magicard-300neo", "name": "Magicard 300NEO", "matches": ["Magicard 300 NEO", "Magicard 300NEO"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra-360", "evidence": "driver" },
-    { "id": "magicard-360-neo", "name": "Magicard 360 NEO", "matches": ["Magicard 360 NEO", "Magicard 360NEO"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra-360", "evidence": "driver" },
-    { "id": "magicard-600", "name": "Magicard 600", "matches": ["Magicard 600"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra-360", "evidence": "driver", "notes": ["DogTags prints at 300 dpi, and doesn’t use this printer’s finer 600 dpi black."] },
-    { "id": "magicard-600neo", "name": "Magicard 600NEO", "matches": ["Magicard 600 NEO", "Magicard 600NEO"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra-360", "evidence": "driver", "notes": ["DogTags prints at 300 dpi, and doesn’t use this printer’s finer 600 dpi black."] },
-    { "id": "magicard-d", "name": "Magicard D", "matches": ["Magicard D"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra-360", "evidence": "driver" },
-    { "id": "magicard-e-plus", "name": "Magicard E+", "matches": ["Magicard E+"], "sidesVary": true, "driver": "ultra-360", "evidence": "driver" },
-    { "id": "magicard-e-plus-neo", "name": "Magicard E+ NEO", "matches": ["Magicard E+ NEO"], "sidesVary": true, "driver": "ultra-360", "evidence": "driver" },
-    { "id": "magicard-k", "name": "Magicard K", "matches": ["Magicard K"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra-360", "evidence": "driver" },
-    { "id": "mc200", "name": "MC200", "matches": ["MC200"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra", "evidence": "driver" },
-    { "id": "nova", "name": "Nova", "matches": ["Nova"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra", "evidence": "driver" },
+    { "id": "magicard-100-neo", "name": "Magicard 100 NEO", "matches": ["Magicard 100 NEO", "Magicard 100NEO"], "cards": ["cr80", "cr79"], "driver": "ultra-360", "direct": { "driver": "slots-4", "dialect": "360", "writesStripe": true, "evidence": "driver" }, "evidence": "driver" },
+    { "id": "magicard-300", "name": "Magicard 300", "matches": ["Magicard 300"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra-360", "direct": { "driver": "slots-3", "dialect": "360", "writesStripe": true, "evidence": "driver" }, "evidence": "driver" },
+    { "id": "magicard-300neo", "name": "Magicard 300NEO", "matches": ["Magicard 300 NEO", "Magicard 300NEO"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra-360", "direct": { "driver": "slots-3", "dialect": "360", "writesStripe": true, "evidence": "driver" }, "evidence": "driver" },
+    { "id": "magicard-360-neo", "name": "Magicard 360 NEO", "matches": ["Magicard 360 NEO", "Magicard 360NEO"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra-360", "direct": { "driver": "slots-10", "dialect": "360", "writesStripe": true, "evidence": "driver" }, "evidence": "driver" },
+    { "id": "magicard-600", "name": "Magicard 600", "matches": ["Magicard 600"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra-360", "direct": { "driver": "slots-10", "dialect": "360", "writesStripe": true, "evidence": "driver" }, "evidence": "driver", "notes": ["DogTags prints at 300 dpi, and doesn’t use this printer’s finer 600 dpi black."] },
+    { "id": "magicard-600neo", "name": "Magicard 600NEO", "matches": ["Magicard 600 NEO", "Magicard 600NEO"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra-360", "direct": { "driver": "slots-10", "dialect": "360", "writesStripe": true, "evidence": "driver" }, "evidence": "driver", "notes": ["DogTags prints at 300 dpi, and doesn’t use this printer’s finer 600 dpi black."] },
+    { "id": "magicard-d", "name": "Magicard D", "matches": ["Magicard D"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra-360", "direct": { "driver": "slots-10", "dialect": "360", "writesStripe": true, "evidence": "driver" }, "evidence": "driver" },
+    { "id": "magicard-e-plus", "name": "Magicard E+", "matches": ["Magicard E+"], "sidesVary": true, "driver": "ultra-360", "direct": { "driver": "slots-10", "dialect": "360", "writesStripe": true, "evidence": "driver" }, "evidence": "driver" },
+    { "id": "magicard-e-plus-neo", "name": "Magicard E+ NEO", "matches": ["Magicard E+ NEO"], "sidesVary": true, "driver": "ultra-360", "direct": { "driver": "slots-10", "dialect": "360", "writesStripe": true, "evidence": "driver" }, "evidence": "driver" },
+    { "id": "magicard-k", "name": "Magicard K", "matches": ["Magicard K"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra-360", "direct": { "driver": "slots-10", "dialect": "360", "writesStripe": true, "evidence": "driver" }, "evidence": "driver" },
+    { "id": "mc200", "name": "MC200", "matches": ["MC200"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra", "direct": { "driver": "enduro", "writesStripe": true, "evidence": "driver" }, "evidence": "driver" },
+    { "id": "nova", "name": "Nova", "matches": ["Nova"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra", "direct": { "driver": "enduro", "writesStripe": true, "evidence": "driver" }, "evidence": "driver" },
     { "id": "pronto", "name": "Pronto", "matches": ["Pronto"], "cards": ["cr80", "cr79"], "driver": "ultra", "evidence": "driver" },
-    { "id": "pronto-100", "name": "Pronto 100", "matches": ["Pronto 100"], "cards": ["cr80", "cr79"], "driver": "ultra-360", "evidence": "driver" },
+    { "id": "pronto-100", "name": "Pronto 100", "matches": ["Pronto 100"], "cards": ["cr80", "cr79"], "driver": "ultra-360", "direct": { "driver": "slots-4", "dialect": "360", "writesStripe": true, "evidence": "driver" }, "evidence": "driver" },
     { "id": "pronto-neo", "name": "Pronto NEO", "matches": ["Pronto NEO"], "cards": ["cr80", "cr79"], "driver": "ultra", "evidence": "driver" },
-    { "id": "rio-pro", "name": "Rio Pro", "matches": ["Rio Pro"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra", "evidence": "driver" },
-    { "id": "rio-pro-360", "name": "Rio Pro 360", "matches": ["Rio Pro 360"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra-360", "evidence": "driver" },
-    { "id": "rio-pro-360-xtd", "name": "Rio Pro 360 Xtd", "matches": ["Rio Pro 360 Xtd"], "sidesVary": true, "driver": "ultra-360", "evidence": "driver" },
-    { "id": "rio-pro-le", "name": "Rio Pro LE", "matches": ["Rio Pro LE"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra", "evidence": "driver" },
+    { "id": "rio-pro", "name": "Rio Pro", "matches": ["Rio Pro"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra", "direct": { "driver": "rio-pro", "dialect": "rio-pro", "writesStripe": true, "evidence": "driver" }, "evidence": "driver" },
+    { "id": "rio-pro-360", "name": "Rio Pro 360", "matches": ["Rio Pro 360"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra-360", "direct": { "driver": "slots-10", "dialect": "360", "writesStripe": true, "evidence": "driver" }, "evidence": "driver" },
+    { "id": "rio-pro-360-xtd", "name": "Rio Pro 360 Xtd", "matches": ["Rio Pro 360 Xtd"], "sidesVary": true, "driver": "ultra-360", "direct": { "driver": "slots-10", "dialect": "360", "writesStripe": true, "evidence": "driver" }, "evidence": "driver" },
+    { "id": "rio-pro-le", "name": "Rio Pro LE", "matches": ["Rio Pro LE"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra", "direct": { "driver": "rio-pro", "dialect": "rio-pro", "writesStripe": true, "evidence": "driver" }, "evidence": "driver" },
     { "id": "rio-pro-xtended", "name": "Rio Pro Xtended", "matches": ["Rio Pro Xtended"], "sidesVary": true, "driver": "ultra", "evidence": "driver" },
     { "id": "ultima", "name": "Ultima", "matches": ["Ultima"], "method": "retransfer", "sidesVary": true, "driver": "ultra-retransfer", "evidence": "driver" },
     { "id": "prima", "name": "Prima", "matches": ["Prima", "Prima 4", "Prima 8"], "method": "retransfer", "evidence": "guide" },
-    { "id": "alphacard-compass", "name": "AlphaCard Compass", "brand": "AlphaCard", "matches": ["Compass"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra", "evidence": "driver" },
+    { "id": "alphacard-compass", "name": "AlphaCard Compass", "brand": "AlphaCard", "matches": ["Compass"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra", "direct": { "driver": "enduro-plain", "writesStripe": true, "evidence": "driver" }, "evidence": "driver" },
     { "id": "alphacard-pilot", "name": "AlphaCard Pilot", "brand": "AlphaCard", "matches": ["Pilot"], "cards": ["cr80", "cr79"], "driver": "ultra", "evidence": "driver" },
     { "id": "alphacard-pro-100", "name": "AlphaCard PRO 100", "brand": "AlphaCard", "matches": ["PRO 100"], "cards": ["cr80", "cr79"], "driver": "ultra", "evidence": "driver" },
-    { "id": "alphacard-pro-500", "name": "AlphaCard PRO 500", "brand": "AlphaCard", "matches": ["PRO 500"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra", "evidence": "driver" },
-    { "id": "alphacard-pro-550", "name": "AlphaCard PRO 550", "brand": "AlphaCard", "matches": ["PRO 550"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra", "evidence": "driver" },
+    { "id": "alphacard-pro-500", "name": "AlphaCard PRO 500", "brand": "AlphaCard", "matches": ["PRO 500"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra", "direct": { "driver": "enduro-plain", "writesStripe": true, "evidence": "driver" }, "evidence": "driver" },
+    { "id": "alphacard-pro-550", "name": "AlphaCard PRO 550", "brand": "AlphaCard", "matches": ["PRO 550"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra", "direct": { "driver": "slots-10", "dialect": "360", "writesStripe": true, "evidence": "driver" }, "evidence": "driver" },
     { "id": "alphacard-pro-700", "name": "AlphaCard PRO 700", "brand": "AlphaCard", "matches": ["PRO 700"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra", "evidence": "driver" },
-    { "id": "alphacard-pro-750", "name": "AlphaCard PRO 750", "brand": "AlphaCard", "matches": ["PRO 750"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra-360", "evidence": "driver" },
-    { "id": "authentys", "name": "Authentys", "brand": "Authentys", "matches": ["Authentys"], "cards": ["cr80", "cr79"], "driver": "ultra", "evidence": "driver" },
-    { "id": "authentys-300", "name": "Authentys 300", "brand": "Authentys", "matches": ["Authentys 300"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra-360", "evidence": "driver" },
-    { "id": "authentys-plus", "name": "Authentys Plus", "brand": "Authentys", "matches": ["Authentys Plus"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra", "evidence": "driver" },
-    { "id": "authentys-pro", "name": "Authentys Pro", "brand": "Authentys", "matches": ["Authentys Pro"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra", "evidence": "driver" },
-    { "id": "authentys-pro-360", "name": "Authentys Pro 360", "brand": "Authentys", "matches": ["Authentys Pro 360"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra-360", "evidence": "driver" },
+    { "id": "alphacard-pro-750", "name": "AlphaCard PRO 750", "brand": "AlphaCard", "matches": ["PRO 750"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra-360", "direct": { "driver": "slots-10", "dialect": "360", "writesStripe": true, "evidence": "driver" }, "evidence": "driver" },
+    { "id": "authentys", "name": "Authentys", "brand": "Authentys", "matches": ["Authentys"], "cards": ["cr80", "cr79"], "driver": "ultra", "direct": { "driver": "enduro-plain", "writesStripe": true, "evidence": "driver" }, "evidence": "driver" },
+    { "id": "authentys-300", "name": "Authentys 300", "brand": "Authentys", "matches": ["Authentys 300"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra-360", "direct": { "driver": "slots-3", "dialect": "360", "writesStripe": true, "evidence": "driver" }, "evidence": "driver" },
+    { "id": "authentys-plus", "name": "Authentys Plus", "brand": "Authentys", "matches": ["Authentys Plus"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra", "direct": { "driver": "enduro-plain", "writesStripe": true, "evidence": "driver" }, "evidence": "driver" },
+    { "id": "authentys-pro", "name": "Authentys Pro", "brand": "Authentys", "matches": ["Authentys Pro"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra", "direct": { "driver": "rio-pro-plain", "dialect": "rio-pro", "writesStripe": true, "evidence": "driver" }, "evidence": "driver" },
+    { "id": "authentys-pro-360", "name": "Authentys Pro 360", "brand": "Authentys", "matches": ["Authentys Pro 360"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra-360", "direct": { "driver": "slots-10", "dialect": "360", "writesStripe": true, "evidence": "driver" }, "evidence": "driver" },
     { "id": "authentys-retrax", "name": "Authentys Retrax", "brand": "Authentys", "matches": ["Authentys Retrax"], "method": "retransfer", "sidesVary": true, "driver": "ultra-retransfer", "evidence": "driver" },
-    { "id": "brady-pa1100", "name": "Brady PA1100", "brand": "Brady", "matches": ["PA1100"], "cards": ["cr80", "cr79"], "driver": "ultra-360", "evidence": "driver" },
-    { "id": "brady-pa1300", "name": "Brady PA1300", "brand": "Brady", "matches": ["PA1300"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra-360", "evidence": "driver" },
-    { "id": "cardmaker-cm260", "name": "CardMaker CM260", "brand": "CardMaker", "matches": ["CM260"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra", "evidence": "driver" },
-    { "id": "cardmaker-cm360", "name": "CardMaker CM360", "brand": "CardMaker", "matches": ["CM360"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra-360", "evidence": "driver" },
-    { "id": "dtp-mk-i", "name": "DTP MK I", "brand": "DTP", "matches": ["MK I"], "cards": ["cr80", "cr79"], "driver": "ultra", "evidence": "driver" },
-    { "id": "dtp-mk-ii", "name": "DTP MK II", "brand": "DTP", "matches": ["MK II"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra", "evidence": "driver" },
-    { "id": "dtp-mk-iii", "name": "DTP MK III", "brand": "DTP", "matches": ["MK III"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra", "evidence": "driver" },
-    { "id": "dtp-mk-iii-360", "name": "DTP MK III 360", "brand": "DTP", "matches": ["MK III 360"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra-360", "evidence": "driver" },
-    { "id": "fagoo-p310e", "name": "Fagoo P310e", "brand": "Fagoo", "matches": ["P310e"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra", "evidence": "driver" },
-    { "id": "fagoo-p360e", "name": "Fagoo P360E", "brand": "Fagoo", "matches": ["P360E"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra-360", "evidence": "driver" },
-    { "id": "gudecard-xr160pro", "name": "Gudecard XR160PRO", "brand": "Gudecard", "matches": ["XR160PRO"], "cards": ["cr80", "cr79"], "driver": "ultra-360", "evidence": "driver" },
-    { "id": "gudecard-xr260d", "name": "Gudecard XR260D", "brand": "Gudecard", "matches": ["XR260D"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra-360", "evidence": "driver" },
-    { "id": "gudecard-xr360k", "name": "Gudecard XR360K", "brand": "Gudecard", "matches": ["XR360K"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra-360", "evidence": "driver", "notes": ["DogTags prints at 300 dpi, and doesn’t use this printer’s finer 600 dpi black."] },
-    { "id": "identilam-doppie-100", "name": "IDentilam DOPPIE 100", "brand": "IDentilam", "matches": ["DOPPIE 100"], "cards": ["cr80", "cr79"], "driver": "ultra", "evidence": "driver" },
-    { "id": "identilam-doppie-200", "name": "IDentilam DOPPIE 200", "brand": "IDentilam", "matches": ["DOPPIE 200"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra", "evidence": "driver" },
+    { "id": "brady-pa1100", "name": "Brady PA1100", "brand": "Brady", "matches": ["PA1100"], "cards": ["cr80", "cr79"], "driver": "ultra-360", "direct": { "driver": "slots-4", "dialect": "360", "writesStripe": true, "evidence": "driver" }, "evidence": "driver" },
+    { "id": "brady-pa1300", "name": "Brady PA1300", "brand": "Brady", "matches": ["PA1300"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra-360", "direct": { "driver": "slots-3", "dialect": "360", "writesStripe": true, "evidence": "driver" }, "evidence": "driver" },
+    { "id": "cardmaker-cm260", "name": "CardMaker CM260", "brand": "CardMaker", "matches": ["CM260"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra", "direct": { "driver": "enduro", "writesStripe": true, "evidence": "driver" }, "evidence": "driver" },
+    { "id": "cardmaker-cm360", "name": "CardMaker CM360", "brand": "CardMaker", "matches": ["CM360"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra-360", "direct": { "driver": "slots-10", "dialect": "360", "writesStripe": true, "evidence": "driver" }, "evidence": "driver" },
+    { "id": "dtp-mk-i", "name": "DTP MK I", "brand": "DTP", "matches": ["MK I"], "cards": ["cr80", "cr79"], "driver": "ultra", "direct": { "driver": "enduro-plain", "writesStripe": true, "evidence": "driver" }, "evidence": "driver" },
+    { "id": "dtp-mk-ii", "name": "DTP MK II", "brand": "DTP", "matches": ["MK II"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra", "direct": { "driver": "enduro-plain", "writesStripe": true, "evidence": "driver" }, "evidence": "driver" },
+    { "id": "dtp-mk-iii", "name": "DTP MK III", "brand": "DTP", "matches": ["MK III"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra", "direct": { "driver": "rio-pro-plain", "dialect": "rio-pro", "writesStripe": true, "evidence": "driver" }, "evidence": "driver" },
+    { "id": "dtp-mk-iii-360", "name": "DTP MK III 360", "brand": "DTP", "matches": ["MK III 360"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra-360", "direct": { "driver": "slots-10", "dialect": "360", "writesStripe": true, "evidence": "driver" }, "evidence": "driver" },
+    { "id": "fagoo-p310e", "name": "Fagoo P310e", "brand": "Fagoo", "matches": ["P310e"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra", "direct": { "driver": "enduro", "writesStripe": true, "evidence": "driver" }, "evidence": "driver" },
+    { "id": "fagoo-p360e", "name": "Fagoo P360E", "brand": "Fagoo", "matches": ["P360E"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra-360", "direct": { "driver": "slots-10", "dialect": "360", "writesStripe": true, "evidence": "driver" }, "evidence": "driver" },
+    { "id": "gudecard-xr160pro", "name": "Gudecard XR160PRO", "brand": "Gudecard", "matches": ["XR160PRO"], "cards": ["cr80", "cr79"], "driver": "ultra-360", "direct": { "driver": "slots-4", "dialect": "360", "writesStripe": true, "evidence": "driver" }, "evidence": "driver" },
+    { "id": "gudecard-xr260d", "name": "Gudecard XR260D", "brand": "Gudecard", "matches": ["XR260D"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra-360", "direct": { "driver": "slots-10", "dialect": "360", "writesStripe": true, "evidence": "driver" }, "evidence": "driver" },
+    { "id": "gudecard-xr360k", "name": "Gudecard XR360K", "brand": "Gudecard", "matches": ["XR360K"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra-360", "direct": { "driver": "slots-10", "dialect": "360", "writesStripe": true, "evidence": "driver" }, "evidence": "driver", "notes": ["DogTags prints at 300 dpi, and doesn’t use this printer’s finer 600 dpi black."] },
+    { "id": "identilam-doppie-100", "name": "IDentilam DOPPIE 100", "brand": "IDentilam", "matches": ["DOPPIE 100"], "cards": ["cr80", "cr79"], "driver": "ultra", "direct": { "driver": "enduro", "writesStripe": true, "evidence": "driver" }, "evidence": "driver" },
+    { "id": "identilam-doppie-200", "name": "IDentilam DOPPIE 200", "brand": "IDentilam", "matches": ["DOPPIE 200"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra", "direct": { "driver": "enduro", "writesStripe": true, "evidence": "driver" }, "evidence": "driver" },
     { "id": "identilam-doppie-300", "name": "IDentilam DOPPIE 300", "brand": "IDentilam", "matches": ["DOPPIE 300"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra", "evidence": "driver" },
-    { "id": "identity-pro", "name": "Identity Pro", "brand": "Identity Pro", "matches": ["Identity Pro"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra", "evidence": "driver" },
-    { "id": "idville-id-maker-advantage", "name": "IDville ID Maker Advantage", "brand": "ID Maker", "matches": ["Advantage"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra", "evidence": "driver" },
-    { "id": "idville-id-maker-advantage-plus", "name": "IDville ID Maker Advantage+", "brand": "ID Maker", "matches": ["Advantage+"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra", "evidence": "driver" },
-    { "id": "idville-id-maker-apex", "name": "IDville ID Maker APEX", "brand": "ID Maker", "matches": ["APEX"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra-360", "evidence": "driver", "notes": ["DogTags prints at 300 dpi, and doesn’t use this printer’s finer 600 dpi black."] },
-    { "id": "idville-id-maker-arc", "name": "IDville ID Maker ARC", "brand": "ID Maker", "matches": ["ARC"], "cards": ["cr80", "cr79"], "driver": "ultra-360", "evidence": "driver" },
-    { "id": "idville-id-maker-edge", "name": "IDville ID Maker EDGE", "brand": "ID Maker", "matches": ["EDGE"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra-360", "evidence": "driver" },
-    { "id": "idville-id-maker-secure", "name": "IDville ID Maker Secure", "brand": "ID Maker", "matches": ["Secure"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra", "evidence": "driver" },
-    { "id": "idville-id-maker-secure-360", "name": "IDville ID Maker Secure 360", "brand": "ID Maker", "matches": ["Secure 360"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra-360", "evidence": "driver" },
+    { "id": "identity-pro", "name": "Identity Pro", "brand": "Identity Pro", "matches": ["Identity Pro"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra", "direct": { "driver": "rio-pro-plain", "dialect": "rio-pro", "writesStripe": true, "evidence": "driver" }, "evidence": "driver" },
+    { "id": "idville-id-maker-advantage", "name": "IDville ID Maker Advantage", "brand": "ID Maker", "matches": ["Advantage"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra", "direct": { "driver": "enduro-plain", "writesStripe": true, "evidence": "driver" }, "evidence": "driver" },
+    { "id": "idville-id-maker-advantage-plus", "name": "IDville ID Maker Advantage+", "brand": "ID Maker", "matches": ["Advantage+"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra", "direct": { "driver": "enduro-plain", "writesStripe": true, "evidence": "driver" }, "evidence": "driver" },
+    { "id": "idville-id-maker-apex", "name": "IDville ID Maker APEX", "brand": "ID Maker", "matches": ["APEX"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra-360", "direct": { "driver": "slots-10", "dialect": "360", "writesStripe": true, "evidence": "driver" }, "evidence": "driver", "notes": ["DogTags prints at 300 dpi, and doesn’t use this printer’s finer 600 dpi black."] },
+    { "id": "idville-id-maker-arc", "name": "IDville ID Maker ARC", "brand": "ID Maker", "matches": ["ARC"], "cards": ["cr80", "cr79"], "driver": "ultra-360", "direct": { "driver": "slots-3", "dialect": "360", "writesStripe": true, "evidence": "driver" }, "evidence": "driver" },
+    { "id": "idville-id-maker-edge", "name": "IDville ID Maker EDGE", "brand": "ID Maker", "matches": ["EDGE"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra-360", "direct": { "driver": "slots-3", "dialect": "360", "writesStripe": true, "evidence": "driver" }, "evidence": "driver" },
+    { "id": "idville-id-maker-secure", "name": "IDville ID Maker Secure", "brand": "ID Maker", "matches": ["Secure"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra", "direct": { "driver": "rio-pro-plain", "dialect": "rio-pro", "writesStripe": true, "evidence": "driver" }, "evidence": "driver" },
+    { "id": "idville-id-maker-secure-360", "name": "IDville ID Maker Secure 360", "brand": "ID Maker", "matches": ["Secure 360"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra-360", "direct": { "driver": "slots-10", "dialect": "360", "writesStripe": true, "evidence": "driver" }, "evidence": "driver" },
     { "id": "idville-id-maker-value", "name": "IDville ID Maker Value", "brand": "ID Maker", "matches": ["Value"], "cards": ["cr80", "cr79"], "driver": "ultra", "evidence": "driver" },
-    { "id": "polaroid-p2500s", "name": "Polaroid P2500S", "brand": "Polaroid", "matches": ["P2500S"], "cards": ["cr80", "cr79"], "driver": "ultra", "evidence": "driver" },
-    { "id": "polaroid-p4500s", "name": "Polaroid P4500S", "brand": "Polaroid", "matches": ["P4500S"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra", "evidence": "driver" },
-    { "id": "polaroid-p4500s-plus", "name": "Polaroid P4500S+", "brand": "Polaroid", "matches": ["P4500S+"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra", "evidence": "driver" },
-    { "id": "ppc-id-2000", "name": "PPC ID 2000", "brand": "PPC", "matches": ["ID 2000"], "cards": ["cr80", "cr79"], "driver": "ultra", "evidence": "driver" },
-    { "id": "ppc-id-2100", "name": "PPC ID 2100", "brand": "PPC", "matches": ["ID 2100"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra", "evidence": "driver" },
-    { "id": "ppc-id-2300", "name": "PPC ID 2300", "brand": "PPC", "matches": ["ID 2300"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra", "evidence": "driver" },
-    { "id": "ppc-id-2350e", "name": "PPC ID 2350e", "brand": "PPC", "matches": ["ID 2350e"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra", "evidence": "driver" },
-    { "id": "ppc-id-3000", "name": "PPC ID 3000", "brand": "PPC", "matches": ["ID 3000"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra", "evidence": "driver" },
-    { "id": "ppc-id-3100", "name": "PPC ID 3100", "brand": "PPC", "matches": ["ID 3100"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra", "evidence": "driver" },
-    { "id": "ppc-id-3300", "name": "PPC ID 3300", "brand": "PPC", "matches": ["ID 3300"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra", "evidence": "driver" },
-    { "id": "ppc-id-3350e", "name": "PPC ID 3350e", "brand": "PPC", "matches": ["ID 3350e"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra-360", "evidence": "driver" },
-    { "id": "ppc-id-4000", "name": "PPC ID 4000", "brand": "PPC", "matches": ["ID 4000"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra", "evidence": "driver", "notes": ["DogTags prints at 300 dpi, and doesn’t use this printer’s finer 600 dpi black."] },
+    { "id": "polaroid-p2500s", "name": "Polaroid P2500S", "brand": "Polaroid", "matches": ["P2500S"], "cards": ["cr80", "cr79"], "driver": "ultra", "direct": { "driver": "enduro-plain", "writesStripe": true, "evidence": "driver" }, "evidence": "driver" },
+    { "id": "polaroid-p4500s", "name": "Polaroid P4500S", "brand": "Polaroid", "matches": ["P4500S"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra", "direct": { "driver": "enduro-plain", "writesStripe": true, "evidence": "driver" }, "evidence": "driver" },
+    { "id": "polaroid-p4500s-plus", "name": "Polaroid P4500S+", "brand": "Polaroid", "matches": ["P4500S+"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra", "direct": { "driver": "enduro-plain", "writesStripe": true, "evidence": "driver" }, "evidence": "driver" },
+    { "id": "ppc-id-2000", "name": "PPC ID 2000", "brand": "PPC", "matches": ["ID 2000"], "cards": ["cr80", "cr79"], "driver": "ultra", "direct": { "driver": "enduro", "writesStripe": true, "evidence": "driver" }, "evidence": "driver" },
+    { "id": "ppc-id-2100", "name": "PPC ID 2100", "brand": "PPC", "matches": ["ID 2100"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra", "direct": { "driver": "enduro", "writesStripe": true, "evidence": "driver" }, "evidence": "driver" },
+    { "id": "ppc-id-2300", "name": "PPC ID 2300", "brand": "PPC", "matches": ["ID 2300"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra", "direct": { "driver": "enduro", "writesStripe": true, "evidence": "driver" }, "evidence": "driver" },
+    { "id": "ppc-id-2350e", "name": "PPC ID 2350e", "brand": "PPC", "matches": ["ID 2350e"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra", "direct": { "driver": "enduro", "writesStripe": true, "evidence": "driver" }, "evidence": "driver" },
+    { "id": "ppc-id-3000", "name": "PPC ID 3000", "brand": "PPC", "matches": ["ID 3000"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra", "direct": { "driver": "slots-3", "dialect": "360", "writesStripe": true, "evidence": "driver" }, "evidence": "driver" },
+    { "id": "ppc-id-3100", "name": "PPC ID 3100", "brand": "PPC", "matches": ["ID 3100"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra", "direct": { "driver": "rio-pro", "dialect": "rio-pro", "writesStripe": true, "evidence": "driver" }, "evidence": "driver" },
+    { "id": "ppc-id-3300", "name": "PPC ID 3300", "brand": "PPC", "matches": ["ID 3300"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra", "direct": { "driver": "rio-pro", "dialect": "rio-pro", "writesStripe": true, "evidence": "driver" }, "evidence": "driver" },
+    { "id": "ppc-id-3350e", "name": "PPC ID 3350e", "brand": "PPC", "matches": ["ID 3350e"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra-360", "direct": { "driver": "slots-10", "dialect": "360", "writesStripe": true, "evidence": "driver" }, "evidence": "driver" },
+    { "id": "ppc-id-4000", "name": "PPC ID 4000", "brand": "PPC", "matches": ["ID 4000"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra", "direct": { "driver": "slots-10", "dialect": "360", "writesStripe": true, "evidence": "driver" }, "evidence": "driver", "notes": ["DogTags prints at 300 dpi, and doesn’t use this printer’s finer 600 dpi black."] },
     { "id": "ppc-rtp-7500w", "name": "PPC RTP 7500w", "brand": "PPC", "matches": ["RTP 7500w", "RTP7500w"], "method": "retransfer", "sidesVary": true, "driver": "ultra-retransfer", "evidence": "driver" },
-    { "id": "pricecardpro-100", "name": "PriceCardPro 100", "brand": "PriceCardPro", "matches": ["PriceCardPro 100"], "cards": ["cr80", "cr79"], "driver": "ultra-360", "evidence": "driver" },
-    { "id": "pricecardpro-duo", "name": "PriceCardPro DUO", "brand": "PriceCardPro", "matches": ["DUO"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra", "evidence": "driver" },
-    { "id": "pricecardpro-flex-360", "name": "PriceCardPro FLEX 360", "brand": "PriceCardPro", "matches": ["FLEX 360"], "sidesVary": true, "driver": "ultra-360", "evidence": "driver" },
-    { "id": "pricecardpro-flex-plus", "name": "PriceCardPro FLEX+", "brand": "PriceCardPro", "matches": ["FLEX+"], "sidesVary": true, "driver": "ultra-360", "evidence": "driver" },
-    { "id": "pricecardpro-lite", "name": "PriceCardPro LITE", "brand": "PriceCardPro", "matches": ["LITE"], "cards": ["cr80", "cr79"], "driver": "ultra", "evidence": "driver" },
-    { "id": "pridento", "name": "Pridento", "brand": "Pridento", "matches": ["Pridento"], "cards": ["cr80", "cr79"], "driver": "ultra", "evidence": "driver" },
-    { "id": "pridento-300", "name": "Pridento 300", "brand": "Pridento", "matches": ["Pridento 300"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra-360", "evidence": "driver" },
-    { "id": "pridento-open-data", "name": "Pridento Open Data", "brand": "Pridento", "matches": ["Pridento Open Data"], "cards": ["cr80", "cr79"], "driver": "ultra", "evidence": "driver" },
-    { "id": "pridento-pro", "name": "Pridento Pro", "brand": "Pridento", "matches": ["Pridento Pro"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra", "evidence": "driver" },
-    { "id": "pridento-pro-360", "name": "Pridento Pro 360", "brand": "Pridento", "matches": ["Pridento Pro 360"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra-360", "evidence": "driver" },
-    { "id": "pridento-pro-360-xtended", "name": "Pridento Pro 360 Xtended", "brand": "Pridento", "matches": ["Pridento Pro 360 Xtended"], "sidesVary": true, "driver": "ultra-360", "evidence": "driver" },
+    { "id": "pricecardpro-100", "name": "PriceCardPro 100", "brand": "PriceCardPro", "matches": ["PriceCardPro 100"], "cards": ["cr80", "cr79"], "driver": "ultra-360", "direct": { "driver": "slots-4", "dialect": "360", "writesStripe": true, "evidence": "driver" }, "evidence": "driver" },
+    { "id": "pricecardpro-duo", "name": "PriceCardPro DUO", "brand": "PriceCardPro", "matches": ["DUO"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra", "direct": { "driver": "enduro-plain", "writesStripe": true, "evidence": "driver" }, "evidence": "driver" },
+    { "id": "pricecardpro-flex-360", "name": "PriceCardPro FLEX 360", "brand": "PriceCardPro", "matches": ["FLEX 360"], "sidesVary": true, "driver": "ultra-360", "direct": { "driver": "slots-10", "dialect": "360", "writesStripe": true, "evidence": "driver" }, "evidence": "driver" },
+    { "id": "pricecardpro-flex-plus", "name": "PriceCardPro FLEX+", "brand": "PriceCardPro", "matches": ["FLEX+"], "sidesVary": true, "driver": "ultra-360", "direct": { "driver": "slots-10", "dialect": "360", "writesStripe": true, "evidence": "driver" }, "evidence": "driver" },
+    { "id": "pricecardpro-lite", "name": "PriceCardPro LITE", "brand": "PriceCardPro", "matches": ["LITE"], "cards": ["cr80", "cr79"], "driver": "ultra", "direct": { "driver": "enduro-plain", "writesStripe": true, "evidence": "driver" }, "evidence": "driver" },
+    { "id": "pridento", "name": "Pridento", "brand": "Pridento", "matches": ["Pridento"], "cards": ["cr80", "cr79"], "driver": "ultra", "direct": { "driver": "enduro-plain", "writesStripe": true, "evidence": "driver" }, "evidence": "driver" },
+    { "id": "pridento-300", "name": "Pridento 300", "brand": "Pridento", "matches": ["Pridento 300"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra-360", "direct": { "driver": "slots-3", "dialect": "360", "writesStripe": true, "evidence": "driver" }, "evidence": "driver" },
+    { "id": "pridento-open-data", "name": "Pridento Open Data", "brand": "Pridento", "matches": ["Pridento Open Data"], "cards": ["cr80", "cr79"], "driver": "ultra", "direct": { "driver": "enduro-plain", "writesStripe": true, "evidence": "driver" }, "evidence": "driver" },
+    { "id": "pridento-pro", "name": "Pridento Pro", "brand": "Pridento", "matches": ["Pridento Pro"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra", "direct": { "driver": "rio-pro-plain", "dialect": "rio-pro", "writesStripe": true, "evidence": "driver" }, "evidence": "driver" },
+    { "id": "pridento-pro-360", "name": "Pridento Pro 360", "brand": "Pridento", "matches": ["Pridento Pro 360"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra-360", "direct": { "driver": "slots-10", "dialect": "360", "writesStripe": true, "evidence": "driver" }, "evidence": "driver" },
+    { "id": "pridento-pro-360-xtended", "name": "Pridento Pro 360 Xtended", "brand": "Pridento", "matches": ["Pridento Pro 360 Xtended"], "sidesVary": true, "driver": "ultra-360", "direct": { "driver": "slots-10", "dialect": "360", "writesStripe": true, "evidence": "driver" }, "evidence": "driver" },
     { "id": "pridento-pro-xtended", "name": "Pridento Pro Xtended", "brand": "Pridento", "matches": ["Pridento Pro Xtended"], "sidesVary": true, "driver": "ultra", "evidence": "driver" },
-    { "id": "pridento-plus", "name": "Pridento+", "brand": "Pridento+", "matches": ["Pridento+"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra", "evidence": "driver" },
-    { "id": "pridento-plus-open-data", "name": "Pridento+ Open Data", "brand": "Pridento+", "matches": ["Pridento+ Open Data"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra", "evidence": "driver" },
-    { "id": "rio-pro-360-le", "name": "Rio Pro 360 LE", "brand": "Rio Pro", "matches": ["Rio Pro 360 LE"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra-360", "evidence": "driver" },
-    { "id": "screencheck-sc2500", "name": "ScreenCheck SC2500", "brand": "ScreenCheck", "matches": ["SC2500"], "cards": ["cr80", "cr79"], "driver": "ultra", "evidence": "driver" },
-    { "id": "screencheck-sc4500", "name": "ScreenCheck SC4500", "brand": "ScreenCheck", "matches": ["SC4500"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra", "evidence": "driver" },
+    { "id": "pridento-plus", "name": "Pridento+", "brand": "Pridento+", "matches": ["Pridento+"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra", "direct": { "driver": "enduro-plain", "writesStripe": true, "evidence": "driver" }, "evidence": "driver" },
+    { "id": "pridento-plus-open-data", "name": "Pridento+ Open Data", "brand": "Pridento+", "matches": ["Pridento+ Open Data"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra", "direct": { "driver": "enduro-plain", "writesStripe": true, "evidence": "driver" }, "evidence": "driver" },
+    { "id": "rio-pro-360-le", "name": "Rio Pro 360 LE", "brand": "Rio Pro", "matches": ["Rio Pro 360 LE"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra-360", "direct": { "driver": "slots-10", "dialect": "360", "writesStripe": true, "evidence": "driver" }, "evidence": "driver" },
+    { "id": "screencheck-sc2500", "name": "ScreenCheck SC2500", "brand": "ScreenCheck", "matches": ["SC2500"], "cards": ["cr80", "cr79"], "driver": "ultra", "direct": { "driver": "enduro", "writesStripe": true, "evidence": "driver" }, "evidence": "driver" },
+    { "id": "screencheck-sc4500", "name": "ScreenCheck SC4500", "brand": "ScreenCheck", "matches": ["SC4500"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra", "direct": { "driver": "enduro", "writesStripe": true, "evidence": "driver" }, "evidence": "driver" },
     { "id": "screencheck-sc6500", "name": "ScreenCheck SC6500", "brand": "ScreenCheck", "matches": ["SC6500", "SC6500 360"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra", "evidence": "driver" },
     { "id": "screencheck-sc7500", "name": "ScreenCheck SC7500", "brand": "ScreenCheck", "matches": ["SC7500"], "method": "retransfer", "sidesVary": true, "driver": "ultra-retransfer", "evidence": "driver" },
-    { "id": "titan-t3", "name": "Titan T3", "brand": "Titan", "matches": ["T3"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra", "evidence": "driver" },
+    { "id": "titan-t3", "name": "Titan T3", "brand": "Titan", "matches": ["T3"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra", "direct": { "driver": "enduro-plain", "writesStripe": true, "evidence": "driver" }, "evidence": "driver" },
     { "id": "titan-t5", "name": "Titan T5", "brand": "Titan", "matches": ["T5"], "sidesVary": true, "cards": ["cr80", "cr79"], "driver": "ultra", "evidence": "driver" }
   ]
 }
