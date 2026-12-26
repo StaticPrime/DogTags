@@ -1,7 +1,7 @@
 import AppKit
 import DogTagsKit
 
-// The Card menu: the side shown, the back, the card's size and orientation, zones, and the magnetic stripe. The changes go through
+// The Card menu: the side shown, the back, the card's size and orientation, zones, the magnetic stripe and the chip. The changes go through
 // `DesignController+Card`, shared with the toolbar and the inspector.
 
 extension BadgeWindowController {
@@ -88,5 +88,23 @@ extension BadgeWindowController {
     /// Takes the stripe's data out of the badge. Its place on the card stays marked: the cards still have one.
     func removeStripe() {
         controller.perform("Remove Magnetic Stripe") { $0.stripe = nil }
+    }
+
+    // MARK: The chip
+
+    /// What's read from the card's chip and written to it, in a sheet. Done, or Remove, is one undo step.
+    @objc func dtEditChip(_ sender: Any?) {
+        commandsFinishTyping()
+        guard let window, window.attachedSheet == nil else { return }
+        window.makeFirstResponder(canvas)
+        let model = SmartCardSheetModel(design: controller.design, shown: controller.shownRecord)
+        SmartCardSheet.present(on: window, model: model) { [weak self] removes in
+            guard let controller = self?.controller else { return }
+            if removes {
+                controller.perform("Remove Smart Card") { $0.chip = nil }
+            } else {
+                controller.perform(model.actionName, update: [.content, .data]) { model.apply(to: &$0) }
+            }
+        }
     }
 }

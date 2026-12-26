@@ -194,33 +194,16 @@ nonisolated final class MemoryKeyStore: KeyStore, @unchecked Sendable {
 nonisolated struct KeychainKeyStore: KeyStore {
     static let usualService = "com.pugglesoft.DogTags.signing-keys"
 
-    let service: String
-    let calls: KeychainCalls
+    private let items: KeychainItems
 
-    init(service: String = usualService, calls: KeychainCalls = .system) {
-        self.service = service
-        self.calls = calls
-    }
+    init(service: String = usualService, calls: KeychainCalls = .system) { items = KeychainItems(service: service, calls: calls) }
 
     var isTemporary: Bool { false }
 
     func keys() throws -> (keys: [KeptKey], troubles: [KeyTrouble]) {
-        // The login Keychain doesn't give out many secrets at once, so it's asked what's there, and then for each one.
-        var query = query()
-        query[kSecMatchLimit as String] = kSecMatchLimitAll
-        query[kSecReturnAttributes as String] = true
-        var found: CFTypeRef?
-        switch calls.copy(query as CFDictionary, &found) {
-        case errSecSuccess: break
-        case errSecItemNotFound: return ([], [])
-        case let status: throw KeyStoreError(status)
-        }
-        guard let items = found as? [[String: Any]] else { throw KeyStoreError.damaged }
-
         var keys: [KeptKey] = [], troubles: [KeyTrouble] = [], refusal: KeyStoreError?
-        for item in items {
-            guard let account = item[kSecAttrAccount as String] as? String else { continue }
-            let id = SigningKeyID(rawValue: account), name = Self.name(inLabel: item[kSecAttrLabel as String] as? String ?? "")
+        for item in try items.list() {
+            let id = SigningKeyID(rawValue: item.account), name = KeychainItems.name(inLabel: item.label)
             // Somebody who said no once isn't asked again for each of the rest.
             if let refusal {
                 troubles.append(KeyTrouble(id: id, name: name, error: refusal))
@@ -239,8 +222,47 @@ nonisolated struct KeychainKeyStore: KeyStore {
         return (keys, troubles)
     }
 
-    func read(_ id: SigningKeyID) throws -> KeptKey? {
-        var query = query(id)
+    func read(_ id: SigningKeyID) throws -> KeptKey? { try items.read(id.rawValue).map { try KeptKey($0, id: id) } }
+
+    func keep(_ key: KeptKey) throws { try items.keep(try key.data, as: key.key.id.rawValue, label: Self.label(for: key.key.name)) }
+
+    func remove(_ id: SigningKeyID) throws { try items.remove(id.rawValue) }
+
+    /// What Keychain Access lists it as.
+    static func label(for name: String) -> String { "DogTags signing key “\(name)”" }
+}
+
+/// One kind of secret in the login Keychain: a generic password for each, under a service of its own. Every call may wait on the person.
+/// Throws `KeyStoreError`.
+nonisolated struct KeychainItems: Sendable {
+    let service: String
+    let calls: KeychainCalls
+
+    init(service: String, calls: KeychainCalls = .system) {
+        self.service = service
+        self.calls = calls
+    }
+
+    /// What's there, without the secrets: the login Keychain doesn't give out many at once, and may ask the person about each.
+    func list() throws -> [(account: String, label: String)] {
+        var query = query()
+        query[kSecMatchLimit as String] = kSecMatchLimitAll
+        query[kSecReturnAttributes as String] = true
+        var found: CFTypeRef?
+        switch calls.copy(query as CFDictionary, &found) {
+        case errSecSuccess: break
+        case errSecItemNotFound: return []
+        case let status: throw KeyStoreError(status)
+        }
+        guard let items = found as? [[String: Any]] else { throw KeyStoreError.damaged }
+        return items.compactMap { item in
+            (item[kSecAttrAccount as String] as? String).map { ($0, item[kSecAttrLabel as String] as? String ?? "") }
+        }
+    }
+
+    /// One secret; nil when it isn't there.
+    func read(_ account: String) throws -> Data? {
+        var query = query(account)
         query[kSecMatchLimit as String] = kSecMatchLimitOne
         query[kSecReturnData as String] = true
         var found: CFTypeRef?
@@ -250,33 +272,32 @@ nonisolated struct KeychainKeyStore: KeyStore {
         case let status: throw KeyStoreError(status)
         }
         guard let data = found as? Data else { throw KeyStoreError.damaged }
-        return try KeptKey(data, id: id)
+        return data
     }
 
-    func keep(_ key: KeptKey) throws {
-        let query = query(key.key.id)
-        let attributes: [String: Any] = [kSecValueData as String: try key.data, kSecAttrLabel as String: Self.label(for: key.key.name)]
+    /// Keeps a secret, in place of what was kept under its account before.
+    func keep(_ data: Data, as account: String, label: String) throws {
+        let query = query(account)
+        let attributes: [String: Any] = [kSecValueData as String: data, kSecAttrLabel as String: label]
         var status = calls.update(query as CFDictionary, attributes as CFDictionary)
         if status == errSecItemNotFound { status = calls.add(query.merging(attributes) { $1 } as CFDictionary) }
         guard status == errSecSuccess else { throw KeyStoreError(status) }
     }
 
-    func remove(_ id: SigningKeyID) throws {
-        let status = calls.delete(query(id) as CFDictionary)
+    /// Lets a secret go. One that isn't there is no error.
+    func remove(_ account: String) throws {
+        let status = calls.delete(query(account) as CFDictionary)
         guard status == errSecSuccess || status == errSecItemNotFound else { throw KeyStoreError(status) }
     }
 
-    /// The items that are DogTags' keys, or one of them.
-    private func query(_ id: SigningKeyID? = nil) -> [String: Any] {
+    /// The items under the service, or one of them.
+    private func query(_ account: String? = nil) -> [String: Any] {
         var query: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service]
-        if let id { query[kSecAttrAccount as String] = id.rawValue }
+        if let account { query[kSecAttrAccount as String] = account }
         return query
     }
 
-    /// What Keychain Access lists it as.
-    static func label(for name: String) -> String { "DogTags signing key “\(name)”" }
-
-    /// The key's name out of its label, for one that can't be read.
+    /// A key's name out of its label, for one that hasn't been read.
     static func name(inLabel label: String) -> String {
         guard let start = label.firstIndex(of: "“"), let end = label.lastIndex(of: "”"), start < end else { return "" }
         return String(label[label.index(after: start)..<end])

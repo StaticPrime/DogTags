@@ -1,0 +1,142 @@
+import DogTagsKit
+import Foundation
+
+/// What the smart card screens call things.
+nonisolated enum ChipWords {
+    /// Several things in a sentence: "a, b, and c".
+    static func list(_ things: [String]) -> String { things.formatted(.list(type: .and).locale(Locale(identifier: "en_US"))) }
+
+    /// A reader's own name, on one line and no longer than there's room for: the reader says it, so it can be anything.
+    static func name(ofReader name: String) -> String {
+        let name = CodeAnswer.shown(String(name.prefix(200)))
+        return name.isEmpty ? "Card Reader" : name.count > 60 ? name.prefix(59) + "…" : name
+    }
+
+    /// Which cards have room for messages this long.
+    static func fits(_ bytes: Int) -> String {
+        let able = ChipRoom.phoneCards.filter { $0.room >= bytes }.map(\.title), unable = ChipRoom.phoneCards.filter { $0.room < bytes }.map(\.title)
+        if able.isEmpty { return "No card has room for that: the largest holds \(ChipRoom.most.formatted())." }
+        if unable.isEmpty { return "\(list(able)) cards all have room for that." }
+        return "\(list(able)) cards have room for that. \(list(unable)) cards don’t."
+    }
+}
+
+extension ChipNumberFormat {
+    /// A made-up number, as long as most cards have, written this way.
+    nonisolated var example: String { text(for: Data([0x04, 0xA2, 0xB3, 0xC4, 0xD5, 0xE6, 0x80])) }
+
+    var title: String {
+        switch self {
+        case .hex: "Letters and digits"
+        case .hexReversed: "Letters and digits, back to front"
+        case .decimal: "Digits only"
+        case .decimalReversed: "Digits only, back to front"
+        }
+    }
+}
+
+/// What's said while cards are encoded, besides that all's well.
+struct EncodeProblem: Equatable {
+    /// What a button does about it, for a card that's on the reader or a person whose turn it is.
+    enum Way: Equatable {
+        case tryAgain
+        /// The card that was on the reader before its person's turn came is theirs.
+        case useCard
+        /// The card was somebody else's, and becomes this person's.
+        case giveCard
+        case writeAnyway
+
+        var title: String {
+            switch self {
+            case .tryAgain: "Try Again"
+            case .useCard: "Use This Card"
+            case .giveCard: "Use It Anyway"
+            case .writeAnyway: "Write It Anyway"
+            }
+        }
+    }
+
+    var title: String
+    /// What to do.
+    var detail: String
+    var way: Way?
+    /// Whether another card won't help: it's what's written that's wrong.
+    var isAboutWords = false
+    /// Whether it's nobody's mistake, so there's no sound for it.
+    var isQuiet = false
+}
+
+/// The card somebody put down is another person's.
+struct CardIsTaken: Error, Equatable {
+    /// Whose.
+    var name: String
+    /// Whether it was done in this batch, rather than known by the number in their record.
+    var isJustDone: Bool
+}
+
+enum EncodeWords {
+    /// What went wrong with a person's card, and what to do. It never has a key, a card's number or what's on a card in it.
+    ///
+    /// - Parameter name: Whose card it is; nil for a badge that's the same for everybody.
+    static func problem(_ error: any Error, for name: String?) -> EncodeProblem {
+        let whose = name.map { "\($0)’s" } ?? "the"
+        switch error {
+        case let error as CardIsTaken where error.isJustDone:
+            return EncodeProblem(title: "This is \(error.name)’s card, which is done.", detail: "Take it away, and put \(whose) card on the reader.", way: .giveCard)
+        case let error as CardIsTaken:
+            return EncodeProblem(title: "This card is \(error.name)’s, going by the number in their record.",
+                                 detail: "Take it away, and put \(whose) card on the reader. If you use it anyway, the number is taken out of \(error.name)’s record.", way: .giveCard)
+        case ChipReaderError.inUse:
+            return EncodeProblem(title: "Another app is using the card.", detail: "Wait until it’s done, or quit it, then try again.", way: .tryAgain)
+        case ChipReaderError.noReader:
+            return EncodeProblem(title: "The card reader isn’t there.", detail: "Plug it in again to go on.")
+        case ChipEncodingError.noNumber:
+            return EncodeProblem(title: "This card has no number of its own.", detail: "It gives another one each time it’s read, as some bank cards and phones do. Use another card.")
+        case let ChipEncodingError.words(trouble): return words(trouble, for: name)
+        case let ChipError.missingKey(key): return words(ChipError.missingKey(CodeAnswer.shown(key)), for: name)
+        case let problem as SectorKeyProblem:
+            return EncodeProblem(title: "The card keys couldn’t be read.", detail: problem.localizedDescription, isAboutWords: true)
+        case let error as ChipError:
+            switch error {
+            // No other card helps with these.
+            case .badLink, .sectorsOverlap, .messagesAndSectors: return words(error, for: name)
+            default: break
+            }
+            // What went wrong, and then what to do about it.
+            let said = error.localizedDescription, end = said.range(of: ". ")
+            return EncodeProblem(title: end.map { said[..<$0.lowerBound] + "." } ?? said, detail: end.map { String(said[$0.upperBound...]) } ?? "", way: isWorthTrying(error) ? .tryAgain : nil)
+        default:
+            return EncodeProblem(title: "The card couldn’t be written.", detail: "Try again. If it goes on, use another card.", way: .tryAgain)
+        }
+    }
+
+    /// Whether the same card can do better the second time.
+    private static func isWorthTrying(_ error: ChipError) -> Bool {
+        switch error {
+        case .cardGone, .notKept, .refused, .wrongKey: true
+        default: false
+        }
+    }
+
+    /// Something wrong with what's to be written, whichever card it's for.
+    static func words(_ trouble: ChipError, for name: String?) -> EncodeProblem {
+        EncodeProblem(title: "\(name.map { "\($0)’s card" } ?? "The card") can’t be written.",
+                      detail: "\(trouble.localizedDescription) \(name == nil ? "" : "Skip this one for now, or stop. ")What’s written is set in Smart Card, in the Card menu.", isAboutWords: true)
+    }
+
+    /// Somebody has nothing in a field that's written.
+    ///
+    /// - Parameter leavesSomething: Whether something that's on their card already isn't written over then.
+    static func empty(_ fields: [String], for name: String, leavesSomething: Bool) -> EncodeProblem {
+        let list = ChipWords.list(fields.count > 3 ? fields.prefix(2) + ["\(fields.count - 2) more fields"] : fields)
+        return EncodeProblem(title: "\(name)’s \(list) \(fields.count == 1 ? "is" : "are") empty.",
+                             detail: "It’s part of what’s written. Skip this one for now and fill it in, or write the card without it."
+                                 + (leavesSomething ? " If the card’s been used before, what was there stays." : ""), way: .writeAnyway, isAboutWords: true)
+    }
+
+    static let unreadable = EncodeProblem(title: "The reader can’t make this card out.", detail: "Lay it flat in the middle of the reader, by itself. If that doesn’t help, it may be a kind the reader doesn’t know.")
+
+    static func alreadyThere(_ name: String?) -> EncodeProblem {
+        EncodeProblem(title: "There’s a card on the reader already.", detail: name.map { "If it’s for \($0), use it. If it isn’t, take it away." } ?? "Use it, or take it away.", way: .useCard, isQuiet: true)
+    }
+}

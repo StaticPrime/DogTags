@@ -81,7 +81,7 @@ extension BadgeWindowController {
             let kind = commandsValue(of: item).flatMap(ZoneKind.init(rawValue:))
             item.state = kind.map(controller.hasZone) == true ? .on : .off
             return kind != nil
-        case #selector(BadgeCommands.dtEditStripe(_:)):
+        case #selector(BadgeCommands.dtEditStripe(_:)), #selector(BadgeCommands.dtEditChip(_:)), #selector(BadgeCommands.dtEncodeChips(_:)):
             return window?.attachedSheet == nil
         default:
             return nil
