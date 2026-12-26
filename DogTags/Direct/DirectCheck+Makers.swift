@@ -45,9 +45,9 @@ extension DirectCheck {
         Data("\u{1}STA$$22:Acme:0:N1:N2:N3:2.13:3-50:0:1204:1204:4816:3:12:12:500:47:50:50:\(error):0:TAG:250:63:LC1/x:1:2:3:0:0:0:0:0:0:0,\u{3}".utf8)
     }
 
-    /// The same for an Evolis, one answer to each question it knows.
+    /// The same for an Evolis, one answer to each question it knows. The cards left are asked for with a small L or a capital i.
     private static func evolisAnswers(_ driver: any DirectDriver, ribbon: String, last: String = "OK") -> [Data: Data] {
-        let said = ["Rlr": last, "Rr": ribbon, "Rcr": "OK", "Rco;l": "57", "Rfv": "B12.34"]
+        let said = ["Rlr": last, "Rr": ribbon, "Rcr": "OK", "Rco;l": "57", "Rco;I": "57", "Rfv": "B12.34"]
         return Dictionary(uniqueKeysWithValues: driver.questions.map { ($0, Data(((said[String(decoding: $0.dropFirst().dropLast(), as: UTF8.self)] ?? "OK") + "\r").utf8)) })
     }
 
