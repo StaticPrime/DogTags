@@ -88,8 +88,9 @@ final class PrintDirectlyModel {
     private func useCard() {
         card.use(printer.map { CardPrinters.Printer(queue: Self.queue(of: $0), profile: $0.profile) })
         writesStripe = !DirectPreferences.leavesStripe(printerID ?? "")
-        let dotsPerInch = printer?.profile.match?.model?.dotsPerInch
-        if problems.printing.dotsPerInch != dotsPerInch { problems.printing = .init(dotsPerInch: dotsPerInch) }
+        problems.leavesStripes = !writesStripe
+        let printing = ProblemCheck.Printing(dotsPerInch: printer?.profile.match?.model?.dotsPerInch, stripes: stripeLimits)
+        if problems.printing != printing { problems.printing = printing }
         problems.check(run.records(choice))
     }
 
@@ -155,8 +156,20 @@ final class PrintDirectlyModel {
     /// Whether what the design has for the magnetic stripe is written, on a printer that can.
     var writesStripe = true {
         didSet {
+            problems.leavesStripes = !writesStripe
             guard writesStripe != oldValue, let printerID else { return }
             DirectPreferences.setLeavesStripe(!writesStripe, printerID)
+        }
+    }
+
+    /// Which of the tracks that would be written the printer's driver can't send it.
+    private var stripeLimits: ProblemCheck.StripeLimits? {
+        let tracks = card.stripeTracks
+        guard let printer, let driver, !tracks.isEmpty else { return nil }
+        return .init(printer: "\(printer.id) \(printer.profile.name) \(tracks.map(\.rawValue))") { stripe in
+            var stripe = stripe
+            for track in StripeTrack.allCases where !tracks.contains(track) { stripe[track] = "" }
+            return driver.refusal(of: stripe)
         }
     }
 

@@ -53,11 +53,17 @@ nonisolated struct DirectCardMaker: Sendable {
             }
             // An encoder writes on the side of the card that isn't being printed.
             if writesStripe(with: sides) {
-                card.stripe = CardPrinterModel.stripe(of: badge, tracks: tracks)
+                card.stripe = stripe(of: badge)
                 if let sharedTracks, card.stripe?.tracks ?? [] != sharedTracks { throw OtherTracks() }
             }
             return try driver.job(for: card, choices: choices)
         }
+    }
+
+    /// What's written on somebody's card: nothing when some of it can't be, or can't be sent to this printer. Whose cards those are is said
+    /// before a print begins, with everything else that would come out wrong.
+    func stripe(of badge: BadgeDesign) -> MagneticStripe? {
+        CardPrinterModel.stripe(of: badge, tracks: tracks).flatMap { driver.refusal(of: $0) == nil ? $0 : nil }
     }
 
     /// Whether a card's stripe is written while these sides print.

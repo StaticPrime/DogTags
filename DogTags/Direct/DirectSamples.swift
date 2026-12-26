@@ -49,6 +49,7 @@ enum DirectSamples {
     /// catalog and the drivers are DogTags' real ones, and only the printers are invented.
     static func begin(_ finder: HeronFinder, drivers: Bool = false) {
         DirectReach.standIn = finder
+        DirectReach.forgetCards()
         DirectReach.catalogStandIn = drivers ? nil : catalog
         DirectReach.driverStandIn = drivers ? nil : { HeronDriver(profile: $0) }
         DirectPrinters.standIn = (printers: finder.printers, connect: { try await finder.connect(to: $0) })
@@ -96,7 +97,7 @@ nonisolated struct HeronDriver: DirectDriver {
         var setup: [String: String] = [:]
     }
 
-    static let start = Data("HERON ".utf8), question = Data("HOW ARE YOU?\n".utf8)
+    static let start = Data("HERON ".utf8), question = Data("HOW ARE YOU?\n".utf8), out = Data("OUT\n".utf8)
 
     func raster(for card: CGSize) throws -> CardRaster {
         guard max(card.width, card.height) <= (profile.match?.model?.name == "Wren Mini" ? 60 : 87) else { throw DirectError.cardSize }
@@ -104,6 +105,8 @@ nonisolated struct HeronDriver: DirectDriver {
     }
 
     func job(for card: DirectCard, choices: PrinterChoices) throws -> Data {
+        // A mark that's fine on track 1, and that a Heron needs for itself.
+        if card.stripe?.track1.contains("!") == true { throw DirectError.stripe(.characterNotAllowed("!", .one)) }
         var header = Header(), ink = Data()
         for (side, panels) in [("front", card.front), ("back", card.back)] {
             guard let panels, let dyes = PanelDots.dyes(of: panels.color) else { continue }
@@ -142,7 +145,8 @@ nonisolated struct HeronDriver: DirectDriver {
                                                     "stripe": .stripeNotWritten, "hot": .headTooHot]
 
     func takingCard(to station: ChipStation) -> Data? { nil }
-    var ejecting: Data? { nil }
+    /// Nobody knows how an Egret is told to.
+    var ejecting: Data? { profile.match?.model?.name == "Egret 3" ? nil : Self.out }
 
     /// What a printer would make of a job, from its bytes alone.
     static func read(_ job: Data) -> JobReading? {
@@ -177,6 +181,7 @@ nonisolated struct HeronDriver: DirectDriver {
 /// its jobs are read as.
 nonisolated struct RealTongue: Sendable {
     var answers: [Data: Data]
+    var ejecting: Data?
     var language: DirectLanguage
 
     func read(_ job: Data) -> JobReading? {
@@ -191,6 +196,7 @@ nonisolated struct RealTongue: Sendable {
 nonisolated final class HeronPrinter: @unchecked Sendable {
     private let lock = NSLock()
     private var kept: [JobReading] = [], count = 0, sizes = 0, opened = 0, closed = 0, connected = 0, asked = 0
+    private var isHoldingCard = false, emptied = 0, onAnother = 0
     private var state = "ready|Color ribbon (YMCKO)|120|1.4", script: [String] = []
 
     /// How it is when it's asked, or for each of the next questions.
@@ -225,7 +231,17 @@ nonisolated final class HeronPrinter: @unchecked Sendable {
     var connections: (now: Int, most: Int, ever: Int) { lock.withLock { (opened - closed, connected, opened) } }
     var questions: Int { lock.withLock { asked } }
 
+    /// Whether a card that didn't come out is inside. The next prints on it, unless it's put out first.
+    var holdsCard: Bool {
+        get { lock.withLock { isHoldingCard } }
+        set { lock.withLock { isHoldingCard = newValue } }
+    }
+    /// How many times it was told to put out a card, and how many cards printed on one that was still inside.
+    var timesEmptied: Int { lock.withLock { emptied } }
+    var cardsOnOthers: Int { lock.withLock { onAnother } }
+
     func forget() {
+        lock.withLock { emptied = 0 }
         lock.withLock { (kept, count, sizes, script, connected, asked, opened, closed) = ([], 0, 0, [], 0, 0, opened - closed, 0) }
     }
 
@@ -246,14 +262,20 @@ nonisolated final class HeronPrinter: @unchecked Sendable {
     fileprivate func ask() -> Data {
         lock.withLock {
             asked += 1
-            return Data(((script.isEmpty ? nil : script.removeFirst()) ?? state).utf8) + Data("\n".utf8)
+            let answer = (script.isEmpty ? nil : script.removeFirst()) ?? state
+            // What stops it in the middle of a card leaves that inside.
+            if count > 0, answer.hasPrefix("stopped"), !answer.hasPrefix("stopped cards"), !answer.hasPrefix("stopped hot") { isHoldingCard = true }
+            return Data(answer.utf8) + Data("\n".utf8)
         }
     }
+
+    fileprivate func putOut() { lock.withLock { (isHoldingCard, emptied) = (false, emptied + 1) } }
 
     fileprivate func take(_ job: Data) {
         let reading = keepsJobs ? (tongue.map { $0.read(job) } ?? HeronDriver.read(job)) ?? { var bad = JobReading(); bad.problems = ["can't be read"]; return bad }() : nil
         let number = lock.withLock {
             count += 1
+            if isHoldingCard { (onAnother, isHoldingCard) = (onAnother + 1, false) }
             sizes += job.count
             if let reading { kept.append(reading) }
             return count
@@ -282,9 +304,18 @@ nonisolated final class HeronPrinter: @unchecked Sendable {
                 if !printer.isMute { lock.withLock { answers += printer.ask() } }
                 return
             }
+            if data == HeronDriver.out || data == printer.tongue?.ejecting { return printer.putOut() }
             sent?(data.count / 2)
-            while printer.isStuck { try await Task.sleep(for: .milliseconds(5)) }
-            if let fails = printer.fails, fails.card == printer.jobCount + 1 { throw fails.error }
+            do {
+                while printer.isStuck { try await Task.sleep(for: .milliseconds(5)) }
+            } catch {
+                printer.holdsCard = true
+                throw error
+            }
+            if let fails = printer.fails, fails.card == printer.jobCount + 1 {
+                printer.holdsCard = true
+                throw fails.error
+            }
             if printer.pace > .zero { try await Task.sleep(for: printer.pace) }
             printer.take(data)
             sent?(data.count)

@@ -8,7 +8,7 @@ import DogTagsKit
 /// previews say (`DirectCheck+Places.swift`). DogTags' real drivers print whole batches too, which are read back and compared with what was
 /// drawn for each person, and no stripe gets on the wrong card (`DirectCheck+Makers.swift`).
 ///
-/// Nothing real is looked for, opened or sent to. It prints a line for anything wrong, then `DTDirectCheck: n of m checks, passed`, and exits
+/// No real printer is looked for, opened or sent to. It prints a line for anything wrong, then `DTDirectCheck: n of m checks, passed`, and exits
 /// 1 if any failed. `-DTDirectCheckOnly flow,trouble` runs only some sections.
 enum DirectCheck {
     static func runIfRequested() {
@@ -48,7 +48,7 @@ enum DirectCheck {
         setvbuf(stdout, nil, _IOLBF, 0)
         prepare()
         let only = UserDefaults.standard.string(forKey: "DTDirectCheckOnly")?.components(separatedBy: ",")
-        let sections: [(String, () async -> Void)] = [("choices", checkChoices), ("cards", checkCards), ("sheet", checkSheet), ("flow", checkFlow), ("trouble", checkTrouble), ("stopping", checkStopping),
+        let sections: [(String, () async -> Void)] = [("choices", checkChoices), ("cards", checkCards), ("sheet", checkSheet), ("flow", checkFlow), ("trouble", checkTrouble), ("inside", checkLeftInside), ("stopping", checkStopping),
                                                       ("backs", checkBacks), ("questions", checkQuestions), ("adding", checkAdding), ("keyboard", checkKeyboard), ("many", checkMany), ("doctor", checkDoctor),
                                                       ("test card", checkTestCard), ("previews", checkPreviews), ("magicard", checkMagicard), ("evolis", checkEvolis), ("stripes", checkStripes), ("drivers", checkDrivers)]
         for (name, section) in sections where only?.contains(name) ?? true {
@@ -71,18 +71,17 @@ enum DirectCheck {
 
     // MARK: A bench
 
-    /// A badge open on screen, and a printer to print it directly on.
-    final class Bench {
-        let document: BadgeDocument, window: BadgeWindowController, finder: HeronFinder
-        var printer: HeronPrinter { finder.printer }
+    /// A badge open on screen, and Print Directly's sheets on it, pressed and read as somebody would.
+    class Desk {
+        let document: BadgeDocument, window: BadgeWindowController, finding: any DirectPrinterFinding
         var sheet: NSWindow? { window.window?.attachedSheet }
         var flow: PrintDirectlyFlow? { PrintDirectlyFlow.latest }
         var words: String { PrintBench.words(in: sheet) }
+        var history: [PrintJob] { document.history.jobs }
 
-        init(_ design: BadgeDesign, on printers: [DirectPrinter] = [DirectSamples.printer("Heron 2 Duo")], speaking tongue: RealTongue? = nil) {
-            finder = HeronFinder(printers)
-            finder.printer.tongue = tongue
-            DirectSamples.begin(finder, drivers: tongue != nil)
+        /// `finding` is what the sheets find already.
+        init(_ design: BadgeDesign, finding: any DirectPrinterFinding) {
+            self.finding = finding
             (document, window) = PrintBench.open(design)
         }
 
@@ -91,7 +90,7 @@ enum DirectCheck {
             guard let item = NSApp.mainMenu?.items.compactMap(\.submenu).flatMap(\.items).first(where: { $0.title == "Print Directly…" }), let action = item.action else { return false }
             guard window.validateBatchItem(item) == true, NSApp.sendAction(action, to: window, from: item) else { return false }
             // Another check's printer can have been the last one used, and is waited for a moment.
-            return await DirectCheck.wait { sheet != nil && words.contains("Cancel") && (finder.printers.isEmpty || flow?.model.printer != nil) }
+            return await DirectCheck.wait { sheet != nil && words.contains("Cancel") && (finding.printers.isEmpty || flow?.model.printer != nil) }
         }
 
         /// Presses a button of the sheet that's up, once it's there. A Mac that's busy with other things takes its time.
@@ -104,15 +103,27 @@ enum DirectCheck {
         func print() async -> Bool { await press("Print") }
 
         /// Waits for a print that's going well to be over.
-        func isOver() async -> Bool { await DirectCheck.wait(90) { sheet == nil && flow?.isOver != false && !finder.printers.contains(where: DirectReach.isPrinting) } }
+        func isOver() async -> Bool { await DirectCheck.wait(90) { sheet == nil && flow?.isOver != false && !finding.printers.contains(where: DirectReach.isPrinting) } }
 
         func says(_ words: String...) async -> Bool { await DirectCheck.wait(30) { words.allSatisfy(self.words.contains) } }
 
         func close() { PrintBench.close(document) }
+    }
+
+    /// A desk with an invented printer to print on.
+    final class Bench: Desk {
+        let finder: HeronFinder
+        var printer: HeronPrinter { finder.printer }
+
+        init(_ design: BadgeDesign, on printers: [DirectPrinter] = [DirectSamples.printer("Heron 2 Duo")], speaking tongue: RealTongue? = nil) {
+            finder = HeronFinder(printers)
+            finder.printer.tongue = tongue
+            DirectSamples.begin(finder, drivers: tongue != nil)
+            super.init(design, finding: finder)
+        }
 
         /// Whose cards came, by the number on the stripe.
         var people: [String] { printer.jobs.map { $0.tracks[.two].flatMap(Int.init).map { PrintBench.name($0 - 1) } ?? "" } }
-        var history: [PrintJob] { document.history.jobs }
     }
 
     static func names(_ range: Range<Int>) -> [String] { range.map(PrintBench.name) }

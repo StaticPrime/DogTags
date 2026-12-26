@@ -15,10 +15,6 @@ protocol DirectPrinterFinding: AnyObject {
     func connect(to printer: DirectPrinter) async throws -> any DirectConnection
 }
 
-extension DirectPrinterFinding {
-    var networkTrouble: String? { nil }
-}
-
 extension DirectPrinters: DirectPrinterFinding {}
 
 /// What a printer said of itself, or why it said nothing.
@@ -38,28 +34,12 @@ enum DirectReach {
     static var standIn: (any DirectPrinterFinding)?
     static var driverStandIn: ((PrinterProfile) -> (any DirectDriver)?)?
     static var catalogStandIn: PrinterCatalog?
-
-    /// Finds nothing and reaches nothing. A copy of DogTags that runs a check (`-DT…`) has this in place of the Mac's own printers, so
-    /// none of them is ever asked anything by one.
-    private final class Nothing: DirectPrinterFinding {
-        var printers: [DirectPrinter] { [] }
-        var isLooking: Bool { false }
-        var looksOnNetwork = false
-        func look() {}
-        func stop() {}
-        func add(address: String, model: PrinterModel, of maker: PrinterMaker) throws -> DirectPrinter { throw DirectError.notReached("") }
-        func remove(_ printer: DirectPrinter) {}
-        func connect(to printer: DirectPrinter) async throws -> any DirectConnection { throw DirectError.notReached("") }
-    }
-
-    private static let nothing = Nothing()
-    private static let isChecking = ProcessInfo.processInfo.arguments.contains { $0.hasPrefix("-DT") }
     #endif
 
+    /// In a copy of DogTags that runs a check (`-DT…`), the shared one finds nothing, and reaches nothing but this Mac's own ports.
     static var finder: any DirectPrinterFinding {
         #if DEBUG
         if let standIn { return standIn }
-        if isChecking { return nothing }
         #endif
         return DirectPrinters.shared
     }
@@ -99,6 +79,32 @@ enum DirectReach {
     }
 
     static func giveBack(_ printer: DirectPrinter) { printing.remove(printer.id) }
+
+    // MARK: A card left inside
+
+    /// The printers a print left off in the middle of a card with, by id, and which model each is. A card can still be in one, and the next
+    /// would print on it.
+    private static var leftOff: [String: String] = [:]
+
+    private static func model(of printer: DirectPrinter) -> String { printer.profile.match.map { "\($0.maker.id)/\($0.model?.id ?? "")" } ?? printer.profile.name }
+
+    /// Whether a card may be inside from an earlier print. `printers` are the ones that are there now: one that isn't any more may be this one,
+    /// found another way.
+    static func mayHoldCard(_ printer: DirectPrinter, among printers: [DirectPrinter]) -> Bool {
+        leftOff[printer.id] != nil || leftOff.contains { id, model in model == Self.model(of: printer) && !printers.contains { $0.id == id } }
+    }
+
+    static func noteCard(in printer: DirectPrinter) { leftOff[printer.id] = model(of: printer) }
+
+    static func noteEmpty(_ printer: DirectPrinter, among printers: [DirectPrinter]) {
+        leftOff[printer.id] = nil
+        leftOff = leftOff.filter { id, model in model != Self.model(of: printer) || printers.contains { $0.id == id } }
+    }
+
+    #if DEBUG
+    /// As if DogTags had just been opened, for checks.
+    static func forgetCards() { leftOff = [:] }
+    #endif
 
     // MARK: Asking
 

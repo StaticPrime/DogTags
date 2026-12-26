@@ -146,6 +146,7 @@ final class PrintDirectlyFlow {
             if let badgeWindow, let codes {
                 // What was found while the options were up can be from before a key went.
                 let problems = codes.hasLostAKey ? ProblemCheck(run: model.run, printing: model.problems.printing) : model.problems
+                problems.leavesStripes = model.problems.leavesStripes
                 codes.startAgain()
                 switch await badgeWindow.askAboutProblems(of: model.run.records(model.choice), on: model.card.sides, found: problems) {
                 case .goOn: break
@@ -201,7 +202,7 @@ final class PrintDirectlyFlow {
     /// For a printer that may still have an earlier card's magnetic stripe: asks about cards that leave out a track another one writes, and
     /// about a track that an earlier print left there. Which cards go together, or nil when none are to print.
     private func askAboutStripes(_ maker: DirectCardMaker, _ printer: DirectPrinter) async -> SharedTracks? {
-        let records = model.run.records(model.choice), shared = await DirectStripes.shared(by: records, of: model.run, tracks: maker.tracks)
+        let records = model.run.records(model.choice), shared = await DirectStripes.shared(by: records, with: maker)
         guard isOpen, let window else { return nil }
         if !shared.gaps.isEmpty {
             guard await DirectStripes.ask(about: shared, names: names(of: records), on: window) else { return nil }
@@ -230,7 +231,8 @@ final class PrintDirectlyFlow {
             let progress = DirectProgress(title: job.title(of: sides), printer: printer.name, total: places.count * job.copies)
             self.progress = progress
             let printing = DirectPrinting(progress, to: printer, maker: maker, records: job.records, names: job.names, copies: job.copies, finder: model.finder,
-                                          codes: codes, askAboutCodes: { await self.askAboutCodes(progress) }, cardSent: { job.cardSent(sides) })
+                                          codes: codes, askAboutCodes: { await self.askAboutCodes(progress) }, askAboutCard: { await self.askAboutCard(in: printer, progress) },
+                                          cardSent: { job.cardSent(sides) })
             job.printing = printing
             show(progress)
             outcome = await printing.run(places, sides: sides, waiting: number > 0)
@@ -254,6 +256,23 @@ final class PrintDirectlyFlow {
         await window?.waitForSheets()
         guard await codes?.check() ?? .goOn == .goOn else { return false }
         await window?.waitForSheets()
+        show(progress)
+        return true
+    }
+
+    /// Asks somebody to look for a card that an earlier one may have left in the printer, in place of a print's progress.
+    private func askAboutCard(in printer: DirectPrinter, _ progress: DirectProgress) async -> Bool {
+        closeSheet()
+        await window?.waitForSheets()
+        guard isOpen, let window, await window.isReadyForSheet() else { return false }
+        let alert = NSAlert()
+        alert.messageText = "Look for a card in the printer."
+        alert.informativeText = "The \(printer.name) stopped partway through a card, which may still be inside, and the next one would print on it.\n\nTurn the printer off, take out any card that’s left in it, and turn it on again."
+        // Return doesn't say so by accident.
+        alert.addButton(withTitle: "It’s Empty").keyEquivalent = ""
+        alert.addButton(withTitle: "Cancel")
+        guard await alert.beginSheetModal(for: window) == .alertFirstButtonReturn else { return false }
+        await window.waitForSheets()
         show(progress)
         return true
     }
@@ -386,7 +405,14 @@ final class DirectJob {
         var words = CardPrintFlow.words(sent: done.map(name), left: left.map(name), failedAt: failedAt, backsLeft: hasBacksLeft,
                                         leftAreUnprinted: run.areJustUnprinted(ids(left), besides: ids(done)), why: why, command: "Print Directly")
         if isTestCard, failedAt != nil { words.title = "The test card couldn’t be printed." }
-        if let look = look(at: doubtful.union(cutShort.map { [$0] } ?? [])) { words.detail += "\n\n" + look }
+        if let cutShort {
+            let whose = name(cutShort).isEmpty ? "The card on its way" : "\(name(cutShort))’s card"
+            // It isn't in the history, so it's printed again with the others unless somebody sees that it needn't be.
+            let cut = "\(whose) was cut off partway, so it doesn’t count as printed. If it comes out all the same, look at it before you print it again."
+            // Part of a card isn't nothing.
+            words.detail = (done.isEmpty ? [why, cut] : [words.detail, cut]).compactMap(\.self).joined(separator: "\n\n")
+        }
+        if let look = look(at: doubtful) { words.detail += "\n\n" + look }
         return words
     }
 

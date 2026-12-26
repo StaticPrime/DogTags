@@ -32,10 +32,10 @@ extension DirectCheck {
             // The newest ones aren't asked anything. The others say here that their head is 3 dots from the usual place.
             let isNewest = model.direct?.dialect == "360"
             check("\(id): only the older ones are asked", driver.questions.isEmpty == isNewest)
-            return RealModel(maker: maker, model: model, profile: profile, driver: driver, tongue: RealTongue(answers: Dictionary(uniqueKeysWithValues: driver.questions.map { ($0, magicardAnswer()) }), language: language),
+            return RealModel(maker: maker, model: model, profile: profile, driver: driver, tongue: RealTongue(answers: Dictionary(uniqueKeysWithValues: driver.questions.map { ($0, magicardAnswer()) }), ejecting: driver.ejecting, language: language),
                              shift: isNewest ? 0 : 3, slack: isNewest ? 0 : 4)
         case .evolis:
-            return RealModel(maker: maker, model: model, profile: profile, driver: driver, tongue: RealTongue(answers: evolisAnswers(driver, ribbon: profile.setting(.ribbon)?.choices.first?.id ?? ""), language: language),
+            return RealModel(maker: maker, model: model, profile: profile, driver: driver, tongue: RealTongue(answers: evolisAnswers(driver, ribbon: profile.setting(.ribbon)?.choices.first?.id ?? ""), ejecting: driver.ejecting, language: language),
                              slack: 2, shapesCoat: true)
         }
     }
@@ -99,7 +99,7 @@ extension DirectCheck {
             check("\(name): both sides together", sheet.passes == [[.front, .back]], "\(sheet.passes)")
             check("\(name): two sides: it prints", await all(bench.print(), bench.isOver(), bench.printer.jobCount == 3), bench.words)
             check("\(name): two sides: each job has both", bench.printer.jobs.allSatisfy { $0.sides.map(\.side) == [.front, .back] && $0.copies == 1 })
-            await compare("\(name): two sides", real, bench, records, SideKind.allCases, choices)
+            await compare("\(name): two sides", real, bench.printer.jobs, of: bench, records, SideKind.allCases, choices)
             check("\(name): two sides: the stripes are theirs", stripes(bench) == (writes ? [1, 2, 3] : [0, 0, 0]), "\(bench.printer.jobs.map(\.tracks))")
             printed += 1
             bench.printer.forget()
@@ -111,11 +111,11 @@ extension DirectCheck {
             let choices = PrinterChoices(turnsCards: model.sidesVary ? false : nil)
             check("\(name): the fronts and then the backs", bench.flow?.model.passes == [[.front], [.back]])
             check("\(name): by hand: the fronts", await all(bench.print(), bench.says("Turn the Cards Over"), bench.printer.jobCount == 3), bench.words)
-            await compare("\(name): fronts", real, bench, records, [.front], choices)
+            await compare("\(name): fronts", real, bench.printer.jobs, of: bench, records, [.front], choices)
             check("\(name): fronts: with their stripes", stripes(bench) == (writes ? [1, 2, 3] : [0, 0, 0]), "\(bench.printer.jobs.map(\.tracks))")
             bench.printer.forget()
             check("\(name): by hand: the backs", await all(bench.press("Print Backs"), bench.isOver(), bench.printer.jobCount == 3), bench.words)
-            await compare("\(name): backs", real, bench, records.reversed(), [.back], choices)
+            await compare("\(name): backs", real, bench.printer.jobs, of: bench, records.reversed(), [.back], choices)
             check("\(name): backs: nothing on the stripe", bench.printer.jobs.allSatisfy(\.tracks.isEmpty))
             printed += 1
         }
@@ -143,7 +143,7 @@ extension DirectCheck {
         bench.flow?.model.sides = .front
         check("\(name): it's said that it doesn't say", await all(bench.print(), bench.says(DirectProgressSheet.silence(ofOneThatAnswers: false))), bench.words)
         check("\(name): the cards go all the same", await all(wait { bench.printer.jobCount == 3 }, bench.isOver()), "\(bench.printer.jobCount)")
-        await compare(name, real, bench, bench.document.design.data.records, [.front], PrinterChoices())
+        await compare(name, real, bench.printer.jobs, of: bench, bench.document.design.data.records, [.front], PrinterChoices())
         bench.close()
     }
 
@@ -175,8 +175,8 @@ extension DirectCheck {
     }
 
     /// Whether each job's sides are the very dots `CardComposer` drew for each of these people, and nobody else's.
-    private static func compare(_ name: String, _ real: RealModel, _ bench: Bench, _ records: [BadgeRecord], _ sides: [SideKind], _ choices: PrinterChoices) async {
-        let run = BadgeRun(design: bench.document.design, assets: AssetStore()), jobs = bench.printer.jobs, (shift, slack, shapesCoat) = (real.shift, real.slack, real.shapesCoat)
+    static func compare(_ name: String, _ real: RealModel, _ jobs: [JobReading], of desk: Desk, _ records: [BadgeRecord], _ sides: [SideKind], _ choices: PrinterChoices) async {
+        let run = BadgeRun(design: desk.document.design, assets: AssetStore()), (shift, slack, shapesCoat) = (real.shift, real.slack, real.shapesCoat)
         guard let maker = try? DirectCardMaker(run: run, profile: real.profile, driver: real.driver, choices: choices), let plan = maker.plan(for: sides), jobs.count == records.count else {
             return check("\(name): can be compared", false, "\(jobs.count) jobs")
         }
@@ -346,6 +346,18 @@ extension DirectCheck {
         bench.flow?.model.sides = .front
         _ = await printAnyway(bench)
         check("can't be written: held back", await all(bench.says("\(PrintBench.name(1)) has nothing on tracks 1 and 2."), bench.press("Print the Other 2"), bench.isOver(), bench.printer.jobCount == 2), bench.words)
+        bench.close()
+
+        // Neither can one with a mark in it that the driver needs for itself. It's said with everybody's problems, before the first card.
+        DirectStripes.forget()
+        var marked = badge(["1001", "1002", "1003"])
+        marked.stripe = MagneticStripe(track1: "{Job Title}", track2: "{Pass}")
+        marked.data.records[1].values[marked.data.fields.first { $0.name == "Job Title" }!.id] = "NURSE; NIGHTS"
+        bench = Bench(marked, on: [printer], speaking: real.tongue)
+        _ = await bench.open()
+        bench.flow?.model.sides = .front
+        check("a mark it can't be sent: it's said, with who", await all(bench.print(), bench.says("\(PrintBench.name(1))’s magnetic stripe can’t be written by this printer.", "“;”"), bench.printer.jobCount == 0), bench.words)
+        check("a mark it can't be sent: that card is held back", await all(bench.press("Print Anyway"), bench.says("\(PrintBench.name(1)) has nothing on tracks 1 and 2."), bench.press("Print the Other 2"), bench.isOver(), bench.printer.jobCount == 2), bench.words)
         bench.close()
 
         // One whose job always has all its tracks needs none of it.

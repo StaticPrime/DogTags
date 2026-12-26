@@ -34,14 +34,9 @@ enum DirectStripes {
     // MARK: Which cards go together
 
     /// Which of these people's cards can go one after another; nobody's own card counts for a design by itself.
-    @concurrent nonisolated static func shared(by records: [BadgeRecord], of run: BadgeRun, tracks: [StripeTrack]) async -> SharedTracks {
-        // Only the stripe matters, so the rest of the badge isn't filled in for each of thousands.
-        var bare = run.design
-        bare.front.layers = []
-        bare.back?.layers = []
-        let run = BadgeRun(design: bare, assets: run.assets, context: run.context)
-        let people: [BadgeRecord?] = records.isEmpty ? [nil] : records
-        return SharedTracks(people.map { person in autoreleasepool { CardPrinterModel.stripe(of: run.badge(for: person), tracks: tracks) } })
+    @concurrent nonisolated static func shared(by records: [BadgeRecord], with maker: DirectCardMaker) async -> SharedTracks {
+        let run = maker.run.withOnlyItsStripe, people: [BadgeRecord?] = records.isEmpty ? [nil] : records
+        return SharedTracks(people.map { person in autoreleasepool { maker.stripe(of: run.badge(for: person)) } })
     }
 
     // MARK: What's said

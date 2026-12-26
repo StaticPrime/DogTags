@@ -28,6 +28,7 @@ extension DirectCheck {
                 check("\(answer): said once", await bench.press("OK"))
             }
             check("\(answer): it goes on by itself, to the end", await bench.isOver() && bench.people == names(0..<4), "\(bench.people)")
+            check("\(answer): a card that may be inside is put out before the next", bench.printer.cardsOnOthers == 0 && bench.printer.timesEmptied == (answer == "stopped cards" ? 0 : 1), "\(bench.printer.timesEmptied)")
         }
         check("each print is whole in the history", bench.history.count == 6 && bench.history.allSatisfy { $0.records.count == 4 })
 
@@ -58,11 +59,23 @@ extension DirectCheck {
             let earlier = bench.history.count
             check("cut off: it starts", await all(bench.open(), bench.print()))
             check("cut off: it stops at that card, with why", await bench.says("The print stopped at \(PrintBench.name(2))’s badge.", words, "\(PrintBench.name(0)) and \(PrintBench.name(1)) were already sent to the printer"), bench.words)
+            check("cut off: it's said that some of it may come out", await bench.says("\(PrintBench.name(2))’s card was cut off partway, so it doesn’t count as printed.", "look at it before you print it again"), bench.words)
             check("cut off: nothing more is sent", bench.printer.jobCount == 2)
             check("cut off: who was sent is in the history", bench.history.count == earlier + 1 && bench.history.last?.records.map(\.name) == names(0..<2), "\(bench.history.last?.records.map(\.name) ?? [])")
             check("cut off: it's over", await all(bench.press("OK"), bench.isOver()))
         }
+        // In the middle of the very first: part of a card isn't nothing.
+        bench.printer.forget()
+        bench.printer.fails = (1, .cutOff)
+        check("cut off at once: it's said", await all(bench.open(), bench.print(), bench.says("The print stopped at \(PrintBench.name(0))’s badge.", "\(PrintBench.name(0))’s card was cut off partway")), bench.words)
+        check("cut off at once: not that nothing was sent", !bench.words.contains("Nothing was sent"), bench.words)
+        check("cut off at once: it's over", await all(bench.press("OK"), bench.isOver()))
         bench.printer.fails = nil
+        bench.printer.forget()
+        check("cut off: the next print goes", await all(bench.open(), bench.print(), bench.isOver(), bench.printer.jobCount == 4))
+        check("cut off: once the card that was left inside is out", bench.printer.timesEmptied == 1 && bench.printer.cardsOnOthers == 0, "\(bench.printer.timesEmptied)")
+        bench.printer.forget()
+        check("cut off: and the one after needs none of it", await all(bench.open(), bench.print(), bench.isOver(), bench.printer.timesEmptied == 0))
 
         // Not there to begin with: nothing's lost, and the options come back.
         bench.printer.forget()
@@ -137,6 +150,61 @@ extension DirectCheck {
         bench.close()
     }
 
+    // MARK: A card that's left inside
+
+    /// A card that was cut off can still be in the printer, and the next would print on it. It's put out, or somebody looks.
+    static func checkLeftInside() async {
+        let question = "Look for a card in the printer.", empty = "It’s Empty"
+        // One that can't be told to, and one that says nothing after it was told: it may have taken that for more of the card.
+        for (name, printer, isMute) in [("one that can't be told", DirectSamples.printer("Egret 3"), false), ("one that says nothing", DirectSamples.printer("Heron 2 Duo"), true)] {
+            var design = DirectSamples.badge(people: 3)
+            design.back = nil
+            let bench = Bench(design, on: [printer])
+            bench.printer.fails = (2, .cutOff)
+            check("left inside, \(name): a card is cut off", await all(bench.open(), bench.print(), bench.says("The print stopped at \(PrintBench.name(1))’s badge."), bench.press("OK"), bench.isOver(), bench.printer.holdsCard), bench.words)
+            (bench.printer.fails, bench.printer.isMute) = (nil, isMute)
+            bench.printer.forget()
+            check("left inside, \(name): somebody has to look", await all(bench.open(), bench.print(), bench.says(question, "Turn the printer off, take out any card that’s left in it, and turn it on again.")), bench.words)
+            check("left inside, \(name): nothing has gone, and Return doesn't say it's empty", bench.printer.jobCount == 0 && bench.sheet?.defaultButtonCell == nil)
+            check("left inside, \(name): Cancel goes back", await all(bench.press("Cancel"), bench.says("Badges", "Copies"), bench.printer.jobCount == 0), bench.words)
+            check("left inside, \(name): it's asked again", await all(bench.print(), bench.says(question)), bench.words)
+            bench.printer.holdsCard = false
+            check("left inside, \(name): then it prints", await all(bench.press(empty), bench.isOver(), bench.printer.jobCount == 3), bench.words)
+            check("left inside, \(name): on cards of their own", bench.printer.cardsOnOthers == 0)
+            bench.printer.forget()
+            check("left inside, \(name): and isn't asked again", await all(bench.open(), bench.print(), bench.isOver(), bench.printer.jobCount == 3), bench.words)
+            bench.close()
+        }
+
+        // Stopped with its last card inside, and nobody waited: the next print, a test card's or another badge's, puts it out.
+        var bench = Bench(DirectSamples.badge(people: 2))
+        bench.printer.cardCame = { [printer = bench.printer] in if $0 == 2 { printer.answer = "stopped jam" } }
+        check("left inside at the end: it's said", await all(bench.open(), bench.print(), bench.says("A card is stuck in the printer."), bench.press("Don’t Wait"), bench.says("Look at"), bench.press("OK"), bench.isOver()), bench.words)
+        (bench.printer.cardCame, bench.printer.answer) = (nil, "ready")
+        bench.printer.forget()
+        let window = bench.window.window!
+        PrintDirectlyFlow(testCardFor: bench.finder.printers[0], on: window).showOptions()
+        check("left inside at the end: a test card puts it out first", await all(bench.says("Print Test Card Directly", "Ready"), bench.print(), bench.isOver(), bench.printer.jobCount >= 1, bench.printer.timesEmptied == 1, bench.printer.cardsOnOthers == 0), bench.words)
+        bench.close()
+
+        // The same printer, found another way or not.
+        let printer = DirectSamples.printer("Heron 1"), moved = DirectSamples.printer("Heron 1", called: "Moved"), other = DirectSamples.printer("Heron 2 Duo")
+        DirectReach.forgetCards()
+        DirectReach.noteCard(in: printer)
+        check("left inside: moved to another port", DirectReach.mayHoldCard(moved, among: [moved, other]) && DirectReach.mayHoldCard(printer, among: [printer]))
+        check("left inside: beside it, it's another printer", !DirectReach.mayHoldCard(moved, among: [printer, moved]) && !DirectReach.mayHoldCard(other, among: [other]))
+        DirectReach.noteEmpty(moved, among: [moved, other])
+        check("left inside: once it's empty, it is", !DirectReach.mayHoldCard(printer, among: [printer]))
+
+        // What's only waited for isn't a card inside.
+        bench = Bench(DirectSamples.badge(people: 3))
+        bench.printer.cardCame = { [printer = bench.printer] in if $0 == 1 { printer.answer = "stopped hot" } }
+        check("cooling down: nothing's put out", await all(bench.open(), bench.print(), bench.says("It goes on by itself.")), bench.words)
+        bench.printer.answer = "ready"
+        check("cooling down: and it goes on", await all(bench.isOver(), bench.printer.timesEmptied == 0, bench.printer.jobCount == 3))
+        bench.close()
+    }
+
     // MARK: Somebody stops it
 
     static func checkStopping() async {
@@ -155,16 +223,24 @@ extension DirectCheck {
         _ = await bench.open()
         bench.flow?.model.choice = .unprinted
         check("Not Yet Printed prints the rest", await all(bench.print(), bench.isOver(), bench.people == names(2..<5)), "\(bench.people)")
+        check("Cancel: no card was left inside", bench.printer.timesEmptied == 0)
         bench.document.editHistory { $0.jobs = [] }
 
         // Half a card.
         bench.printer.forget()
         bench.printer.cardCame = { [printer = bench.printer] in if $0 == 1 { printer.isStuck = true } }
         check("Stop Now: it starts", await all(bench.open(), bench.print(), bench.says("\(PrintBench.name(1))’s card is printing"), bench.press("Cancel")))
-        check("Stop Now: doesn't wait for the card", await all(bench.press("Stop Now"), bench.says("Printing was canceled.", "\(PrintBench.name(0)) was already sent", "Look at \(PrintBench.name(1))’s card before you use it")), bench.words)
+        check("Stop Now: doesn't wait for the card", await all(bench.press("Stop Now"), bench.says("Printing was canceled.", "\(PrintBench.name(0)) was already sent", "\(PrintBench.name(1))’s card was cut off partway, so it doesn’t count as printed.")), bench.words)
         (bench.printer.cardCame, bench.printer.isStuck) = (nil, false)
         check("Stop Now: that card doesn't count as printed", bench.history.count == 1 && bench.history[0].records.map(\.name) == names(0..<1), "\(bench.history)")
         check("Stop Now: it's over", await all(bench.press("OK"), bench.isOver(), bench.printer.connections.now == 0), "\(bench.printer.connections)")
+
+        // The next is on a card of its own.
+        bench.printer.forget()
+        _ = await bench.open()
+        bench.flow?.model.choice = .unprinted
+        check("Stop Now: then the rest print, once that card is out", await all(bench.print(), bench.isOver(), bench.people == names(1..<5), bench.printer.timesEmptied == 1, bench.printer.cardsOnOthers == 0), "\(bench.people) \(bench.printer.timesEmptied)")
+        bench.document.editHistory { $0.jobs.removeLast() }
 
         // Before anything has gone, and while it's stopped.
         bench.printer.forget()
@@ -253,6 +329,24 @@ extension DirectCheck {
         check("problems: Print Anyway prints", await all(bench.press("Print Anyway"), bench.isOver(), bench.printer.jobCount == 5))
         check("problems: a record can be shown", await all(bench.open(), bench.print(), bench.press("Show Record"), wait { bench.sheet == nil && bench.window.controller.shownRecord?.id == bench.document.design.data.records[2].id }))
         check("problems: and then it's over", await wait { bench.finder.lookers == 0 } && bench.printer.jobCount == 5)
+        bench.close()
+
+        // A stripe that's fine by itself, and that this printer can't be sent. It isn't found out in the middle of a print.
+        var design = DirectSamples.badge(people: 4)
+        let pass = DataField(name: "Pass")
+        design.data.fields.append(pass)
+        for (index, text) in ["A1", "B2", "C!3", "D4"].enumerated() { design.data.records[index].values[pass.id] = text }
+        design.stripe = MagneticStripe(track1: "{Pass}", track2: "{Number}")
+        bench = Bench(design)
+        let refused = "\(PrintBench.name(2))’s magnetic stripe can’t be written by this printer."
+        check("refused: noted in the options", await all(bench.open(), bench.says("1 badge has a problem")), bench.words)
+        check("refused: listed before anything goes, with why", await all(bench.print(), bench.says(refused, "“!”", "Print Anyway"), bench.printer.jobCount == 0), bench.words)
+        check("refused: everybody's card prints anyway", await all(bench.press("Print Anyway"), bench.isOver(), bench.printer.jobCount == 4), bench.words)
+        check("refused: that one with nothing on its stripe", bench.printer.jobs.map(\.tracks) == [[.one: "A1", .two: "0001"], [.one: "B2", .two: "0002"], [:], [.one: "D4", .two: "0004"]], "\(bench.printer.jobs.map(\.tracks))")
+        bench.printer.forget()
+        _ = await bench.open()
+        bench.flow?.model.writesStripe = false
+        check("refused: it doesn't matter when stripes are left alone", await all(bench.print(), bench.isOver(), bench.printer.jobCount == 4), bench.words)
         bench.close()
 
         // A key that goes in the middle of a print.
