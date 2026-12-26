@@ -426,9 +426,10 @@ final class DirectJob {
         let done = (0..<cardCount).filter(isSent), left = (0..<cardCount).filter { !isSent($0) }
         func name(_ place: Int) -> String { names.indices.contains(place) ? names[place] : "" }
         func ids(_ places: [Int]) -> Set<RecordID> { Set(places.filter(records.indices.contains).map { records[$0].id }) }
-        let hasBacksLeft = passes.count > 1 && !done.isEmpty && (sent[.back]?.count ?? 0) < done.count
-        var words = CardPrintFlow.words(sent: done.map(name), left: left.map(name), failedAt: failedAt, backsLeft: hasBacksLeft,
-                                        leftAreUnprinted: run.areJustUnprinted(ids(left), besides: ids(done)), why: why, command: "Print Directly")
+        // The ones whose front may not have come out are said apart.
+        let backless = passes.count > 1 ? done.filter { sent[.back]?[$0] == nil && !withoutBacks.contains($0) } : []
+        var words = CardPrintFlow.words(sent: done.map(name), left: left.map(name), failedAt: failedAt, backsLeft: !backless.isEmpty,
+                                        whoseBacks: backlessWords(backless.map(name), isAll: backless.count == done.count), leftAreUnprinted: run.areJustUnprinted(ids(left), besides: ids(done)), why: why, command: "Print Directly")
         if isTestCard, failedAt != nil { words.title = "The test card couldn’t be printed." }
         if let cutShort {
             let whose = name(cutShort).isEmpty ? "The card on its way" : "\(name(cutShort))’s card"
@@ -439,6 +440,15 @@ final class DirectJob {
         }
         for more in [tooFewWords, withoutBacksWords, look(at: doubtful)].compactMap(\.self) { words.detail += "\n\n" + more }
         return words
+    }
+
+    /// Who has only a front, and how to print the backs: for the cards of a badge that's turned over by hand, the order matters.
+    private func backlessWords(_ backless: [String], isAll: Bool) -> String {
+        let isOne = backless.count == 1, whose = isAll ? isOne ? "That card" : "All of those cards" : CardPrintFlow.list(backless)
+        let left = "\(whose) \(isOne ? "has only its front" : "have only their fronts")."
+        guard !records.isEmpty, let first = backless.first else { return left }
+        let how = "To print \(isOne ? "that back, select that record" : "those backs, select those records") in the sidebar, choose Print Directly in the File menu, and then “Selected” and “Back”."
+        return left + "\n\n" + how + (isOne ? "" : " The first card the printer takes has to be \(first)’s, as backs print in the list’s order.")
     }
 
     /// Whose copies were cut short. They count as printed, so nothing else would say it.

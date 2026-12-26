@@ -208,24 +208,26 @@ final class CardPrintFlow {
     ///   - left: Whose were to print and weren't sent.
     ///   - failedAt: Whose badge couldn't be; empty when that isn't known, and nil when it was canceled.
     ///   - backsLeft: Whether some of them still have no back.
+    ///   - whoseBacks: Which of them that is, in a sentence, when it's known.
     ///   - leftAreUnprinted: Whether Not Yet Printed is them and nobody else.
     ///   - why: What went wrong, when that's known.
     ///   - command: What prints the others.
-    static func words(sent: [String], left: [String], failedAt: String?, backsLeft: Bool, leftAreUnprinted: Bool = true, why: String? = nil,
-                      command: String = "Print Badges") -> (title: String, detail: String) {
+    static func words(sent: [String], left: [String], failedAt: String?, backsLeft: Bool, whoseBacks: String? = nil, leftAreUnprinted: Bool = true,
+                      why: String? = nil, command: String = "Print Badges") -> (title: String, detail: String) {
         let title = switch failedAt {
         case nil: "Printing was canceled."
         case ""?: backsLeft ? "The backs couldn’t be printed." : "The badges couldn’t be printed."
         case let name?: "The print stopped at \(name)’s badge."
         }
         if let why {
-            let rest = words(sent: sent, left: left, failedAt: sent.isEmpty ? nil : failedAt, backsLeft: backsLeft, leftAreUnprinted: leftAreUnprinted, command: command)
+            let rest = words(sent: sent, left: left, failedAt: sent.isEmpty ? nil : failedAt, backsLeft: backsLeft, whoseBacks: whoseBacks, leftAreUnprinted: leftAreUnprinted,
+                             command: command)
             return (title, "\(why)\n\n\(rest.detail)")
         }
         let names = sent.filter { !$0.isEmpty }
         guard !sent.isEmpty else { return (title, failedAt == nil ? "Nothing was sent to the printer." : "Nothing was sent to the printer. See how it is in Printer Doctor, in the File menu.") }
         let who = names.isEmpty ? "What was already sent will still print." : "\(list(names)) \(names.count == 1 ? "was" : "were") already sent to the printer, and will still print."
-        if backsLeft { return (title, "\(who) Some of those cards have only their fronts.") }
+        if backsLeft { return (title, "\(who) \(whoseBacks ?? "Some of those cards have only their fronts.")") }
         guard !left.isEmpty, !names.isEmpty else { return (title, who) }
         let others = left.count == 1 ? "badge" : "\(left.count.formatted()) badges"
         if leftAreUnprinted { return (title, "\(who) To print the other \(others), choose \(command) in the File menu, and then “Not Yet Printed”.") }

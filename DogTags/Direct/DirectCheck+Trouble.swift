@@ -305,7 +305,7 @@ extension DirectCheck {
         bench.printer.forget()
         check("backs: the other order", await all(bench.open(), bench.print(), bench.says("Turn the Cards Over")))
         BackOrder.set(lastCardFirst: false, forQueue: PrintDirectlyModel.queue(of: bench.finder.printers[0]))
-        check("backs: canceled", await all(bench.press("Cancel"), bench.says("Printing was canceled.", "Some of those cards have only their fronts.")), bench.words)
+        check("backs: canceled", await all(bench.press("Cancel"), bench.says("Printing was canceled.", "All of those cards have only their fronts.", "The first card the printer takes has to be \(PrintBench.name(0))’s")), bench.words)
         check("backs: only the fronts are noted", bench.printer.jobCount == 4 && bench.history.count == 2 && bench.history.last?.sides == [.front], "\(bench.history)")
         check("backs: it's over", await all(bench.press("OK"), bench.isOver()))
         bench.printer.forget()

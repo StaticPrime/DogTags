@@ -10,6 +10,7 @@ extension DirectCheck {
     static func checkWho() async {
         await checkLostOnTheWay()
         await checkFrontsLost()
+        await checkBacksStopped()
         await checkCopiesCutShort()
         await checkSilentForAWhile()
         await checkStoppedTooLate()
@@ -91,6 +92,40 @@ extension DirectCheck {
         check("the only front lost: nothing more was sent", bench.printer.jobCount == 1)
         _ = await bench.press("OK")
         check("the only front lost: it's over", await bench.isOver())
+        bench.close()
+    }
+
+    /// Stopped in the middle of the backs, whoever is there has to know whose card goes in next, and after that, whose have no back.
+    private static func checkBacksStopped() async {
+        let bench = Bench(DirectSamples.badge(people: 4), on: [DirectSamples.printer("Heron 1")])
+        _ = await all(bench.open(), bench.print(), soon(bench, "Turn the Cards Over"))
+        bench.printer.forget()
+        bench.printer.cardCame = { [printer = bench.printer] in if $0 == 2 { printer.answer = "stopped jam" } }
+        check("backs stopped: whose card has to be next", await all(bench.press("Print Backs"), soon(bench, "A card is stuck in the printer.", "The next card to go in has to be \(PrintBench.name(1))’s")), bench.words)
+        check("backs stopped: canceled", await all(bench.press("Cancel"), soon(bench, "Printing was canceled.")), bench.words)
+        check("backs stopped: who has no back", await soon(bench, "\(PrintBench.name(0)) and \(PrintBench.name(1)) have only their fronts"), bench.words)
+        check("backs stopped: the history", noted(bench) == ["\(PrintBench.name(0)) front 1", "\(PrintBench.name(1)) front 1", "\(PrintBench.name(2)) front+back 1", "\(PrintBench.name(3)) front+back 1"], "\(noted(bench))")
+        check("backs stopped: the cards sent", backs(bench) == [3, 2], "\(backs(bench))")
+        check("backs stopped: how to print the others", bench.words.contains("The first card the printer takes has to be \(PrintBench.name(0))’s"), bench.words)
+        (bench.printer.cardCame, bench.printer.answer) = (nil, "ready")
+        _ = await bench.press("OK")
+        check("backs stopped: it's over", await bench.isOver())
+        // Those two backs by themselves are in the list's order, and the badges are whole after that.
+        bench.printer.forget()
+        bench.window.controller.selectRecords(Set(bench.document.design.data.records.prefix(2).map(\.id)))
+        _ = await bench.open()
+        bench.flow?.model.choice = .selected
+        bench.flow?.model.sides = .back
+        check("backs stopped: the other two", await all(bench.print(), bench.isOver()) && backs(bench) == [0, 1], "\(backs(bench)) \(bench.words)")
+        // Out of cards, the last back may still be waiting for its card.
+        _ = await bench.open()
+        bench.flow?.model.choice = .all
+        _ = await all(bench.print(), soon(bench, "Turn the Cards Over"))
+        bench.printer.forget()
+        bench.printer.cardCame = { [printer = bench.printer] in if $0 == 1 { printer.answer = "stopped cards" } }
+        check("backs out of cards: whose card has to be next", await all(bench.press("Print Backs"), soon(bench, "The next card to go in has to be \(PrintBench.name(3))’s, or \(PrintBench.name(2))’s if that one has its back already.")), bench.words)
+        (bench.printer.cardCame, bench.printer.answer) = (nil, "ready")
+        check("backs out of cards: then the rest", await bench.isOver() && backs(bench) == [3, 2, 1, 0], "\(backs(bench))")
         bench.close()
     }
 

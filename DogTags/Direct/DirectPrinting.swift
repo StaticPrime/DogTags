@@ -110,6 +110,8 @@ final class DirectPrinting {
     private var setup: [String: String] = [:]
     /// The card sent last, by its place.
     private var last: Int?
+    /// The one to be sent next, when it has been turned over and is waiting in the printer with others: nil otherwise.
+    private var nextTurned: Int?
     /// Cards in a row it said nothing at all before.
     private var silences = 0
     /// Whether a card may still be in the printer that didn't come out right. The next one would print on it.
@@ -162,6 +164,7 @@ final class DirectPrinting {
                     do { try await connect() } catch { return progress.isStopping ? .canceled : .unreached(DirectReach.words(for: error)) }
                 }
                 hasBegun = false
+                nextTurned = waiting && places.count > 1 ? place : nil
                 do {
                     guard await isReady(), let job = try await job(place, sides: sides), !progress.isStopping else { return .canceled }
                     if index + 1 < places.count { make(places[index + 1], sides: sides) }
@@ -179,6 +182,7 @@ final class DirectPrinting {
             }
             making[place] = nil
         }
+        nextTurned = nil
         await waitForLastCard()
         return .done
     }
@@ -419,7 +423,7 @@ final class DirectPrinting {
 
     private func stopped(by problems: [DirectProblem]) {
         var seen = Set<String>()
-        let words = problems.isEmpty ? ["Something is wrong with the printer. Look at its lights or its screen."] : problems.map(\.words).filter { seen.insert($0).inserted }
+        var words = problems.isEmpty ? ["Something is wrong with the printer. Look at its lights or its screen."] : problems.map(\.words).filter { seen.insert($0).inserted }
         if let last, problems.contains(where: \.canSpoilACard) { doubtful.insert(last) }
         switch inside {
         case .sent: if problems.isEmpty || problems.contains(where: \.canLeaveACard) { noteLeftInside() }
@@ -427,9 +431,20 @@ final class DirectPrinting {
         case .unsure: if problems.contains(.cardStuck) { mayHoldCard = true }
         case .empty: break
         }
+        if let whose = whoseIsNext(problems) { words.append(whose) }
         guard progress.state != .stopped(words) else { return }
         progress.state = .stopped(words)
         callAttention(words.joined(separator: " "))
+    }
+
+    /// Whose card has to be the next to go in, for cards that are turned over: whoever takes one out of the printer may take out the stack as
+    /// well, and each card has to get its own back. One that's out of cards may not have taken the one for the last back it was sent.
+    private func whoseIsNext(_ problems: [DirectProblem]) -> String? {
+        guard let nextTurned, names.indices.contains(nextTurned) else { return nil }
+        if problems.contains(.noCards), let last, last != nextTurned {
+            return "The next card to go in has to be \(names[last])’s, or \(names[nextTurned])’s if that one has its back already."
+        }
+        return "The next card to go in has to be \(names[nextTurned])’s."
     }
 
     /// The card sent last can still be inside. It's put out before the next, finished or not, so it's one to look at as well.
