@@ -517,7 +517,7 @@ extension DirectCheck {
             other = PhotoSheet.present(on: window, title: "Something Else") { _ in Text("Something else") }
         } }
         _ = await wait(10) { other != nil }
-        try? await Task.sleep(for: .seconds(4))
+        try? await Task.sleep(for: .seconds(6))
         check("something else: Print Directly isn't offered twice", !isOffered)
         check("something else: nothing goes while it's up", bench.printer.jobCount == 0, "\(bench.printer.jobCount)")
         other?.close()
