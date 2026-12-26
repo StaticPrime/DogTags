@@ -38,6 +38,24 @@ public struct PrinterReport: Hashable, Sendable {
     public var access: [String: Access] = [:]
     /// What the driver's programs run on, for those that could be read.
     public var architectures: [String: Set<PrinterDriver.Architecture>] = [:]
+    /// How DogTags' own driver gets to it, and what it answered; nil when it isn't one DogTags drives itself, or no way to it was found.
+    public var direct: Direct?
+
+    /// The way DogTags' own driver has to a printer.
+    public struct Direct: Hashable, Sendable {
+        /// Whether what the printer says comes back that way. A queue macOS has for it only passes cards on.
+        public var hearsAnswers: Bool
+        /// How it said it is; nil while it hasn't been asked.
+        public var status: DirectStatus?
+        /// Why it couldn't be reached, in a sentence.
+        public var trouble: String?
+
+        public init(hearsAnswers: Bool, status: DirectStatus? = nil, trouble: String? = nil) {
+            self.hearsAnswers = hearsAnswers
+            self.status = status
+            self.trouble = trouble
+        }
+    }
 
     public init(name: String, queue: String? = nil, address: String? = nil, identity: PrinterIdentity, description: PrinterDescription? = nil) {
         self.name = name

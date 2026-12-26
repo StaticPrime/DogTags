@@ -186,6 +186,8 @@ struct TestCardSide {
     /// What becomes of the dark shades on this side, by its panels.
     private var rule: String {
         guard let resin = RibbonUse(plan, side: isBack ? .back : .front).resin else { return "None of these should be resin black." }
+        // A driver of DogTags' own takes nothing for resin by itself.
+        if plan.shapes != nil { return resin == .resin(everything: true) ? "From 127 down, these should be solid black." : "None of these should be resin black." }
         guard let threshold = plan.resin?.threshold else { return "The ones in solid black are resin." }
         // Black alone is solid from half dark on, and dots for anything lighter.
         return resin == .resin(everything: true) ? "From 127 down, these should be solid black." : "From \(threshold) down, these should be resin black."

@@ -95,22 +95,25 @@ public struct CardPanels: Sendable {
 ///
 /// Work that isn't on the main thread is fine: everything here can be called from any.
 public enum CardComposer {
-    /// A side taken apart by panel. Layers for special panels (UV, the clear coat, metallic) each get their own here, whatever the
-    /// ribbon and their fallback. There's a picture for every panel that a layer is for, and always one for color.
+    /// A side taken apart by panel: what a driver of DogTags' own prints. There's a picture for every panel that a layer is for, and
+    /// always one for color.
+    ///
+    /// Of the special panels (UV, the clear coat, metallic), those the plan says are shaped have a picture, and layers for any other do
+    /// what their fallback says. For a plan that says nothing of them each has a picture, whatever the ribbon and the fallback.
     public static func panels(_ side: SideKind, of design: BadgeDesign, assets: AssetStore, plan: CardPlan, raster: CardRaster, bleed: Double = 0) -> CardPanels? {
         let card = PanelDrawing(side, of: design, assets: assets, raster: raster, bleed: bleed)
-        let ribbon = RibbonUse(plan, side: side)
-        guard let color = card.draw(ribbon.color, hasSpecial: true) else { return nil }
+        let ribbon = RibbonUse(plan, side: side), special = plan.shapes == nil ? RenderPanel.everySpecial : RenderPanel.everySpecial.filter { plan.reaches($0, on: side) }
+        guard let color = card.draw(ribbon.color, special: special) else { return nil }
         var others: [Panel: CGImage] = [:]
-        if let resin = ribbon.resin, let ink = card.ink(resin, hasSpecial: true) {
+        if let resin = ribbon.resin, let ink = card.ink(resin, special: special) {
             others[.resinBlack] = PanelPixels.image(grays: ink, width: raster.width)
         }
         if ribbon.isGray, let dots = DotBuffer(color) {
             others[.dyeBlack] = PanelPixels.image(grays: PanelPixels.grays(of: dots), width: raster.width)
             PanelPixels.clear(dots)
         }
-        for channel in card.specialChannels {
-            guard let panel = Panel(channel), let drawing = card.draw(.special(channel), hasSpecial: true), let dots = DotBuffer(drawing) else { continue }
+        for channel in card.specialChannels where special.contains(channel) {
+            guard let panel = Panel(channel), let drawing = card.draw(.special(channel), special: special), let dots = DotBuffer(drawing) else { continue }
             others[panel] = PanelPixels.image(grays: PanelPixels.grays(of: dots), width: raster.width)
         }
         return color.makeImage().map { CardPanels(color: $0, others: others) }
@@ -130,7 +133,7 @@ public enum CardComposer {
         let card = PanelDrawing(side, of: design, assets: assets, raster: raster, bleed: bleed)
         let ribbon = RibbonUse(plan, side: side)
         // A ribbon with only resin leaves the color panels empty, and so the page white.
-        guard let page = card.draw(ribbon.color, hasSpecial: false), let dots = DotBuffer(page) else { return nil }
+        guard let page = card.draw(ribbon.color, special: []), let dots = DotBuffer(page) else { return nil }
         if ribbon.isGray { PanelPixels.turnGray(dots) }
         if ribbon.lifts, let rule = plan.resin {
             // A step that's covered, by a photo say, is like anything else there. One that isn't has little but its edges in other shades.
@@ -141,7 +144,7 @@ public enum CardComposer {
             for (frame, copy, _) in kept { PanelPixels.paste(copy, in: frame, of: dots) }
         }
         if let resin = ribbon.resin {
-            guard let ink = card.ink(resin, hasSpecial: false) else { return nil }
+            guard let ink = card.ink(resin, special: []) else { return nil }
             PanelPixels.paint(ink, 0xFF00_0000, on: dots)
         }
         return page
@@ -193,9 +196,9 @@ struct PanelDrawing {
 
     private var dotsPerMillimeter: Double { raster.dotsPerInch / Units.millimetersPerInch }
 
-    /// Draws what a panel prints on white. `hasSpecial` says special layers are on panels of their own.
-    func draw(_ use: RenderPanel.Use, hasSpecial: Bool) -> CGContext? {
-        let panel = RenderPanel(use: use, hasSpecial: hasSpecial)
+    /// Draws what a panel prints on white. Layers for `special` channels are on panels of their own.
+    func draw(_ use: RenderPanel.Use, special: Set<PrintChannel>) -> CGContext? {
+        let panel = RenderPanel(use: use, special: special)
         guard raster.isDrawable,
               let context = CGContext(data: nil, width: raster.width, height: raster.height, bitsPerComponent: 8, bytesPerRow: 0, space: RenderPaint.sRGB,
                                       bitmapInfo: CGImageAlphaInfo.noneSkipFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue) else { return nil }
@@ -219,8 +222,8 @@ struct PanelDrawing {
     }
 
     /// The dots a panel of resin prints: 0 for ink and 255 for none.
-    func ink(_ use: RenderPanel.Use, hasSpecial: Bool) -> [UInt8]? {
-        guard let drawing = draw(use, hasSpecial: hasSpecial), let dots = DotBuffer(drawing) else { return nil }
+    func ink(_ use: RenderPanel.Use, special: Set<PrintChannel>) -> [UInt8]? {
+        guard let drawing = draw(use, special: special), let dots = DotBuffer(drawing) else { return nil }
         var grays = PanelPixels.grays(of: dots)
         PanelPixels.dither(&grays, width: raster.width)
         return grays

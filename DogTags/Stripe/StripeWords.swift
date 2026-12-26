@@ -76,15 +76,6 @@ extension StripeTrack {
         case .two, .three: "Digits and : < = >"
         }
     }
-
-    /// The setting a printer that can write the track has for it.
-    var role: SettingRole {
-        switch self {
-        case .one: .track1
-        case .two: .track2
-        case .three: .track3
-        }
-    }
 }
 
 /// Which printers can write a stripe as a card prints, and how that's said.
@@ -94,7 +85,7 @@ struct StripeWriter: Equatable {
 
     /// Nil for a printer whose driver takes nothing for a stripe.
     init?(name: String, profile: PrinterProfile) {
-        let tracks = StripeTrack.allCases.filter { profile.setting($0.role) != nil }
+        let tracks = StripeTrack.allCases.filter(profile.writes)
         guard !tracks.isEmpty else { return nil }
         self.name = name
         self.tracks = tracks

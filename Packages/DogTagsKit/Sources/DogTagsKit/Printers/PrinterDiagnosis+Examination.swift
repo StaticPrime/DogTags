@@ -10,6 +10,8 @@ struct PrinterExamination {
 
     /// The maker's driver for the printer, in the catalog.
     private let driver: PrinterDriver?
+    /// DogTags' own.
+    private let direct: PrinterDriver?
     private let description: PrinterDescription?
     /// The printer's name in a sentence, and its maker's.
     private let name: String, maker: String
@@ -21,7 +23,9 @@ struct PrinterExamination {
         self.host = host
         self.match = match
         description = printer.description
-        driver = match?.driver ?? match?.model?.driver.flatMap { id in match?.maker.drivers.first { $0.id == id } }
+        // A match that came with DogTags' own driver says nothing of the maker's.
+        driver = match?.driver.flatMap { $0.language == nil ? $0 : nil } ?? match?.model?.driver.flatMap { id in match?.maker.drivers.first { $0.id == id } }
+        direct = match.flatMap { match in match.model?.direct.flatMap { use in match.maker.direct.first { $0.id == use.driver } } }
         name = match?.model?.name ?? Self.short(printer.name)
         maker = match?.maker.name ?? "its maker"
         isCardPrinter = match.map { $0.model.map { $0.kind == .card } ?? !$0.maker.alsoMakesOtherPrinters } ?? false
@@ -34,9 +38,10 @@ struct PrinterExamination {
                     + "Choose the printer’s other entry, or add the printer in System Settings.", .openPrinterSettings)
             return
         }
+        checkDirect()
         guard printer.queue != nil else {
-            checkUnaddedPrinter()
-            addNotes(driver: driver)
+            if direct == nil { checkUnaddedPrinter() } else { checkOtherApps() }
+            addNotes(driver: direct == nil ? driver : nil)
             return
         }
         checkDriver()
@@ -56,9 +61,82 @@ struct PrinterExamination {
     private func has(_ id: String) -> Bool { findings.contains { $0.id == id } }
 
     /// Words from a printer or its driver, short enough for a sentence.
-    private static func short(_ text: String) -> String {
+    private static func short(_ text: String, to length: Int = 80) -> String {
         let text = PPDEncoding.shown(text)
-        return text.count > 80 ? text.prefix(79) + "…" : text
+        return text.count > length ? text.prefix(length - 1) + "…" : text
+    }
+
+    // MARK: DogTags' own driver
+
+    private mutating func checkDirect() {
+        guard let direct else { return }
+        add("direct.able", .good, "DogTags prints to it by itself, with nothing to install.",
+            ["Choose Print Directly in the File menu.", match?.model?.untried].compactMap { $0 }.joined(separator: " "))
+        for (index, note) in direct.notes.enumerated() where !note.isEmpty { add("direct.note.\(index + 1)", .note, note) }
+        guard let way = printer.direct else { return }
+        if let trouble = way.trouble {
+            // Through a queue it's macOS that can't reach it, and that's said with the queue.
+            if way.hearsAnswers { add("direct.unreached", .problem, "DogTags can’t reach it.", Self.short(trouble, to: 200)) }
+            return
+        }
+        guard way.hearsAnswers else {
+            add("direct.silent", .note, "It can’t tell DogTags how it is.",
+                "DogTags prints to it through the printer macOS has for it, and nothing comes back that way. Look at its own screen or lights while it prints.")
+            return
+        }
+        guard let status = way.status else { return }
+        checkAnswer(status)
+    }
+
+    /// What the printer itself says. The same thing is said once, whether macOS or the printer had it first.
+    private mutating func checkAnswer(_ status: DirectStatus) {
+        switch status.state {
+        case .ready:
+            if printer.queue == nil { add("ready", .good, "Ready to print.", "The printer answers, and says nothing is wrong.") }
+        case .busy: add("direct.busy", .note, "It’s busy.", "It’s printing, or getting ready to.")
+        case .unknown:
+            add("direct.silent", .note, "It doesn’t say how it is.", "DogTags got no answer from it that could be read. Look at its own screen or lights while it prints.")
+        case let .stopped(problems): for problem in problems.prefix(20) { add(problem) }
+        }
+        if let left = status.cardsLeft, left >= 0, left <= Self.fewCards, !has("ribbon.empty"), !has("ribbon.missing") {
+            let cards = left == 1 ? "1 card" : "\(left) cards"
+            add("ribbon.low", .warning, "Its ribbon is nearly used up.", "It says there’s enough for \(cards). Have a new one ready before a batch.")
+        }
+    }
+
+    /// From how many cards left on a ribbon it's time for another.
+    private static let fewCards = 20
+
+    private mutating func add(_ problem: DirectProblem) {
+        switch problem {
+        case .noCards: add("cards.empty", .problem, "It’s out of cards.", "Put more in its hopper, holding them by their edges.")
+        case .coverOpen: add("cover.open", .problem, "Its cover is open.", "Close it until it clicks.")
+        case .cardStuck: add("cards.jam", .problem, "A card is stuck.", "Open the printer and take it out gently. A card that jammed isn’t printed again by itself.")
+        case .ribbonOut: add("ribbon.empty", .problem, "It’s out of ribbon.", "Put in a new one, of the kind that’s chosen for it in DogTags.")
+        case .ribbonMissing: add("ribbon.missing", .problem, "There’s no ribbon in it.", "Put in the ribbon that’s chosen for it in DogTags.")
+        case .wrongRibbon: add("ribbon.wrong", .problem, "Its ribbon isn’t the one that’s chosen.", "Put in the ribbon that’s chosen for it in DogTags, or choose the one that’s in it.")
+        case .stripeNotWritten:
+            add("stripe.notWritten", .problem, "It couldn’t write a magnetic stripe.", "Check that the cards have one, that it’s the right kind, and that they’re in the right way up.")
+        case .headTooHot: add("cooling", .note, "It’s cooling down.", "It goes on by itself.")
+        case let .other(said):
+            let said = Self.short(said)
+            add("printer.fault", .problem, "The printer reports a problem.",
+                said.isEmpty ? "Look at its own screen or lights." : "It says “\(said)”. Its own screen or lights may say more.")
+        }
+    }
+
+    /// What a printer with no queue, that DogTags prints to by itself, can't be used for.
+    private mutating func checkOtherApps() {
+        if description != nil {
+            add("driver.others", .note, "Other apps can’t print to it yet.",
+                "DogTags needs nothing more. For other apps, or Print Badges, add the printer in System Settings: the driver for the \(name) is installed.", .openPrinterSettings)
+        } else if driver != nil {
+            add("driver.others", .note, "Other apps need \(maker)’s driver.",
+                "DogTags doesn’t. For other apps, or Print Badges, \(whereToGetDriver.prefix(1).lowercased() + whereToGetDriver.dropFirst()) and install it, then add the printer in System Settings.", pageRemedy)
+        } else {
+            add("driver.others", .note, "Only DogTags can print to it from this Mac.",
+                "DogTags knows of no macOS driver for the \(name), so other apps can’t print to it, and Print Badges can’t either.")
+        }
     }
 
     // MARK: Plugged in, not added

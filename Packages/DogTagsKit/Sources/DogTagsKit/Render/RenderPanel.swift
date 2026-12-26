@@ -17,9 +17,18 @@ struct RenderPanel: Equatable {
     }
 
     var use: Use
-    /// Whether special layers have panels of their own. Without them (a maker's driver takes one picture a side) they're
-    /// printed in color or not at all.
-    var hasSpecial: Bool
+    /// The special channels whose layers have a panel of their own. The others' are printed in color or not at all, as all of them are by
+    /// a maker's driver, which takes one picture a side.
+    var special: Set<PrintChannel>
+
+    static let everySpecial = Set(PrintChannel.allCases.filter(\.isSpecial))
+
+    init(use: Use, special: Set<PrintChannel>) {
+        self.use = use
+        self.special = special
+    }
+
+    init(use: Use, hasSpecial: Bool) { self.init(use: use, special: hasSpecial ? Self.everySpecial : []) }
 
     var isColor: Bool {
         if case .color = use { true } else { false }
@@ -36,7 +45,7 @@ struct RenderPanel: Equatable {
 
     /// What of a layer goes on this panel; nil for nothing.
     func part(of layer: RenderChannel) -> RenderPart? {
-        let channel = layer.channel.isSpecial && layer.fallback == .printInColor && !hasSpecial ? .color : layer.channel
+        let channel = layer.channel.isSpecial && layer.fallback == .printInColor && !special.contains(layer.channel) ? .color : layer.channel
         return switch (use, channel) {
         case (.color, .color): .asItLooks
         case let (.color(resin), .resinBlack): resin ? .under : .ink(isHard: true)

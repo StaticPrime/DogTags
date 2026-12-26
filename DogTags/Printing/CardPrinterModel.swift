@@ -3,7 +3,8 @@ import DogTagsKit
 import Observation
 
 /// The card printer a print is set to and what's chosen for it, as the print panel's Card Printer section shows it, the pages are
-/// drawn for it and the driver is told. It follows the panel when another printer is picked there.
+/// drawn for it and the driver is told. It follows the panel when another printer is picked there. Print Directly uses it too, with no
+/// panel: what's chosen goes to DogTags' own driver.
 @Observable
 final class CardPrinterModel {
     /// How the two sides of a badge get onto one card.
@@ -23,7 +24,7 @@ final class CardPrinterModel {
     private(set) var run: BadgeRun
     /// Whose badges print, and which sides.
     @ObservationIgnored let pages: BadgePrintChoices
-    /// The print's settings, which every choice goes into at once.
+    /// The print's settings, which every choice goes into at once; nil for a printer DogTags drives itself, which has none.
     @ObservationIgnored private var info: NSPrintInfo?
 
     /// Nil while the print is set to a printer DogTags doesn't know.
@@ -82,6 +83,17 @@ final class CardPrinterModel {
         apply()
     }
 
+    /// Takes up a printer DogTags drives itself, with what was last chosen for it; nil for none.
+    func use(_ printer: CardPrinters.Printer?) {
+        info = nil
+        guard printer != self.printer else { return }
+        self.printer = printer
+        printerName = printer?.profile.name ?? ""
+        setElsewhere = [:]
+        choices = printer.map { Self.withoutTracks(PrinterRegistry.shared.choices(forQueue: $0.queue)) } ?? PrinterChoices()
+        apply()
+    }
+
     /// From now on, what the settings say is what was chosen, wherever that was.
     func settle() { isSettled = true }
 
@@ -129,10 +141,11 @@ final class CardPrinterModel {
 
     /// Puts what's chosen into the print's settings, and takes out what the last choice needed and this one doesn't.
     private func apply() {
-        guard let info else { return }
-        let wanted = printer?.profile.options(for: choices, sides: sides) ?? [:]
-        DriverOptions.change(info, to: wanted)
-        put = DriverOptions.sent(in: info)
+        if let info {
+            let wanted = printer?.profile.options(for: choices, sides: sides) ?? [:]
+            DriverOptions.change(info, to: wanted)
+            put = DriverOptions.sent(in: info)
+        }
         if let printer, let redesign, designedFor?.printer != printer || designedFor?.choices != choices {
             designedFor = (printer, choices)
             let design = redesign(printer, choices), sides = run.design.sides
@@ -142,7 +155,7 @@ final class CardPrinterModel {
                 pages.designChanged?(run)
             }
         }
-        lookAtConflicts(in: info)
+        if let info { lookAtConflicts(in: info) }
         lookForAdvice()
     }
 
@@ -236,7 +249,7 @@ final class CardPrinterModel {
     /// The tracks with something on them that the printer's driver can write.
     var stripeTracks: [StripeTrack] {
         guard let stripe = run.design.stripe, let profile = printer?.profile else { return [] }
-        return StripeTrack.allCases.filter { !stripe[$0].isEmpty && profile.setting($0.role) != nil }
+        return StripeTrack.allCases.filter { !stripe[$0].isEmpty && profile.writes($0) }
     }
 
     /// What's written on a card's stripe, by the settings the driver takes it in; nothing when any of it can't be written, since half
@@ -251,13 +264,28 @@ final class CardPrinterModel {
         return tracks
     }
 
+    /// The same for DogTags' own drivers, which add the marks themselves; nil when there's nothing to write.
+    func stripe(of badge: BadgeDesign) -> MagneticStripe? { Self.stripe(of: badge, tracks: stripeTracks) }
+
+    nonisolated static func stripe(of badge: BadgeDesign, tracks: [StripeTrack]) -> MagneticStripe? {
+        guard var stripe = badge.stripe else { return nil }
+        for track in StripeTrack.allCases where !stripe[track].isEmpty {
+            guard tracks.contains(track) else {
+                stripe[track] = ""
+                continue
+            }
+            guard (try? track.marked(stripe[track])) != nil else { return nil }
+        }
+        return stripe.isEmpty ? nil : stripe
+    }
+
     /// Whether a side prints that has the stripe behind it. An encoder writes on the side of the card that isn't being printed.
     var printsBesideStripe: Bool { sides.contains { $0 != run.design.stripeSide } }
 
     /// Whether any card of this print gets a stripe. The design alone has only its fields' names, which a stripe can't hold.
     var writesStripe: Bool {
         guard !stripeTracks.isEmpty, printsBesideStripe else { return false }
-        return run.count(pages.badges) > 0 && (pages.badges != .design || !tracks(of: run.design).isEmpty)
+        return run.count(pages.badges) > 0 && (pages.badges != .design || stripe(of: run.design) != nil)
     }
 
     // MARK: What to know
@@ -310,7 +338,8 @@ final class CardPrinterModel {
 
     /// How sure DogTags is of all this, when it's only read about it; nil when the driver itself was looked at.
     var evidence: String? {
-        guard let match = printer?.profile.match, [match.model?.evidence, match.driver?.evidence].contains(.guide) else { return nil }
+        if let untried = printer?.profile.untried { return untried }
+        guard printer?.profile.isDirect != true, let match = printer?.profile.match, [match.model?.evidence, match.driver?.evidence].contains(.guide) else { return nil }
         return "What’s here is from \(match.maker.name)’s own guides, and hasn’t been checked with the printer itself."
     }
 }

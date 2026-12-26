@@ -7,6 +7,8 @@ public struct PrintAdvice: Hashable, Identifiable, Sendable {
         case panelNotReached(PrintChannel, ChannelFallback)
         /// The ribbon has no color, resin or clear panel for what's on this side.
         case ribbonLacks(Panel)
+        /// Layers for the clear coat, printed as they're drawn: the rest of the side gets none.
+        case coatOnlyThere
         /// Black text or a barcode that's set to print with the colors, though the ribbon has resin black: a soft dark gray.
         case blackInColor
         /// Artwork on a zone that must stay clear: the stripe, the chip, the slot.

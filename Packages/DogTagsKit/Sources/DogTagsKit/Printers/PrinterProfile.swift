@@ -48,7 +48,7 @@ public struct PrinterProfile: Hashable, Sendable {
 
     /// Whether it's known how the printer's driver prints both sides, or that it can't. When it isn't, the driver's own settings
     /// decide, and none of the answers here should be taken for the printer's.
-    public var knowsHowSidesPrint: Bool { usesMakersDriver && match?.driver?.twoSided.isEmpty == false }
+    public var knowsHowSidesPrint: Bool { isDirect || usesMakersDriver && match?.driver?.twoSided.isEmpty == false }
 
     /// Whether the driver has everything the catalog says printing both sides takes. Without a description to go by, it's taken to.
     private var driverTurnsCards: Bool {
@@ -116,9 +116,13 @@ public struct CardPlan: Hashable, Sendable {
     /// What the clear coat leaves bare on each side.
     public var frontGaps: [CoatGap]
     public var backGaps: [CoatGap]
+    /// For a printer DogTags drives itself, which is sent a picture for each panel: the special panels among them, whose layers print
+    /// there as they're drawn. Nil for a maker's driver, which takes one picture a side and has no say in those panels.
+    public var shapes: Set<Panel>?
 
     public init(dotsPerInch: Double = 300, front: Set<Panel> = [.color, .resinBlack, .overlay], back: Set<Panel> = [.color, .resinBlack, .overlay],
-                resin: ResinRule? = nil, black: BlackUse = .resinOverColor, margin: Double = 0, frontGaps: [CoatGap] = [], backGaps: [CoatGap] = []) {
+                resin: ResinRule? = nil, black: BlackUse = .resinOverColor, margin: Double = 0, frontGaps: [CoatGap] = [], backGaps: [CoatGap] = [],
+                shapes: Set<Panel>? = nil) {
         self.dotsPerInch = dotsPerInch
         self.front = front
         self.back = back
@@ -127,19 +131,31 @@ public struct CardPlan: Hashable, Sendable {
         self.margin = margin
         self.frontGaps = frontGaps
         self.backGaps = backGaps
+        self.shapes = shapes
     }
 
     public func panels(on side: SideKind) -> Set<Panel> { side == .front ? front : back }
     public func gaps(on side: SideKind) -> [CoatGap] { side == .front ? frontGaps : backGaps }
 
-    /// What becomes of a layer on a printer that takes one picture a side, as every maker's macOS driver does: colors and resin
-    /// black print, and the other panels can't be reached, so those layers do what their `fallback` says.
-    public func prints(_ channel: PrintChannel, fallback: ChannelFallback) -> Bool {
+    /// The special panels on a side whose layers print there as they're drawn: none with a maker's driver, and only those that are on the
+    /// ribbon with one of DogTags' own.
+    public func shaped(on side: SideKind) -> Set<Panel> { shapes?.intersection(panels(on: side)) ?? [] }
+
+    /// Whether a layer prints at all on a side, or with no side given, on either. Colors and resin black do. With a maker's macOS driver,
+    /// which takes one picture a side, the other panels can't be reached, so those layers do what their `fallback` says. With a driver of
+    /// DogTags' own, the ones it can shape print there.
+    public func prints(_ channel: PrintChannel, fallback: ChannelFallback, on side: SideKind? = nil) -> Bool {
         switch channel {
         case .color, .resinBlack: true
-        case .uv, .overlayMask, .metallic: fallback == .printInColor
+        case .uv, .overlayMask, .metallic: fallback == .printInColor || reaches(channel, on: side)
         case .previewOnly: false
         }
+    }
+
+    /// Whether layers for a special panel are printed on it, on a side or on either.
+    public func reaches(_ channel: PrintChannel, on side: SideKind? = nil) -> Bool {
+        guard channel.isSpecial, let panel = Panel(channel) else { return false }
+        return side.map { shaped(on: $0).contains(panel) } ?? SideKind.allCases.contains { shaped(on: $0).contains(panel) }
     }
 }
 
@@ -223,7 +239,7 @@ extension PrinterProfile {
 
     /// The front's clear coat that's the back's own, for a back printed by itself: the same choice where the driver has it for both, as
     /// a wide stripe and a narrow one leave the same thing bare, or one that leaves the same bare. Nil when there's none.
-    private func coatOfBackAlone(in choices: PrinterChoices) -> DriverChoice? {
+    func coatOfBackAlone(in choices: PrinterChoices) -> DriverChoice? {
         guard let back = choice(.backCoat, in: choices), let bare = back.bare.map(Set.init) else { return nil }
         let same = setting(.frontCoat)?.choices.filter { $0.bare.map(Set.init) == bare } ?? []
         return same.first { $0.id == back.id } ?? same.first { $0.title == back.title } ?? same.first
@@ -270,7 +286,8 @@ extension PrinterProfile {
             return panels
         }
         return CardPlan(dotsPerInch: model.dotsPerInch, front: used(front, gaps: frontGaps), back: used(back, gaps: backGaps),
-                        resin: usesMakersDriver ? match?.driver?.resin : nil, black: black, margin: model.margin, frontGaps: frontGaps, backGaps: backGaps)
+                        resin: usesMakersDriver ? match?.driver?.resin : nil, black: black, margin: model.margin, frontGaps: frontGaps, backGaps: backGaps,
+                        shapes: match?.driver?.language?.shapes)
     }
 }
 

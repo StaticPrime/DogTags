@@ -47,8 +47,9 @@ struct PrintAdvisor {
         var box: CGRect
         /// Whether neither it nor a group it's in is faded.
         var isSolid: Bool
-        /// Whether it prints on a printer that takes one picture a side.
-        var isPrinted: Bool { !use.channel.isSpecial || use.fallback == .printInColor }
+        /// Whether it prints on a panel of its own: the clear coat, with a driver of DogTags' own that can shape it.
+        var isReached = false
+        var isPrinted: Bool { !use.channel.isSpecial || use.fallback == .printInColor || isReached }
         var isResin: Bool { use.channel == .resinBlack }
         /// Whether it's something to read or recognize, and not decoration.
         var isContent: Bool { layer.kind == .text || layer.kind == .barcode || layer.kind == .placeholder || layer.kind == .image }
@@ -56,14 +57,15 @@ struct PrintAdvisor {
 
     var all: [PrintAdvice] {
         [cardSize, turning, stripe].compactMap(\.self) + sides.flatMap { side in
-            let parts = parts(of: side), printed = parts.filter(\.isPrinted)
+            let parts = parts(of: side), printed = parts.filter(\.isPrinted), inked = printed.filter { !$0.isReached }
             var advice = special(parts, side)
-            advice += ribbon(printed, side)
+            advice += ribbon(inked, side)
+            advice += coat(printed, side)
             advice += zones(printed, side)
             advice += unsigned(printed, side)
             advice += [fine(printed, side)].compactMap(\.self)
             advice += microtext(printed, side)
-            advice += [edge(printed, side), black(printed, side)].compactMap(\.self)
+            advice += [edge(printed, side), black(inked, side)].compactMap(\.self)
             return advice
         }
     }
@@ -94,12 +96,8 @@ struct PrintAdvisor {
 
     private var stripe: PrintAdvice? {
         guard let stripe = design.stripe, !stripe.isEmpty else { return nil }
-        let roles: [StripeTrack: SettingRole] = [.one: .track1, .two: .track2, .three: .track3]
-        let missing = StripeTrack.allCases.filter { track in
-            guard !stripe[track].isEmpty, let role = roles[track] else { return false }
-            // One the catalog's driver can write isn't sent through another driver.
-            return profile.setting(role) == nil
-        }
+        // One the catalog's driver can write isn't sent through another driver.
+        let missing = StripeTrack.allCases.filter { !stripe[$0].isEmpty && !profile.writes($0) }
         guard !missing.isEmpty else { return nil }
         let used = StripeTrack.allCases.filter { !stripe[$0].isEmpty }
         let what = missing == used ? "The magnetic stripe’s data" : Self.list(missing.map(\.title)) + " of the magnetic stripe"
@@ -110,10 +108,12 @@ struct PrintAdvisor {
 
     private func special(_ parts: [Part], _ side: SideKind) -> [PrintAdvice] {
         var seen = Set<LayerID>()
-        return parts.filter { $0.use.channel.isSpecial && seen.insert($0.owner.id).inserted }.map { part in
+        return parts.filter { $0.use.channel.isSpecial && !$0.isReached && seen.insert($0.owner.id).inserted }.map { part in
             let name = Self.name(part.owner), leaves = part.use.fallback == .leaveOut
             let end = leaves ? "so it’s left out." : "so it prints in color."
             let message = switch part.use.channel {
+            case .overlayMask where plan?.shapes?.contains(.overlay) == true:
+                "\(name) is for the clear coat, which \(plan?.gaps(on: side).contains(.everything) == true ? "is turned off" : "the ribbon doesn’t have"), \(end)"
             case .overlayMask: "\(name) is for the clear coat, which this printer can’t be told to shape, \(end)"
             case .metallic: "\(name) is for a metallic panel, which this printer can’t print, \(end)"
             default: "\(name) is for a UV panel, which this printer can’t print, \(end)"
@@ -163,6 +163,24 @@ struct PrintAdvisor {
         return advice
     }
 
+    /// What a clear coat that's in the shape of some layers leaves without one.
+    private func coat(_ parts: [Part], _ side: SideKind) -> [PrintAdvice] {
+        let shaped = parts.filter { $0.isReached && $0.use.channel == .overlayMask }
+        guard let first = shaped.first, profile.match?.model?.method == .dyeSublimation, let ribbon = ribbon(for: side), !ribbon.isDisjoint(with: [.color, .dyeBlack]),
+              !shaped.contains(where: coversCard) else { return [] }
+        var seen = Set<LayerID>()
+        let layers = shaped.map(\.owner).filter { seen.insert($0.id).inserted }
+        return [PrintAdvice(side: side, layer: first.owner.id, kind: .coatOnlyThere,
+                            message: "The clear coat goes only where \(Self.names(layers)) \(layers.count == 1 ? "marks" : "mark") it. Colors on the rest of the \(side.title.lowercased()) get none, so they can fade and rub off.")]
+    }
+
+    /// Whether a part is a plain shape over all of the card.
+    private func coversCard(_ part: Part) -> Bool {
+        guard let shape = part.layer.shape, shape.kind == .rectangle || shape.kind == .roundedRectangle, part.isSolid, part.layer.placement.rotation == 0,
+              case let .solid(color) = shape.fill, RenderInk.isOpaque(color.alpha), !RenderInk.isBare(color) else { return false }
+        return part.box.insetBy(dx: -1, dy: -1).contains(design.bounds)
+    }
+
     /// The colors a layer is made of; nil when they can't be told, as in a picture.
     private static func colors(of layer: Layer) -> [RGBAColor]? {
         switch layer.content {
@@ -208,7 +226,8 @@ struct PrintAdvisor {
                                    message: "\(Self.names(lost)) \(lost.count == 1 ? "is" : "are") where the slot is punched.")
             }
             // A driver that can leave the clear coat off it still prints the colors there.
-            let covering = over.map(\.layer), isUnderBackground = Self.colors(of: design[side].background).contains { !RenderInk.isBare($0) }
+            let isLeftBare = plan?.gaps(on: side).contains(zone.kind == .contactChip ? .chip : .magneticStripe) == true
+            let covering = over.filter { !($0.isReached && isLeftBare) }.map(\.layer), isUnderBackground = Self.colors(of: design[side].background).contains { !RenderInk.isBare($0) }
             guard isUnderBackground || !covering.isEmpty else { return nil }
             let subject = isUnderBackground ? "The \(side.title.lowercased())’s background" : Self.names(covering)
             let verb = isUnderBackground || covering.count == 1 ? "covers" : "cover"
@@ -284,7 +303,7 @@ struct PrintAdvisor {
         guard let first = found.first else { return nil }
         if let needs = Self.needs(of: found, dots: dots) {
             let isColored = profile.isCardPrinter && ribbon(for: side)?.contains(.color) == true && parts.contains { part in
-                !part.isResin && found.contains { $0.id == part.layer.id } && Self.colors(of: part.layer)?.contains { !Self.isKept($0, inGray: true) } == true
+                !part.isResin && !part.isReached && found.contains { $0.id == part.layer.id } && Self.colors(of: part.layer)?.contains { !Self.isKept($0, inGray: true) } == true
             }
             return PrintAdvice(side: side, layer: first.id, kind: .tooFine,
                                message: "\(Self.names(found)) \(needs)" + (isColored ? " Colors get softer edges too: their panels don’t land exactly on each other." : ""))
@@ -445,7 +464,8 @@ struct PrintAdvisor {
     /// clear of what the driver takes for resin, so these come out in dye. It's said only where the driver's rule is known: without
     /// it, nobody can say which panel their black lands on.
     private func black(_ parts: [Part], _ side: SideKind) -> PrintAdvice? {
-        guard let rule = plan?.resin, let ribbon = ribbon(for: side), ribbon.contains(.resinBlack), !ribbon.isDisjoint(with: [.color, .dyeBlack]),
+        // A driver of DogTags' own is sent each panel by itself, so there it's always known.
+        guard let plan, let rule = plan.resin ?? (plan.shapes == nil ? nil : ResinRule(threshold: 254)), let ribbon = ribbon(for: side), ribbon.contains(.resinBlack), !ribbon.isDisjoint(with: [.color, .dyeBlack]),
               // A test card has black printed both ways, to compare.
               !design[side].allLayers.contains(where: TestCard.isExact) else { return nil }
         let soft = parts.filter { part in
@@ -484,7 +504,7 @@ struct PrintAdvisor {
                 if layer.group != nil {
                     look(layer.children, in: own, owner: owner, isSolid: isSolid)
                 } else if let box = Self.box(of: layer) {
-                    found.append(Part(layer: layer, use: own, owner: owner ?? layer, box: box, isSolid: isSolid))
+                    found.append(Part(layer: layer, use: own, owner: owner ?? layer, box: box, isSolid: isSolid, isReached: plan?.reaches(own.channel, on: side) == true))
                 }
             }
         }
