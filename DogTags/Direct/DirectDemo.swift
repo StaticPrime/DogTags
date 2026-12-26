@@ -10,7 +10,9 @@ enum DirectDemo {
         // The options.
         case ready, oneSide, attention, queue, gone, none, network, refused, testCard, adding, wrongAddress, problems
         // Magnetic stripes that could get on the wrong card.
-        case stripes, stripesApart, stripesLeft
+        case stripes, stripesApart, stripesLeft, stripeRefused
+        // A card that may still be inside.
+        case lookInside
         // The print.
         case reaching, printing, paused, goOn, cooling, lost, silent, stalled, stopping, last, turning
         // What's said at the end.
@@ -46,20 +48,22 @@ enum DirectDemo {
         case .oneSide, .turning: [DirectSamples.printer("Heron 1"), DirectSamples.printer("Heron 9 Fine")]
         case .queue: [DirectSamples.printer("Egret 3", .queue("Acme_Egret_3"))]
         case .refused: [DirectSamples.printer("Wren Mini")]
-        case .stripes, .stripesApart, .stripesLeft: [DirectCheck.realModel("evolis", "quantum")!.printer()]
+        case .lookInside: [DirectSamples.printer("Egret 3", called: "Front Desk Egret")]
+        case .stripes, .stripesApart, .stripesLeft, .stripeRefused: [DirectCheck.realModel("evolis", "quantum")!.printer()]
         default: [DirectSamples.printer("Heron 9 Fine", called: "Front Desk Heron")]
         }
         // The usual sample, with everything on it, where the card's to be seen; and one with a stripe.
         var design = screen == .problems ? DirectSamples.badge(people: 34, spoiled: true) : SampleDesign.makeWithRecords(34)
         if screen == .oneSide { design = DirectSamples.badge(people: 34, spoiled: true) }
-        let isAboutStripes = [.stripes, .stripesApart, .stripesLeft].contains(screen)
+        let isAboutStripes = [.stripes, .stripesApart, .stripesLeft, .stripeRefused].contains(screen)
         if isAboutStripes {
             design = DirectSamples.badge(people: 34)
             design.stripe = MagneticStripe(track1: "{Number}", track2: "{Pass}")
             let pass = DataField(name: "Pass"), number = design.data.fields.first { $0.name == "Number" }!
             design.data.fields.append(pass)
-            for index in design.data.records.indices { design.data.records[index].values[pass.id] = screen == .stripesLeft || index % 5 == 3 || screen == .stripesApart && index.isMultiple(of: 2) ? "" : "\(5_000 + index)" }
+            for index in design.data.records.indices { design.data.records[index].values[pass.id] = screen == .stripesLeft || screen != .stripeRefused && index % 5 == 3 || screen == .stripesApart && index.isMultiple(of: 2) ? "" : "\(5_000 + index)" }
             if screen == .stripesApart { for index in design.data.records.indices where !index.isMultiple(of: 2) { design.data.records[index].values[number.id] = "" } }
+            if screen == .stripeRefused { design.data.records[2].values[number.id] = "10;03" }
             DirectStripes.forget()
             if screen == .stripesLeft { DirectStripes.note([.one, .two], sentTo: printers[0]) }
         }
@@ -90,6 +94,7 @@ enum DirectDemo {
             bench.finder.looksOnNetwork = true
             bench.finder.isLooking = true
         case .inUse: _ = await DirectReach.take(printers[0])
+        case .lookInside: DirectReach.noteCard(in: printers[0])
         default: break
         }
         if screen == .testCard {
@@ -114,9 +119,11 @@ enum DirectDemo {
         default:
             _ = await bench.print()
             // The usual sample's people have no photos.
-            if screen != .problems { _ = await bench.press("Print Anyway") }
+            if screen != .problems, screen != .stripeRefused { _ = await bench.press("Print Anyway") }
             switch screen {
             case .problems: break
+            case .stripeRefused: _ = await bench.says("can’t be written by this printer")
+            case .lookInside: _ = await bench.says("Look for a card in the printer.")
             case .stripes: _ = await bench.says("can’t print with the others")
             case .stripesApart: _ = await bench.says("can’t print together")
             case .stripesLeft: _ = await bench.says("I’ve Turned It Off and On")
