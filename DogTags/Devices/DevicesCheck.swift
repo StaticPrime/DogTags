@@ -252,6 +252,40 @@ enum DevicesCheck {
         await way.close()
         check("nor is one after it's closed", await Support.outcome { try await way.send(job, sent: nil) }.error as? DirectError == .cutOff && given.withLock { $0.count } == 2)
 
+        // A batch, to a printer that takes its time.
+        let inQueue = Locked(0), most = Locked(0), order = Locked<[UInt8]>([])
+        var pace = QueueConnection.Pace()
+        (pace.look, pace.card) = (.milliseconds(5), .milliseconds(300))
+        let batch = QueueConnection(queue: "Acme_Roadster", folder: folder, pace: pace, submit: { _, file, _ in
+            let first = try Data(contentsOf: file)[0], count = inQueue.withLock { $0 += 1; return $0 }
+            order.withLock { $0.append(first) }
+            most.withLock { $0 = max($0, count) }
+        }, waiting: { _, _ in inQueue.withLock { $0 } })
+        let printer = Task {
+            while (try? await Task.sleep(for: .milliseconds(10))) != nil { inQueue.withLock { $0 = max($0 - 1, 0) } }
+        }
+        let batched = await Support.outcome { for number in 0..<40 { try await batch.send(Data([UInt8(number)]), sent: nil) } }
+        check("a batch isn't all put in the queue at once", batched.error == nil && order.withLock { $0 } == Array(0..<40) && most.withLock { $0 } == 2, "\(batched) \(most.withLock { $0 })")
+        printer.cancel()
+        await printer.value
+        // It's out of cards, and has two in line.
+        inQueue.withLock { $0 = 2 }
+        let lives = Locked(0), held = Task { await Support.outcome { try await batch.send(Data([99]), sent: { count in lives.withLock { $0 += count == 0 ? 1 : 1000 } }) } }
+        check("whoever waits is told that it gets on", await Support.wait { lives.withLock { $0 } > 3 })
+        try? await Task.sleep(for: .milliseconds(500))
+        let told500 = lives.withLock { $0 }
+        try? await Task.sleep(for: .milliseconds(100))
+        check("and no longer once nothing has come out for a while", lives.withLock { $0 } == told500 && told500 < 1000)
+        held.cancel()
+        check("a card that waits its turn can be called off", await held.value.error is CancellationError && order.withLock { $0.count } == 40 && files() == 0)
+        let shut = Task { await Support.outcome { try await batch.send(Data([99]), sent: nil) } }
+        try? await Task.sleep(for: .milliseconds(30))
+        await batch.close()
+        check("and isn't handed over after it's closed", await shut.value.error as? DirectError == .cutOff && order.withLock { $0.count } == 40)
+        let untold = QueueConnection(queue: "Acme_Roadster", folder: folder, submit: { _, _, _ in inQueue.withLock { $0 += 1 } }, waiting: { _, _ in nil })
+        check("a queue that can't be looked at gets each at once", await Support.outcome { for _ in 0..<5 { try await untold.send(Data([1]), sent: nil) } }.error == nil && inQueue.withLock { $0 } == 7)
+        check("macOS's printing can be asked in the sandbox, and has no such queue", QueueConnection.jobs(in: nil, since: Date()) != nil && QueueConnection.jobs(in: "DTDevicesCheck-none", since: Date()) == nil)
+
         let refusing = QueueConnection(queue: "Acme_Roadster", folder: folder) { _, _, _ in throw DirectError.notReached("No.") }
         check("macOS saying no is told, and leaves no file", await Support.outcome { try await refusing.send(job, sent: nil) }.error as? DirectError == .notReached("No.") && files() == 0)
         let nowhere = QueueConnection(queue: "Acme_Roadster", folder: folder.appendingPathComponent("missing")) { _, _, _ in given.withLock { $0 = [] } }
@@ -493,6 +527,7 @@ enum DevicesCheck {
         let queues = Support.Queues([Support.queue("Q", "Roadster", address: "usb://Acme/Roadster")]), given = Locked(0)
         opening.queues = queues.look
         opening.submit = { _, _, _ in given.withLock { $0 += 1 } }
+        opening.waiting = { _, _ in 0 }
         check("a queue is opened, and given a job", await Support.outcome {
             let way = try await opening.open(printer(.queue("Q")))
             try await way.send(Support.job(10), sent: nil)

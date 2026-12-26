@@ -23,14 +23,16 @@ public protocol PrinterWire: Sendable {
 }
 
 /// Lets one through at a time, in the order they came.
-final class Turns: @unchecked Sendable {
+public final class Turns: @unchecked Sendable {
     private let lock = NSLock()
     private var isTaken = false
     private var line: [(id: Int, turn: CheckedContinuation<Void, any Error>)] = []
     private var nextID = 0
 
+    public init() {}
+
     /// Waits for a turn, which `pass` has to follow. Throws `CancellationError`, and there's no turn to pass, when it's given up on.
-    func take() async throws {
+    public func take() async throws {
         let id = lock.withLock {
             nextID += 1
             return nextID
@@ -58,7 +60,7 @@ final class Turns: @unchecked Sendable {
         }
     }
 
-    func pass() {
+    public func pass() {
         let next: CheckedContinuation<Void, any Error>? = lock.withLock {
             if line.isEmpty {
                 isTaken = false

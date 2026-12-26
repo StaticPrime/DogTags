@@ -10,6 +10,8 @@ struct PrinterOpening {
     var queues: QueueFinder.Look = QueueFinder.registry
     /// Hands a file to a queue.
     var submit: QueueConnection.Submit = QueueConnection.print
+    /// How many cards a queue still has.
+    var waiting: QueueConnection.Waiting = QueueConnection.waiting
     /// How long to wait for a printer on the network to pick up.
     var patience: Duration = .seconds(10)
 
@@ -30,7 +32,7 @@ struct PrinterOpening {
             let report = await queues().first { $0.report.queue == queue }?.report
             try Task.checkCancellation()
             try Self.check(report, name: name)
-            return QueueConnection(queue: queue, submit: submit)
+            return QueueConnection(queue: queue, submit: submit, waiting: waiting)
         }
     }
 

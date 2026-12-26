@@ -268,7 +268,7 @@ final class DirectPrinting {
         }
     }
 
-    /// How much of a card the printer has taken, counted from any thread.
+    /// How much of a card the printer has taken, counted from any thread. The same count again means that it's getting on with the ones before.
     private nonisolated final class Taken: @unchecked Sendable {
         private let lock = NSLock()
         private var most = 0
@@ -276,7 +276,7 @@ final class DirectPrinting {
 
         func count(_ bytes: Int) {
             lock.withLock {
-                guard bytes > most else { return }
+                guard bytes >= most else { return }
                 most = bytes
                 since = .now
             }
