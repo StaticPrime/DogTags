@@ -38,11 +38,16 @@ enum DirectCheck {
     /// Changed for a check, and put back after.
     static func prepare() {
         PrintBench.begin()
+        forgetChoices()
+        DirectPrinting.pace = .init(busy: .milliseconds(10), stopped: .milliseconds(20), stalled: .milliseconds(400), goingOn: .milliseconds(500), lettingGo: .milliseconds(300))
+        DirectWatch.pause = .milliseconds(50)
+    }
+
+    /// Starts with nothing remembered of any printer.
+    private static func forgetChoices() {
         let suite = "DTDirectCheck"
         UserDefaults.standard.removePersistentDomain(forName: suite)
         PrinterRegistry.shared.store = UserDefaults(suiteName: suite)!
-        DirectPrinting.pace = .init(busy: .milliseconds(10), stopped: .milliseconds(20), stalled: .milliseconds(400), goingOn: .milliseconds(500), lettingGo: .milliseconds(300))
-        DirectWatch.pause = .milliseconds(50)
     }
 
     private static func run() async {
@@ -55,6 +60,8 @@ enum DirectCheck {
                                                       ("wire", checkWire)]
         for (name, section) in sections where only?.contains(name) ?? true {
             let start = Date(), before = failed
+            // What one section leaves chosen isn't the next one's.
+            forgetChoices()
             await section()
             DirectSamples.end()
             print(String(format: "DTDirectCheck: %@ %@ (%.1f s)", name, failed == before ? "ok" : "FAILED", Date().timeIntervalSince(start)))

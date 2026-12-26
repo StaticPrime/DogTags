@@ -14,7 +14,7 @@ APP="$1/Contents/MacOS/DogTags" PORT="${2:-9330}" PARTS="${3:-}"
 [ -x "$APP" ] || fail "there's no app at $1"
 
 WORK=$(mktemp -d) RELAY=""
-trap '[ -z "$RELAY" ] || kill "$RELAY" 2> /dev/null || true; rm -rf "$WORK"' EXIT
+trap '[ -z "$RELAY" ] || { kill "$RELAY" && wait "$RELAY"; } 2> /dev/null || true; rm -rf "$WORK"' EXIT
 xcrun swiftc -swift-version 5 -o "$WORK/relay" "$(dirname "$0")/printer-relay.swift"
 "$WORK/relay" "$PORT" > "$WORK/relay.txt" 2>&1 < /dev/null &
 RELAY=$!
@@ -29,7 +29,8 @@ FLAGS=(-DTDirectCheck YES -DTDirectPort "$PORT" -ApplePersistenceIgnoreState YES
 # Two checks of the app at once would share its container, and slow each other down.
 for _ in $(seq 600); do pgrep -f '^[^ ]*/MacOS/DogTags .*-DT' > /dev/null || break; sleep 1; done
 ! pgrep -f '^[^ ]*/MacOS/DogTags .*-DT' > /dev/null || fail "another check of DogTags is still running"
-# An app writes to a terminal as it goes, and to a file only at the end.
-perl -e 'alarm shift; exec @ARGV' "${SECONDS_ALLOWED:-1800}" script -q /dev/null "$APP" "${FLAGS[@]}" 2>&1 < /dev/null | tr -d '\r' > "$WORK/out.txt" || true
-grep "DTDirectCheck" "$WORK/out.txt" || fail "the app said nothing; is it a Debug build?"
+# An app writes to a terminal as it goes, and to a file only at the end. The whole of it takes about half an hour.
+perl -e 'alarm shift; exec @ARGV' "${SECONDS_ALLOWED:-3600}" script -q /dev/null "$APP" "${FLAGS[@]}" 2>&1 < /dev/null \
+    | perl -ne 'BEGIN { $| = 1 } s/\r//g; print if /DTDirectCheck/' | tee "$WORK/out.txt" || true
+[ -s "$WORK/out.txt" ] || fail "the app said nothing; is it a Debug build?"
 grep -q "^DTDirectCheck: [0-9]* of [0-9]* checks, passed" "$WORK/out.txt"
