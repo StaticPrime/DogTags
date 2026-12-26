@@ -24,6 +24,8 @@ final class ChipReaders {
     private(set) var isLooking = false
     /// How many cards have been put down on each reader since somebody began to watch.
     private(set) var arrivals: [String: Int] = [:]
+    /// The same, as each reader that's there has counted them: one that's unplugged and plugged in again begins at none.
+    @ObservationIgnored private var counts: [String: Int] = [:]
 
     @ObservationIgnored private let slots: any CardSlots
     @ObservationIgnored private let patience: Duration
@@ -66,7 +68,7 @@ final class ChipReaders {
         round += 1
         slots.stop()
         readers = []
-        arrivals = [:]
+        (arrivals, counts) = ([:], [:])
         isLooking = false
     }
 
@@ -74,7 +76,13 @@ final class ChipReaders {
         guard round == self.round, watchers > 0 else { return }
         if !slots.isEmpty { isLooking = false }
         let counts = Dictionary(slots.map { ($0.name, $0.arrivals) }) { first, _ in first }
-        if arrivals != counts { arrivals = counts }
+        var all = arrivals
+        for (name, count) in counts {
+            let before = self.counts[name] ?? 0
+            all[name, default: 0] += count < before ? count : count - before
+        }
+        self.counts = counts
+        if arrivals != all { arrivals = all }
         let found = slots.map { Reader(name: $0.name, hasCard: $0.state == .card, isUnreadable: $0.state == .unreadable) }
         if readers != found { readers = found }
     }
