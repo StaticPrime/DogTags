@@ -43,8 +43,10 @@ struct DoctorReport {
         var lines = ["Status: \(printer.status.words)"]
         // The titles are DogTags' own words, but the explanations can name the printer or repeat what it says.
         lines += printer.findings.map { "\($0.severity.title): \($0.title) [\($0.id)]" }
-        for fact in printer.driverDetails(on: host) where fact.title != DoctorPrinter.reasonsTitle {
-            let said = fact.lines.map(privacy.clean).filter { !$0.isEmpty }
+        for fact in printer.driverDetails(on: host) where ![DoctorPrinter.reasonsTitle, DoctorPrinter.ribbonTitle].contains(fact.title) {
+            // A printer can put its serial number in what it calls its own program.
+            let shown = fact.title == DoctorPrinter.firmwareTitle ? fact.lines.filter(Self.isVersion) : fact.lines
+            let said = shown.map(privacy.clean).filter { !$0.isEmpty }
             if !said.isEmpty { lines.append("\(fact.title): \(said.joined(separator: "; "))") }
         }
         // Makers add reasons of their own: only ones that are plain words are repeated.
@@ -53,6 +55,9 @@ struct DoctorReport {
         if printer.report.isDefault { lines.append("It’s the Mac’s default printer.") }
         return lines
     }
+
+    /// Whether words are a version and nothing else: "1.4", "V2.10b".
+    static func isVersion(_ text: String) -> Bool { text.wholeMatch(of: /[Vv]?[0-9]{1,4}(\.[0-9]{1,4}){1,3}[A-Za-z]?/) != nil }
 }
 
 /// Takes what's private out of words that came from a printer, its driver or its queue.

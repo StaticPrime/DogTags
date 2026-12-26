@@ -1,19 +1,22 @@
 import AppKit
 import DogTagsKit
 
-// File ▸ Print Badges…, Print on Sheets… and Print History. Prints are the document's (`BadgeDocument+Printing`) or a sheet's
-// (`SheetPrintFlow`); this is what comes before them.
+// File ▸ Print Badges…, Print Directly…, Print on Sheets… and Print History. Prints are the document's (`BadgeDocument+Printing`), DogTags'
+// own (`PrintDirectlyFlow`) or a sheet's (`SheetPrintFlow`); this is what comes before them.
 
 extension BadgeWindowController {
     /// Checks these commands' items; nil for items that aren't theirs.
     func validateBatchItem(_ item: NSMenuItem) -> Bool? {
         switch item.action {
-        case #selector(BadgeCommands.dtPrintSheets(_:)), #selector(BadgeCommands.dtShowPrintHistory(_:)):
+        case #selector(BadgeCommands.dtPrintDirectly(_:)), #selector(BadgeCommands.dtPrintSheets(_:)), #selector(BadgeCommands.dtShowPrintHistory(_:)):
             return badgeDocument != nil && window?.attachedSheet == nil
         default:
             return nil
         }
     }
+
+    /// Prints badges with DogTags' own driver, and no print panel.
+    @objc func dtPrintDirectly(_ sender: Any?) { printDirectly() }
 
     /// Lays badges out on sheets of labels or badge stock.
     @objc func dtPrintSheets(_ sender: Any?) { printOnSheets() }
@@ -31,6 +34,7 @@ extension BadgeWindowController {
             await printWaitForSheets()
             switch request.way {
             case .badges: printBadges(again: request.people, sides: request.sides)
+            case .directly: printDirectly(again: request.people, sides: request.sides)
             case .sheets: printOnSheets(again: request.people, sides: request.sides)
             }
         }
@@ -62,6 +66,18 @@ extension BadgeWindowController {
             guard window.attachedSheet == nil else { return NSSound.beep() }
             let operation = document.makeBadgePrintOperation(run, sides: starting.sides, problems: problems)
             document.runModalPrintOperation(operation, delegate: nil, didRun: nil, contextInfo: nil)
+        }
+    }
+
+    /// Opens Print Directly…, with the same badges chosen as Print Badges… would have, and with `printer` picked when there is one.
+    func printDirectly(again: Set<RecordID> = [], sides: OutputSides? = nil, on printer: DirectPrinter? = nil) {
+        commandsFinishTyping()
+        guard let window, badgeDocument != nil, window.attachedSheet == nil else { return NSSound.beep() }
+        whenKeysAreReady { [weak self] in
+            guard let self, let document = badgeDocument else { return }
+            let run = document.badgeRun(again: again)
+            guard again.isEmpty || run.count(.again) > 0 else { return sayNobodyIsLeft() }
+            PrintDirectlyFlow(window: self, run: run, sides: sides, printer: printer).showOptions()
         }
     }
 

@@ -1,4 +1,5 @@
 import DogTagsKit
+import Foundation
 
 /// What on a side answers to a black light or to being tilted, as far as the previews' control has something to say about it.
 nonisolated struct LitLayers: Equatable, Sendable {
@@ -32,9 +33,12 @@ nonisolated struct LitLayers: Equatable, Sendable {
     }
 
     /// What there is to say about a preview: what's true of a printed card, or how to have something to see.
-    /// - Parameter isTyping: Whether text is being typed on the card, which is done with the light on.
-    func sentence(for mode: PreviewMode, isTyping: Bool = false) -> String {
-        switch mode {
+    /// - Parameters:
+    ///   - isTyping: Whether text is being typed on the card, which is done with the light on.
+    ///   - coats: The makers whose printers take clear coat layers from Print Directly.
+    func sentence(for mode: PreviewMode, isTyping: Bool = false, coats: [String] = DirectPanels.makers(for: .overlayMask)) -> String {
+        let direct = coats.isEmpty ? "" : " Print Directly can print the clear coat ones on \(coats.formatted(.list(type: .or).locale(Locale(identifier: "en_US")))) printers."
+        return switch mode {
         case .design, .printed: ""
         case .blackLight where isTyping: "The light is on while you type."
         case .blackLight where glows: "What’s on the UV panel glows. No printer maker’s Mac driver can print UV layers yet."
@@ -42,8 +46,8 @@ nonisolated struct LitLayers: Equatable, Sendable {
         case .tilted:
             switch (hasHologram, gleams) {
             case (true, false): "Looks like a hologram on screen. A printed one is ink and stays still."
-            case (true, true): "Looks like a hologram on screen. A printed one is ink and stays still, and no printer maker’s Mac driver can print clear coat or metallic layers yet."
-            case (false, true): "Clear coat and metallic layers catch the light. No printer maker’s Mac driver can print them yet."
+            case (true, true): "Looks like a hologram on screen. A printed one is ink and stays still, and no printer maker’s Mac driver can print clear coat or metallic layers yet.\(direct)"
+            case (false, true): "Clear coat and metallic layers catch the light. No printer maker’s Mac driver can print them yet.\(direct)"
             case (false, false): "Nothing on this side changes with the light: choose Insert ▸ Hologram Look to add something that does."
             }
         }

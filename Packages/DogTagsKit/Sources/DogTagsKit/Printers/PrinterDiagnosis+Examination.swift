@@ -76,7 +76,9 @@ struct PrinterExamination {
         guard let way = printer.direct else { return }
         if let trouble = way.trouble {
             // Through a queue it's macOS that can't reach it, and that's said with the queue.
-            if way.hearsAnswers { add("direct.unreached", .problem, "DogTags can’t reach it.", Self.short(trouble, to: 200)) }
+            guard way.hearsAnswers else { return }
+            // One that macOS has too can be busy with what that sends.
+            add("direct.unreached", printer.queue == nil ? .problem : .note, "DogTags can’t reach it by itself just now.", Self.short(trouble, to: 200))
             return
         }
         guard way.hearsAnswers else {

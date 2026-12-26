@@ -64,6 +64,7 @@ private struct DoctorDetail: View {
                     if let evidence = printer.evidence { footnote(evidence) }
                 }
             }
+            if let direct = printer.direct { printDirectly(direct) }
             if !printer.isScanner { testCard }
             let details = printer.driverDetails(on: host)
             if !details.isEmpty {
@@ -76,6 +77,26 @@ private struct DoctorDetail: View {
         .formStyle(.grouped)
     }
 
+    /// With DogTags' own driver, on whichever badge was in front, or a test card.
+    private func printDirectly(_ direct: DirectPrinter) -> some View {
+        let hasBadge = actions.hasBadge()
+        return Section {
+            VStack(alignment: .leading, spacing: 10) {
+                Text("DogTags prints badges to it with a driver of its own, card by card, and nothing from its maker is needed.").fixedSize(horizontal: false, vertical: true)
+                HStack {
+                    Button("Print Directly…") { actions.printDirectly(direct) }.disabled(!hasBadge)
+                        .help(hasBadge ? "Print the badge that’s open" : "Open a badge first")
+                    Button("Print Test Card Directly…") { actions.printTestCardDirectly(direct, window()) }
+                        .help("Choose how it prints, then print one card. It uses a card and some ribbon")
+                }
+                if !hasBadge { Text("Open a badge to print it.").font(.callout).foregroundStyle(.secondary) }
+            }
+            .padding(.vertical, 2)
+        } header: {
+            Text("Print Directly")
+        }
+    }
+
     private var testCard: some View {
         Section {
             VStack(alignment: .leading, spacing: 10) {
@@ -83,13 +104,17 @@ private struct DoctorDetail: View {
                     ? "A test card shows how the printer does with edges, colors, black, fine lines and small type. Printing it uses a card and some ribbon or ink."
                     : "If this printer takes cards, a test card shows how it does with edges, colors, black, fine lines and small type.")
                     .fixedSize(horizontal: false, vertical: true)
+                // One that macOS doesn't have prints its test card directly.
+                let isPrintedHere = printer.report.queue != nil || printer.direct == nil
                 HStack {
-                    Button("Print Test Card…") { actions.printTestCard(printer.printer, window()) }.disabled(printer.noTestCard != nil)
-                        .help(printer.noTestCard ?? "Choose how it prints, then print one card")
+                    if isPrintedHere {
+                        Button("Print Test Card…") { actions.printTestCard(printer.printer, window()) }.disabled(printer.noTestCard != nil)
+                            .help(printer.noTestCard ?? "Choose how it prints, then print one card")
+                    }
                     Button("Save Test Card…") { actions.saveTestCard(printer, window()) }
                         .help("Save the card as a badge or a PDF")
                 }
-                if let reason = printer.noTestCard { Text(reason).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
+                if isPrintedHere, let reason = printer.noTestCard { Text(reason).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
             }
             .padding(.vertical, 2)
         } header: {

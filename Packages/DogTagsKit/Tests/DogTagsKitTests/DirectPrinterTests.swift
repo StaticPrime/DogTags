@@ -52,11 +52,10 @@ import Testing
 
     @Test func aBackByItselfGetsItsOwnClearCoat() {
         let profile = printer(backCoat: true).profile, choices = PrinterChoices([.frontCoat: "stripe", .backCoat: "none"])
-        #expect(profile.choices(choices, for: [.back])[.frontCoat] == "none" && profile.choices(choices, for: [.front]) == choices && profile.choices(choices, for: SideKind.allCases) == choices)
-        // The driver's usual one, when that's what the back has.
-        #expect(profile.choices(PrinterChoices([.frontCoat: "stripe"]), for: [.back])[.frontCoat] == "all")
-        #expect(printer().profile.choices(choices, for: [.back]) == choices)
         #expect(profile.plan(for: choices, sides: [.back])?.back == [.color, .resinBlack])
+        // The driver's usual one, when that's what the back has.
+        let usual = profile.plan(for: PrinterChoices([.frontCoat: "stripe"]), sides: [.back])
+        #expect(usual?.back.contains(.overlay) == true && usual?.gaps(on: .back) == [])
     }
 
     @Test func itSaysThatNobodyHasTriedIt() {
@@ -240,6 +239,12 @@ import Testing
         #expect(queued.first { $0.id == "direct.silent" }?.title == "It can’t tell DogTags how it is.")
         let gone = try findings(.init(hearsAnswers: true, trouble: "Nothing answers at that address."))
         #expect(gone.first?.id == "direct.unreached" && gone.first?.severity == .problem && gone.first?.detail == "Nothing answers at that address.")
+        #expect(gone.first?.title == "DogTags can’t reach it by itself just now.")
+        // One macOS has as well may only be busy with what that sends it: it can still print, and isn't called broken.
+        let busy = try findings(.init(hearsAnswers: true, trouble: "Something else is using it."), isQueued: true)
+        #expect(busy.first { $0.id == "direct.unreached" }?.severity == .note && busy.contains { $0.id == "ready" })
+        // Through a queue it's for macOS to say.
+        #expect(try !findings(.init(hearsAnswers: false, trouble: "No."), isQueued: true).contains { $0.id == "direct.unreached" })
         // macOS said the same first, and it isn't said twice.
         let empty = try findings(.init(hearsAnswers: true, status: DirectStatus(.stopped([.noCards]))), isQueued: true) { $0.reasons = ["media-empty-error"] }
         #expect(empty.count { $0.id == "cards.empty" } == 1 && !empty.contains { $0.id == "ready" })

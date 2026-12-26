@@ -82,6 +82,8 @@ extension StripeTrack {
 struct StripeWriter: Equatable {
     var name: String
     var tracks: [StripeTrack]
+    /// Whether it's only written with DogTags' own driver, and not from the print panel.
+    var isDirect = false
 
     /// Nil for a printer whose driver takes nothing for a stripe.
     init?(name: String, profile: PrinterProfile) {
@@ -89,11 +91,16 @@ struct StripeWriter: Equatable {
         guard !tracks.isEmpty else { return nil }
         self.name = name
         self.tracks = tracks
+        isDirect = profile.isDirect
     }
 
-    /// The ones among a Mac's printers. One that's only plugged in, and not set up, writes nothing yet.
+    /// The ones among a Mac's printers. One that's only plugged in, and not set up, writes nothing yet, unless DogTags prints to it by itself.
     static func all(of printers: [PrinterRegistry.Printer]) -> [StripeWriter] {
-        printers.filter { $0.report.queue != nil }.compactMap { StripeWriter(name: $0.name, profile: $0.profile) }
+        printers.compactMap { printer in
+            if printer.report.queue != nil, let writer = StripeWriter(name: printer.name, profile: printer.profile) { return writer }
+            guard let match = printer.profile.match, let model = match.model, let direct = PrinterProfile.direct(model, of: match.maker) else { return nil }
+            return StripeWriter(name: printer.name, profile: direct)
+        }
     }
 
     /// Whether anything here can write a stripe with something on `used`. `writers` are the printers that can write some track.
@@ -112,7 +119,8 @@ struct StripeWriter: Equatable {
     }
 
     private static func names(_ writers: [StripeWriter]) -> String {
-        let shown = writers.count > 3 ? writers.prefix(2).map { "“\($0.name)”" } + ["\(writers.count - 2) more printers"] : writers.map { "“\($0.name)”" }
+        func name(_ writer: StripeWriter) -> String { "“\(writer.name)”" + (writer.isDirect ? " (with Print Directly)" : "") }
+        let shown = writers.count > 3 ? writers.prefix(2).map(name) + ["\(writers.count - 2) more printers"] : writers.map(name)
         return shown.formatted(.list(type: .and))
     }
 }

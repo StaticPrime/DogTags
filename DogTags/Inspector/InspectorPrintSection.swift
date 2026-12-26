@@ -45,8 +45,9 @@ enum InspectorPrinting {
     /// What becomes of the layers for special panels; nil when they differ.
     static func sharedFallback(of target: InspectorTarget) -> ChannelFallback? { target.shared { $0.channel.isSpecial ? $0.fallback : nil } }
 
-    /// What's worth knowing about how the layers print, in plain words. `groups` is what the groups around each are printed with.
-    static func notes(for layers: [Layer], in groups: [PrintChannel]) -> [String] {
+    /// What's worth knowing about how the layers print, in plain words. `groups` is what the groups around each are printed with, and `direct`
+    /// gives the makers whose printers take a panel's layers from Print Directly.
+    static func notes(for layers: [Layer], in groups: [PrintChannel], direct: (PrintChannel) -> [String] = DirectPanels.makers) -> [String] {
         guard let first = layers.first else { return [] }
         var notes: [String] = []
         let it = layers.count == 1
@@ -76,8 +77,11 @@ enum InspectorPrinting {
         if let one = special.first {
             let same = special.allSatisfy { $0.fallback == one.fallback }
             let they = special.count == 1 ? (it ? "it" : "that layer") : "they", verb = special.count == 1 ? "’s" : "’re"
-            let outcome = !same ? "each does what’s chosen here" : one.fallback == .leaveOut ? "\(they)\(verb) left out of every print" : "\(they)\(special.count == 1 ? " prints" : " print") in color"
-            notes.append("No printer maker’s Mac driver can be told about \(special.count == 1 ? "this" : "these") yet, so for now \(outcome).")
+            let own = special.allSatisfy { $0.channel == one.channel } ? DirectPanels.sentence(for: one.channel, among: direct(one.channel)) : nil
+            let outcome = !same ? "each does what’s chosen here" : one.fallback == .leaveOut ? "\(they)\(verb) left out\(own == nil ? " of every print" : "")"
+                : "\(they)\(special.count == 1 ? " prints" : " print") in color"
+            notes.append("No printer maker’s Mac driver can be told about \(special.count == 1 ? "this" : "these") yet, so \(own == nil ? "for now" : "with one") \(outcome).")
+            if let own { notes.append(own) }
         }
         // Groups pass theirs on, and what's in them can have its own.
         if let group = groups.first, group != .color, zip(layers, groups).allSatisfy({ $1 == group && $0.channel.inGroup($1) != $0.channel }) {
@@ -90,7 +94,9 @@ enum InspectorPrinting {
             }
             if group.isSpecial {
                 notes.append(group == .uv ? seeUV : seeTilting)
-                notes.append("No printer maker’s Mac driver can be told about that yet, so for now \(it ? "it’s" : "they’re") left out or printed in color, as chosen for the group.")
+                let own = DirectPanels.sentence(for: group, among: direct(group))
+                notes.append("No printer maker’s Mac driver can be told about that yet, so \(own == nil ? "for now" : "with one") \(it ? "it’s" : "they’re") left out or printed in color, as chosen for the group.")
+                if let own { notes.append(own) }
             }
         }
         if layers.contains(where: { $0.channel != .previewOnly && hasOwnChoices($0) }) {

@@ -23,8 +23,8 @@ enum PrintRecorder {
 
     /// Notes what a print of badges has sent, in place of `earlier`, what was noted of the same print before. The design on its own
     /// isn't anybody's badge, so it isn't kept. Gives back the jobs noted.
-    static func note(_ print: SentPrint, of run: BadgeRun, in document: BadgeDocument, inPlaceOf earlier: [PrintJob] = []) -> [PrintJob] {
-        let date = earlier.first?.date ?? Date()
+    static func note(_ print: SentPrint, of run: BadgeRun, in document: BadgeDocument, at date: Date? = nil, inPlaceOf earlier: [PrintJob] = []) -> [PrintJob] {
+        let date = date ?? earlier.first?.date ?? Date()
         // The people whose badges are whole are listed first, which is last here.
         let jobs: [PrintJob] = print.badges.reversed().map {
             PrintJob(date: date, printer: print.printer, sides: $0.sides, copies: print.copies, records: run.people($0.records))

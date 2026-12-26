@@ -1,0 +1,411 @@
+import AppKit
+import DogTagsKit
+import Observation
+
+/// How a direct print is going, and what whoever is watching has asked of it.
+@Observable
+final class DirectProgress {
+    enum State: Equatable {
+        case connecting
+        /// The printer is busy with something from before this print.
+        case waiting
+        /// A card is on its way to the printer, or coming out of it.
+        case printing
+        /// The printer needs somebody, with what to do.
+        case stopped([String])
+        /// Nothing is heard from the printer any more, though it was before.
+        case lost(String)
+        /// Every card has been sent, and the last one is still coming out.
+        case finishing
+    }
+
+    let title: String
+    let printer: String
+    /// How many cards there are in this pass, and how many have been sent.
+    let total: Int
+    fileprivate(set) var sent = 0
+    /// Whether there's nothing left to send, only the last card to wait for.
+    var isAllSent: Bool { sent >= total && !isSending }
+    /// Whose card is printing; empty for a card that's nobody's.
+    fileprivate(set) var name = ""
+    fileprivate(set) var state = State.connecting
+    /// Whether the printer can't say how it is, so nobody but the person beside it knows when something's wrong.
+    fileprivate(set) var isSilent = false
+    /// Whether the printer has taken nothing for a while of the card it's being sent.
+    fileprivate(set) var isStalled = false
+    /// Whether it has waited so long that going on without the printer's word is offered.
+    fileprivate(set) var offersToGoOn = false
+    /// Whether part of a card has been sent, and the rest is still going.
+    fileprivate(set) var isSending = false
+
+    /// Cancel was pressed: nothing's sent after the card that's on its way.
+    private(set) var isStopping = false
+    /// The card on its way isn't to be waited for either.
+    private(set) var stopsNow = false
+    fileprivate(set) var goesOn = false
+    /// Woken when something's been asked, so a wait ends at once.
+    @ObservationIgnored fileprivate var wake: (() -> Void)?
+
+    init(title: String, printer: String, total: Int) {
+        self.title = title
+        self.printer = printer
+        self.total = max(total, 1)
+    }
+
+    func stop() { ask { isStopping = true } }
+    func stopNow() { ask { (isStopping, stopsNow) = (true, true) } }
+    func goOn() { ask { goesOn = true } }
+
+    private func ask(_ change: () -> Void) {
+        change()
+        wake?()
+    }
+}
+
+/// Prints cards on a printer DogTags drives itself, one after another, and asks the printer how it is in between when it can answer.
+///
+/// A card is made while the one before it prints, away from the main thread, and there are never more than two of them. Once a card is on
+/// its way it's sent to the end, unless somebody says not to wait: half a card can leave a printer waiting for the rest.
+final class DirectPrinting {
+    enum Outcome: Equatable {
+        case done, canceled
+        /// The printer couldn't be reached to begin with. Nothing was sent.
+        case unreached(String)
+        /// Somebody's card couldn't be made or sent, with why.
+        case failed(place: Int, why: String)
+    }
+
+    /// How long it waits between questions, and before it says that something takes long.
+    struct Pace {
+        var busy = Duration.seconds(1), stopped = Duration.seconds(2)
+        var stalled = Duration.seconds(15), goingOn = Duration.seconds(45)
+        /// How long a card that's been called off has to be let go of.
+        var lettingGo = Duration.seconds(3)
+    }
+
+    static var pace = Pace()
+
+    let progress: DirectProgress
+    private var printer: DirectPrinter
+    private let maker: DirectCardMaker
+    private let finder: any DirectPrinterFinding
+    /// Nobody, for a card that's nobody's.
+    private let records: [BadgeRecord]
+    private let names: [String]
+    private let copies: Int
+    /// Whether a key the codes are signed with has gone, and what to do about it: false to stop.
+    private let codes: SignedCodeWatch?
+    private let askAboutCodes: () async -> Bool
+    /// Told as each card has been sent.
+    private let cardSent: () -> Void
+
+    private var connection: (any DirectConnection)?
+    private var making: [Int: Task<Data, any Error>] = [:]
+    /// The card sent last, by its place.
+    private var last: Int?
+    private var hasAnswered = false
+    /// Cards in a row it said nothing before.
+    private var silences = 0
+
+    /// How many copies of each card have been sent, by its place.
+    private(set) var sent: [Int: Int] = [:]
+    /// The cards that were printing when the printer stopped for something that can spoil one, by their places.
+    private(set) var doubtful: Set<Int> = []
+    /// The card that was called off partway.
+    private(set) var cutShort: Int?
+
+    init(_ progress: DirectProgress, to printer: DirectPrinter, maker: DirectCardMaker, records: [BadgeRecord], names: [String], copies: Int,
+         finder: any DirectPrinterFinding, codes: SignedCodeWatch?, askAboutCodes: @escaping () async -> Bool, cardSent: @escaping () -> Void) {
+        self.progress = progress
+        self.printer = printer
+        self.maker = maker
+        self.records = records
+        self.names = names
+        self.copies = max(copies, 1)
+        self.finder = finder
+        self.codes = codes
+        self.askAboutCodes = askAboutCodes
+        self.cardSent = cardSent
+    }
+
+    /// Prints some sides of the cards at these places, in this order. When cards are `waiting` for it, a printer that can't be reached is
+    /// waited for.
+    func run(_ places: [Int], sides: [SideKind], waiting: Bool = false) async -> Outcome {
+        let outcome = await print(places, sides: sides, waiting: waiting)
+        dropCards()
+        await letGo()
+        return outcome
+    }
+
+    private func print(_ places: [Int], sides: [SideKind], waiting: Bool) async -> Outcome {
+        for (index, place) in places.enumerated() {
+            for _ in 0..<copies {
+                guard !progress.isStopping else { return .canceled }
+                if connection == nil, !waiting, last == nil {
+                    do { try await connect() } catch { return progress.isStopping ? .canceled : .unreached(DirectReach.words(for: error)) }
+                }
+                do {
+                    guard await isReady(), let job = try await job(place, sides: sides), !progress.isStopping else { return .canceled }
+                    if index + 1 < places.count { make(places[index + 1], sides: sides) }
+                    progress.name = names.indices.contains(place) ? names[place] : ""
+                    try await send(job)
+                } catch {
+                    if progress.stopsNow {
+                        cutShort = place
+                        return .canceled
+                    }
+                    return .failed(place: place, why: DirectReach.words(for: error))
+                }
+                last = place
+                sent[place, default: 0] += 1
+                progress.sent += 1
+                cardSent()
+            }
+            making[place] = nil
+        }
+        await waitForLastCard()
+        return .done
+    }
+
+    // MARK: Making cards
+
+    private func make(_ place: Int, sides: [SideKind]) {
+        guard making[place] == nil else { return }
+        let record = records.indices.contains(place) ? records[place] : nil
+        making[place] = Task.detached(priority: .userInitiated) { [maker] in try await maker.made(for: record, sides: sides) }
+    }
+
+    /// Lets go of the cards made ahead.
+    private func dropCards() {
+        making.values.forEach { $0.cancel() }
+        making = [:]
+    }
+
+    /// What the printer is sent for a card, with its codes signed by keys that were here when it was made. Nil when a key has gone and the
+    /// print isn't to go on without it.
+    private func job(_ place: Int, sides: [SideKind]) async throws -> Data? {
+        while true {
+            if codes?.hasLostAKey == true {
+                // Cards made ahead can have been made without it.
+                dropCards()
+                guard await askAboutCodes() else { return nil }
+            }
+            make(place, sides: sides)
+            guard let making = making[place] else { return nil }
+            let job = try await making.value
+            if codes?.hasLostAKey != true { return job }
+        }
+    }
+
+    // MARK: The way to the printer
+
+    private func connect() async throws {
+        // One that was unplugged and plugged in again can have another place now.
+        printer = finder.printers.first { $0.id == printer.id } ?? printer
+        connection = try await finder.connect(to: printer)
+    }
+
+    private func letGo() async {
+        guard let connection else { return }
+        self.connection = nil
+        _ = await DirectReach.within(Self.pace.lettingGo) { await connection.close() }
+    }
+
+    /// Sends a card, however long the printer takes over it. Throws `CancellationError` once it isn't to be waited for.
+    private func send(_ job: Data) async throws {
+        progress.state = .printing
+        progress.isSending = true
+        defer { (progress.isSending, progress.isStalled) = (false, false) }
+        for attempt in 1... {
+            if connection == nil { try await connect() }
+            guard let connection else { throw DirectError.notReached("") }
+            let taken = Taken()
+            let sending = Task.detached(priority: .userInitiated) { try await connection.send(job) { taken.count($0) } }
+            do {
+                return try await follow(sending, taken)
+            } catch where attempt == 1 && taken.bytes == 0 && !progress.stopsNow {
+                // It had let go of DogTags since the card before. Nothing of this one has gone, so it can be sent again.
+                await letGo()
+            }
+        }
+    }
+
+    private func follow(_ sending: Task<Void, any Error>, _ taken: Taken) async throws {
+        while true {
+            if let result = await DirectReach.within(.milliseconds(200), { await sending.result }) { return try result.get() }
+            if progress.stopsNow {
+                sending.cancel()
+                _ = await DirectReach.within(Self.pace.lettingGo) { await sending.result }
+                throw CancellationError()
+            }
+            let isStalled = taken.idle > Self.pace.stalled
+            if progress.isStalled != isStalled {
+                progress.isStalled = isStalled
+                if isStalled { callAttention(DirectProgressSheet.stalled) }
+            }
+        }
+    }
+
+    /// How much of a card the printer has taken, counted from any thread.
+    private nonisolated final class Taken: @unchecked Sendable {
+        private let lock = NSLock()
+        private var most = 0
+        private var since = ContinuousClock.now
+
+        func count(_ bytes: Int) {
+            lock.withLock {
+                guard bytes > most else { return }
+                most = bytes
+                since = .now
+            }
+        }
+
+        var bytes: Int { lock.withLock { most } }
+        var idle: Duration { lock.withLock { ContinuousClock.now - since } }
+    }
+
+    // MARK: How the printer is
+
+    /// Waits until the printer can take a card. False once the print is to stop.
+    private func isReady() async -> Bool {
+        progress.goesOn = false
+        defer { (progress.offersToGoOn, progress.goesOn) = (false, false) }
+        // One that has said nothing for three cards has nothing to say.
+        guard connection?.hearsAnswers != false, silences < 3 else {
+            progress.isSilent = true
+            return !progress.isStopping
+        }
+        return await wait(for: .nextCard)
+    }
+
+    /// Waits for the last card to come out, so whatever goes wrong with it is said too.
+    private func waitForLastCard() async {
+        guard hasAnswered, silences == 0, !progress.isStopping else { return }
+        progress.state = .finishing
+        progress.goesOn = false
+        _ = await wait(for: .lastCard)
+    }
+
+    private enum Reason { case nextCard, lastCard }
+
+    private func wait(for reason: Reason) async -> Bool {
+        let began = ContinuousClock.now
+        var quiet = 0
+        while true {
+            guard !progress.isStopping else { return false }
+            guard !progress.goesOn else { return true }
+            guard let status = await ask() else {
+                if reason == .lastCard {
+                    if let last { doubtful.insert(last) }
+                    return true
+                }
+                await pause(Self.pace.stopped)
+                continue
+            }
+            if status.state != .unknown { (hasAnswered, silences, progress.isSilent) = (true, 0, false) }
+            switch status.state {
+            case .ready:
+                resume(reason)
+                return true
+            case .busy:
+                quiet = 0
+                resume(reason)
+                if ContinuousClock.now - began > Self.pace.goingOn { progress.offersToGoOn = true }
+                await pause(Self.pace.busy)
+            case let .stopped(problems):
+                quiet = 0
+                stopped(by: problems)
+                if ContinuousClock.now - began > Self.pace.goingOn { progress.offersToGoOn = true }
+                await pause(Self.pace.stopped)
+            case .unknown:
+                quiet += 1
+                // One that has answered before may only be busy.
+                guard hasAnswered, quiet < 3 else {
+                    if !hasAnswered || reason == .nextCard { silences += 1 }
+                    progress.isSilent = true
+                    resume(reason)
+                    return true
+                }
+                await pause(Self.pace.busy)
+            }
+        }
+    }
+
+    /// Asks the printer how it is, reaching it again if it has let go; nil while it can't be reached.
+    private func ask() async -> DirectStatus? {
+        do {
+            if connection == nil { try await connect() }
+            guard let connection else { return nil }
+            guard connection.hearsAnswers else { return DirectStatus() }
+            let driver = maker.driver
+            let asked = Task.detached { () -> Result<DirectStatus, any Error> in
+                do { return .success(try await connection.status(with: driver)) } catch { return .failure(error) }
+            }
+            // A driver has a few questions, and each has its own patience. This is for a connection that never comes back.
+            guard let answer = await DirectReach.within(.seconds(20), { await asked.value }) else {
+                asked.cancel()
+                throw DirectError.noAnswer
+            }
+            return try answer.get()
+        } catch {
+            await letGo()
+            guard !progress.isStopping else { return nil }
+            let words = DirectReach.words(for: error)
+            if case .lost = progress.state {} else { callAttention(words) }
+            if progress.state != .lost(words) { progress.state = .lost(words) }
+            return nil
+        }
+    }
+
+    private func stopped(by problems: [DirectProblem]) {
+        var seen = Set<String>()
+        let words = problems.isEmpty ? ["Something is wrong with the printer. Look at its lights or its screen."] : problems.map(\.words).filter { seen.insert($0).inserted }
+        if let last, problems.contains(where: \.canSpoilACard) { doubtful.insert(last) }
+        guard progress.state != .stopped(words) else { return }
+        progress.state = .stopped(words)
+        callAttention(words.joined(separator: " "))
+    }
+
+    /// Shows that it's printing, or waiting to, once nothing's wrong any more.
+    private func resume(_ reason: Reason) {
+        let state: DirectProgress.State = reason == .lastCard ? .finishing : last == nil ? .waiting : .printing
+        guard progress.state != state else { return }
+        switch progress.state {
+        case .stopped, .lost: Self.announce("The printer goes on.")
+        default: break
+        }
+        progress.state = state
+    }
+
+    /// Waits a moment, or until something's asked of the print.
+    private func pause(_ time: Duration) async {
+        let waiting = Task { try? await Task.sleep(for: time) }
+        progress.wake = { waiting.cancel() }
+        _ = await waiting.value
+        progress.wake = nil
+    }
+
+    // MARK: Telling somebody
+
+    /// Whoever is printing may be at the printer, or in another app.
+    private func callAttention(_ words: String) {
+        if !NSApp.isActive { NSApp.requestUserAttention(.informationalRequest) }
+        Self.announce(words)
+    }
+
+    /// Says something with VoiceOver, when it's on.
+    static func announce(_ words: String) {
+        guard let window = NSApp.keyWindow ?? NSApp.mainWindow else { return }
+        NSAccessibility.post(element: window, notification: .announcementRequested, userInfo: [.announcement: words, .priority: NSAccessibilityPriorityLevel.high.rawValue])
+    }
+}
+
+private extension DirectProblem {
+    /// Whether the card that was in the printer may not have come out right.
+    var canSpoilACard: Bool {
+        switch self {
+        case .cardStuck, .ribbonOut, .stripeNotWritten, .other: true
+        case .noCards, .coverOpen, .ribbonMissing, .wrongRibbon, .headTooHot: false
+        }
+    }
+}

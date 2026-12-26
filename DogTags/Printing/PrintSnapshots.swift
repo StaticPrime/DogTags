@@ -167,7 +167,7 @@ enum PrintSnapshots {
     }
 
     /// Prints a PNG of a window with its sheet over it, as the window server draws them.
-    private static func picture(_ window: NSWindow, _ name: String) {
+    static func picture(_ window: NSWindow, _ name: String) {
         // An alert's sheet can be more than one window, so it's everything of ours down to the badge's window.
         let all = CGWindowListCopyWindowInfo(.optionOnScreenOnly, kCGNullWindowID) as? [[String: Any]] ?? []
         let mine = all.filter { $0[kCGWindowOwnerPID as String] as? pid_t == getpid() }.compactMap { $0[kCGWindowNumber as String] as? Int }

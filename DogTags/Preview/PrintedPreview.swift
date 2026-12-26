@@ -123,6 +123,13 @@ final class PrintedPreview {
     func lookForPrinters() {
         guard isOn else { return }
         Task { [weak self] in await self?.source.refresh() }
+        // Ones that are plugged in turn up at once, and it's over with.
+        let finder = DirectReach.finder
+        finder.look()
+        Task {
+            try? await Task.sleep(for: .seconds(3))
+            finder.stop()
+        }
     }
 
     /// Selects the layer some advice is about, on its side of the card.
@@ -149,7 +156,7 @@ final class PrintedPreview {
         following += 1
         let turn = following
         withObservationTracking {
-            _ = (state.previewMode, state.previewPanel, source.isLooking, printer, source.printers.count)
+            _ = (state.previewMode, state.previewPanel, source.isLooking, printer, source.previewPrinters.count)
         } onChange: { [weak self] in
             // It's called just before the change.
             DispatchQueue.main.async {

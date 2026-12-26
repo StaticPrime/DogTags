@@ -4,7 +4,7 @@ import SwiftUI
 
 /// Printing people again, from Print History.
 struct PrintAgainRequest {
-    enum Way { case badges, sheets }
+    enum Way { case badges, directly, sheets }
     let people: Set<RecordID>
     let sides: OutputSides?
     let way: Way
@@ -88,6 +88,7 @@ struct PrintHistorySheet: View {
                 // The rows clicked needn't be the ones selected.
                 let gone = clicked.isSubset(of: Set(model.people.filter(\.isGone).map(\.id)))
                 Button("Print Badges…") { choose(clicked, then: .badges) }.disabled(gone)
+                Button("Print Directly…") { choose(clicked, then: .directly) }.disabled(gone)
                 Button("Print on Sheets…") { choose(clicked, then: .sheets) }.disabled(gone)
                 Divider()
                 Button("Mark as Not Printed…") {
@@ -114,6 +115,7 @@ struct PrintHistorySheet: View {
             if !model.isEmpty {
                 Menu("Print Again") {
                     Button("Print Badges…") { ask(.badges) }
+                    Button("Print Directly…") { ask(.directly) }
                     Button("Print on Sheets…") { ask(.sheets) }
                 }
                 .fixedSize()

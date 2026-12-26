@@ -1,4 +1,5 @@
 import AppKit
+import Observation
 import SwiftUI
 
 /// File ▸ Printer Doctor: how each printer is, and what to do about it. It opens with or without a badge.
@@ -11,6 +12,7 @@ final class PrinterDoctorWindowController: NSWindowController, NSWindowDelegate,
         shared = controller
         if controller.window?.isVisible != true { controller.window?.center() }
         controller.showWindow(nil)
+        controller.followDirectPrinters()
         controller.check()
     }
 
@@ -69,6 +71,34 @@ final class PrinterDoctorWindowController: NSWindowController, NSWindowDelegate,
             await model.check()
             AccessibilityNotification.Announcement(model.summary).post()
         }
+    }
+
+    /// The printers DogTags prints to by itself, looked for as long as the window's open.
+    private var finder: (any DirectPrinterFinding)?
+
+    private func followDirectPrinters() {
+        guard finder == nil else { return }
+        finder = DirectReach.finder
+        finder?.look()
+        followFinder()
+    }
+
+    /// Looks again when one comes or goes.
+    private func followFinder() {
+        guard let finder else { return }
+        withObservationTracking { _ = finder.printers } onChange: { [weak self] in
+            Task { @MainActor in
+                // One look at a time: this one is for what the last didn't see.
+                while self?.model.isLooking == true { try? await Task.sleep(for: .milliseconds(200)) }
+                self?.followFinder()
+                self?.check()
+            }
+        }
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        finder?.stop()
+        finder = nil
     }
 
     // MARK: The report

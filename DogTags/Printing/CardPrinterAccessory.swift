@@ -58,10 +58,7 @@ final class CardPrinterAccessory: NSViewController, NSPrintPanelAccessorizing {
 
 /// The Card Printer section's controls and notes.
 struct CardPrinterSection: View {
-    @Bindable var model: CardPrinterModel
-
-    /// The most notes on the design shown at once.
-    static let mostAdvice = 3
+    let model: CardPrinterModel
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -84,10 +81,7 @@ struct CardPrinterSection: View {
             ForEach(model.settings) { setting in
                 GridRow {
                     Text("\(setting.role.title):").gridColumnAlignment(.trailing)
-                    Picker(setting.role.title, selection: Binding(get: { model.choice(setting) }, set: { model.choose($0, for: setting.role) })) {
-                        if model.choice(setting) == nil { Text(model.setElsewhere[setting.role].map { "\($0) (from the driver’s settings)" } ?? "As the driver’s set").tag(String?.none) }
-                        ForEach(setting.choices) { Text($0.title).tag(String?.some($0.id)) }
-                    }
+                    CardSettingPicker(model: model, setting: setting)
                     .labelsHidden()
                     // All the room beside the labels, so the longest choice isn't cut short.
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -101,8 +95,7 @@ struct CardPrinterSection: View {
         if model.asksAboutTurning {
             GridRow {
                 Text("Two sides:").gridColumnAlignment(.trailing)
-                Toggle("This printer turns cards over", isOn: Binding(get: { model.turnsCards }, set: { model.turnsCards = $0 }))
-                    .help("This model is sold with and without the part that turns cards over")
+                CardTurningToggle(model: model)
             }
         }
         if model.sides.count > 1, profile.isCardPrinter {
@@ -124,7 +117,7 @@ struct CardPrinterSection: View {
     private var sidesNote: String? {
         switch model.way {
         case .one, .atOnce: nil
-        case .backsAfter: "This printer doesn’t turn cards over. All the fronts print first. Then DogTags says how to put the cards back in, and prints their backs."
+        case .backsAfter: CardTurningToggle.backsAfter
         case .apart: "This printer doesn’t turn cards over, so each front and each back comes out on a card of its own."
         case .unknown: "How the two sides print is up to the driver’s own settings."
         }
@@ -134,29 +127,65 @@ struct CardPrinterSection: View {
 
     @ViewBuilder private func notes(_ profile: PrinterProfile) -> some View {
         if model.settings.isEmpty, model.sides.count < 2 || !profile.isCardPrinter { note("DogTags has nothing to set for this printer. Its own settings are in the other sections.") }
-        ForEach(model.conflicts, id: \.self) { warning($0) }
-        ForEach(model.advice.prefix(Self.mostAdvice), id: \.self) { warning($0) }
-        if model.advice.count > Self.mostAdvice {
-            let more = model.advice.dropFirst(Self.mostAdvice)
-            note("And \(more.count.formatted()) more.").help(more.joined(separator: "\n"))
-        }
+        CardPrinterAdvice(model: model)
         if model.writesStripe {
             note("Each card is a print job of its own, with what goes on its magnetic stripe. It’s written if there’s a stripe encoder in the printer.")
-        } else if !model.stripeTracks.isEmpty {
-            note(model.printsBesideStripe ? "Nothing is written on the magnetic stripe when the design prints with no one’s details."
-                : "Nothing is written on the magnetic stripe when only the side it’s on prints, because printers write it from the other side.")
+        } else if let reason = model.noStripeReason {
+            note(reason)
         }
         // An inkjet's card tray takes some knowing about.
         if !profile.isCardPrinter, let tips = profile.match?.model?.notes { ForEach(tips, id: \.self) { note($0) } }
         if let evidence = model.evidence { note(evidence) }
     }
 
+    private func note(_ text: String) -> some View {
+        Text(text).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+/// One of a card printer's settings, with its choices in plain words. Print Directly shows the same ones.
+struct CardSettingPicker: View {
+    let model: CardPrinterModel
+    let setting: PrinterProfile.Setting
+
+    var body: some View {
+        Picker(setting.role.title, selection: Binding(get: { model.choice(setting) }, set: { model.choose($0, for: setting.role) })) {
+            if model.choice(setting) == nil { Text(model.setElsewhere[setting.role].map { "\($0) (from the driver’s settings)" } ?? "As the driver’s set").tag(String?.none) }
+            ForEach(setting.choices) { Text($0.title).tag(String?.some($0.id)) }
+        }
+    }
+}
+
+/// Whether the printer turns cards over, asked of someone who has it.
+struct CardTurningToggle: View {
+    let model: CardPrinterModel
+
+    static let backsAfter = "This printer doesn’t turn cards over. All the fronts print first. Then DogTags says how to put the cards back in, and prints their backs."
+
+    var body: some View {
+        Toggle("This printer turns cards over", isOn: Binding(get: { model.turnsCards }, set: { model.turnsCards = $0 }))
+            .help("This model is sold with and without the part that turns cards over")
+    }
+}
+
+/// What will come out differently from the screen, and what the driver says can't go together.
+struct CardPrinterAdvice: View {
+    let model: CardPrinterModel
+
+    /// The most notes on the design shown at once.
+    static let most = 3
+
+    var body: some View {
+        ForEach(model.conflicts, id: \.self) { warning($0) }
+        ForEach(model.advice.prefix(Self.most), id: \.self) { warning($0) }
+        if model.advice.count > Self.most {
+            let more = model.advice.dropFirst(Self.most)
+            Text("And \(more.count.formatted()) more.").font(.callout).foregroundStyle(.secondary).help(more.joined(separator: "\n"))
+        }
+    }
+
     private func warning(_ text: String) -> some View {
         Label { Text(text).fixedSize(horizontal: false, vertical: true) } icon: { Image(systemName: "exclamationmark.triangle").accessibilityHidden(true) }
             .font(.callout)
-    }
-
-    private func note(_ text: String) -> some View {
-        Text(text).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
     }
 }

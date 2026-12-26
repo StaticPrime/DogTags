@@ -1,0 +1,66 @@
+import CoreGraphics
+import DogTagsKit
+import Foundation
+
+/// Makes what a printer is sent for each card of a print, one person at a time and from any thread.
+nonisolated struct DirectCardMaker: Sendable {
+    let run: BadgeRun
+    let profile: PrinterProfile
+    let driver: any DirectDriver
+    let choices: PrinterChoices
+    /// The dots cards are drawn on for the printer.
+    let raster: CardRaster
+    /// The tracks of a magnetic stripe that are written; none to leave stripes alone.
+    let tracks: [StripeTrack]
+
+    /// Throws `DirectError.cardSize` for a card the printer doesn't take.
+    init(run: BadgeRun, profile: PrinterProfile, driver: any DirectDriver, choices: PrinterChoices, tracks: [StripeTrack] = []) throws {
+        self.run = run
+        self.profile = profile
+        self.driver = driver
+        self.choices = choices
+        self.tracks = tracks
+        raster = try driver.raster(for: run.design.size)
+    }
+
+    /// How cards are drawn when these sides print together.
+    func plan(for sides: [SideKind]) -> CardPlan? { profile.plan(for: choices, sides: sides) }
+
+    /// What one side's panels print.
+    func panels(_ side: SideKind, of badge: BadgeDesign, plan: CardPlan) throws -> CardPanels {
+        guard let panels = CardComposer.panels(side, of: badge, assets: run.assets, plan: plan, raster: raster) else { throw DirectError.wrongDots }
+        return panels
+    }
+
+    /// Everything the printer needs to make one card, for the sides that print together.
+    ///
+    /// Nothing is kept of the person whose card it is, so a print of thousands takes no more room than one of a few.
+    func job(for record: BadgeRecord?, sides: [SideKind]) throws -> Data {
+        try autoreleasepool {
+            let badge = run.badge(for: record)
+            guard let plan = plan(for: sides) else { throw DirectError.nothingToPrint }
+            var card = DirectCard()
+            for side in sides {
+                let panels = try panels(side, of: badge, plan: plan)
+                if side == .back { card.back = panels } else { card.front = panels }
+            }
+            // An encoder writes on the side of the card that isn't being printed.
+            if sides.contains(where: { $0 != run.design.stripeSide }) { card.stripe = CardPrinterModel.stripe(of: badge, tracks: tracks) }
+            return try driver.job(for: card, choices: choices)
+        }
+    }
+
+    /// The same, away from the main thread.
+    @concurrent func made(for record: BadgeRecord?, sides: [SideKind]) async throws -> Data {
+        try Task.checkCancellation()
+        return try job(for: record, sides: sides)
+    }
+
+    /// A card's side as it will look, from the very dots that are sent.
+    @concurrent func picture(of side: SideKind, for record: BadgeRecord?, printedWith sides: [SideKind]) async -> CGImage? {
+        autoreleasepool {
+            guard !Task.isCancelled, let plan = plan(for: sides) else { return nil }
+            return PrintSimulator.image(of: side, in: run.badge(for: record), assets: run.assets, plan: plan, raster: raster)
+        }
+    }
+}

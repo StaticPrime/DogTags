@@ -45,10 +45,17 @@ enum DoctorCheck {
         DoctorPrinter(printer, on: host, catalog: Samples.catalog)
     }
 
+    private static func doctorPrinter(_ sample: Samples.Case) -> DoctorPrinter {
+        DoctorPrinter(sample.printer, on: sample.host, catalog: Samples.catalog, direct: sample.direct, heard: sample.heard)
+    }
+
     /// Printer Doctor's window with printers that can be changed, and notes of what it would have done.
     private final class Bench {
         var host = Samples.host
         var printers: [PrinterRegistry.Printer] = []
+        /// The ones DogTags prints to by itself, and what each says when it's asked.
+        var direct: [DirectPrinter] = []
+        var heard: DirectHearing?
         /// Held in the middle of a look while true.
         var isHeld = false
         private(set) var looks = 0
@@ -59,11 +66,11 @@ enum DoctorCheck {
 
         init(_ printers: [PrinterRegistry.Printer] = []) {
             self.printers = printers
-            let model = DoctorModel(catalog: Samples.catalog, actions: notes.actions) { [unowned self] in
+            let model = DoctorModel(catalog: Samples.catalog, actions: notes.actions, look: { [unowned self] in
                 looks += 1
                 while isHeld { try? await Task.sleep(for: .milliseconds(10)) }
-                return .init(host: host, printers: self.printers)
-            }
+                return .init(host: host, printers: self.printers, direct: direct)
+            }, ask: { [unowned self] _ in heard })
             controller = PrinterDoctorWindowController(model: model)
             window.setFrameOrigin(NSPoint(x: 80, y: 80))
             window.orderFrontRegardless()
@@ -82,25 +89,26 @@ enum DoctorCheck {
     private static func checkCases() async {
         var seen: Set<String> = []
         for sample in Samples.cases {
-            let printer = doctorPrinter(sample.printer, on: sample.host)
+            let printer = doctorPrinter(sample)
             seen.formUnion(printer.findings.map(\.id))
             check("\(sample.name): findings", printer.findings.map(\.id) == sample.findings, "\(printer.findings.map(\.id))")
             check("\(sample.name): status", printer.status.words == sample.status, printer.status.words)
             check("\(sample.name): status is short", printer.status.words.split(separator: " ").count <= 3)
-            check("\(sample.name): group", printer.group == (sample.printer.report.queue == nil ? .notAdded : sample.name.hasPrefix("office") || sample.name == "scanner" ? .others : .cards))
+            check("\(sample.name): group", printer.group == (sample.printer.report.queue == nil && sample.direct == nil ? .notAdded : sample.name.hasPrefix("office") || sample.name == "scanner" ? .others : .cards))
         }
         // Everything the diagnosis can say, so nothing new goes unseen here.
         let all: Set<String> = ["ready", "queue.scannerOnly", "queue.none", "queue.paused", "queue.default", "driver.missing", "driver.notForMac", "driver.unread", "driver.generic", "driver.other",
                                 "driver.intelOnly", "driver.systemNewer", "driver.systemOlder", "driver.version", "driver.programsMissing", "driver.programsBlocked", "driver.programsUnsafe",
                                 "driver.filesBlocked", "driver.filesMissing", "driver.note.1", "model.note.1", "model.unknown", "connection.offline", "cards.empty", "cards.low", "cards.jam", "cards.tray",
-                                "cover.open", "output.full", "ribbon.missing", "ribbon.empty", "supplies.low", "printer.fault", "paper.notCard"]
+                                "cover.open", "output.full", "ribbon.missing", "ribbon.empty", "supplies.low", "printer.fault", "paper.notCard", "direct.able", "direct.note.1", "direct.unreached", "direct.silent", "direct.busy", "ribbon.low", "ribbon.wrong", "stripe.notWritten",
+                                "cooling", "driver.others"]
         check("every finding has a sample", seen == all, "\(seen.symmetricDifference(all).sorted())")
 
         // A test card is stopped only by what would ruin it, or stop it coming out at all.
         for (name, canPrint) in [("ready", true), ("offline", true), ("no cards", true), ("fault", true), ("closed profiles", true), ("unknown", true), ("office", true), ("Intel driver", true),
                                  ("generic", false), ("Rosetta missing", false), ("missing program", false), ("plugged", false), ("scanner", false), ("Intel driver on macOS 28", false)] {
             let sample = Samples.cases.first { $0.name == name }!
-            check("\(name): test card", (doctorPrinter(sample.printer, on: sample.host).noTestCard == nil) == canPrint)
+            check("\(name): test card", (doctorPrinter(sample).noTestCard == nil) == canPrint)
         }
     }
 
@@ -110,6 +118,7 @@ enum DoctorCheck {
         for sample in Samples.cases {
             bench.printers = [sample.printer]
             bench.host = sample.host
+            (bench.direct, bench.heard) = (sample.sighting.direct, sample.heard)
             await bench.model.check()
             guard bench.model.hasNoCardPrinter || bench.model.shown != nil else {
                 check("\(sample.name): chosen", false)
@@ -125,8 +134,11 @@ enum DoctorCheck {
             check("\(sample.name): status in the list", words.contains("\(printer.name), \(sample.status)"), words)
             check("\(sample.name): plain words", !jargon.contains { words.contains($0) }, "\(jargon.filter { words.contains($0) })")
             for fact in printer.abilities(with: printer.choices) { check("\(sample.name): \(fact.title)", fact.lines.allSatisfy(words.contains)) }
-            check("\(sample.name): a scanner has no test card", (bench.button("Print Test Card…") == nil) == printer.isScanner)
-            if !printer.isScanner { check("\(sample.name): Print Test Card", bench.button("Print Test Card…")?.isEnabled == (printer.noTestCard == nil)) }
+            // One that macOS doesn't have prints its test card directly.
+            let hasTestCard = !printer.isScanner && (sample.direct == nil || printer.report.queue != nil)
+            check("\(sample.name): a scanner has no test card", (bench.button("Print Test Card…") != nil) == hasTestCard)
+            for title in ["Print Directly…", "Print Test Card Directly…"] { check("\(sample.name): \(title)", (bench.button(title) != nil) == (sample.direct != nil)) }
+            if hasTestCard { check("\(sample.name): Print Test Card", bench.button("Print Test Card…")?.isEnabled == (printer.noTestCard == nil)) }
 
             let maker = printer.profile.match?.maker.name
             for remedy in Set(printer.findings.compactMap(\.remedy)) {
@@ -143,7 +155,8 @@ enum DoctorCheck {
                 }
             }
         }
-        check("nothing was printed or saved by looking", bench.notes.printed.isEmpty && bench.notes.saved.isEmpty)
+        check("nothing was printed or saved by looking", bench.notes.printed.isEmpty && bench.notes.saved.isEmpty && bench.notes.direct.isEmpty)
+        (bench.direct, bench.heard) = ([], nil)
 
         // The details open and close, and start closed for another printer.
         func hasDetails() -> Bool { bench.words().contains("rastertobadger: ") }
@@ -172,6 +185,23 @@ enum DoctorCheck {
         await PrintBench.wait(5) { !bench.words().contains("Spare") }
         check("Print Test Card", await bench.press("Print Test Card…") && bench.notes.printed == ["Acme Badger 5"], "\(bench.notes.printed)")
         check("Save Test Card", await bench.press("Save Test Card…") && bench.notes.saved == ["Acme Badger 5"], "\(bench.notes.saved)")
+
+        // And the ones that print directly, once there's a badge for the first.
+        bench.printers = [Samples.plugged(match: Samples.directMatch())]
+        bench.direct = [Samples.direct()]
+        bench.notes.hasBadge = false
+        await bench.model.check()
+        bench.model.choice = .printer(bench.printers[0].id)
+        check("Print Directly needs a badge", await PrintBench.wait(5) { bench.words().contains("Open a badge to print it.") } && bench.button("Print Directly…")?.isEnabled == false, bench.words())
+        bench.printers = [Samples.printer("Spare"), bench.printers[0]]
+        bench.notes.hasBadge = true
+        await bench.model.check()
+        bench.model.choice = .printer(bench.printers[0].id)
+        await PrintBench.wait(5) { bench.button("Print Directly…") == nil }
+        bench.model.choice = .printer(bench.printers[1].id)
+        let wasDirect = await bench.press("Print Directly…"), wasCard = await bench.press("Print Test Card Directly…")
+        check("Print Directly", wasDirect && wasCard && bench.notes.direct == ["badge on Acme Badger 5", "test card on Acme Badger 5"], "\(bench.notes.direct)")
+        bench.direct = []
 
         // A page that isn't a web page never opens.
         let opened = bench.notes.opened.count
@@ -278,13 +308,26 @@ enum DoctorCheck {
             }
         }
 
+        // Nor of what a printer DogTags prints to by itself says of itself, or where it is.
+        for way in [DirectPrinter.Way.address("badge-room", port: 9100), .announced(name: "Ana Silva’s Badger", type: "_pdl-datastream._tcp", domain: "local."), .queue("Ana_Silva_s_Badger")] {
+            for heard in [DirectHearing.said(DirectStatus(.stopped([.other("SN0042-77 Head too hot")]), ribbon: "YMCKO Ribbon SN0042-77", cardsLeft: 3, firmware: "SN0042-77")), .unreached("badge-room (10.0.0.17) hung up on Ana Silva.")] {
+                var direct = Samples.direct(Samples.directMatch(), way)
+                (direct.id, direct.name) = ("SN0042-77", "Ana Silva’s Badger")
+                let printer = DoctorPrinter(DoctorPrinter.onlyDirect(direct), on: Samples.host, catalog: Samples.catalog, direct: direct, heard: heard)
+                let text = DoctorReport(printers: [printer], host: Samples.host, names: names).text
+                check("nothing private of one on the network", !secrets.contains { text.localizedCaseInsensitiveContains($0) }, "\(secrets.filter { text.localizedCaseInsensitiveContains($0) })\n\(text)")
+                check("but how it's printed to", text.contains("Print Directly: DogTags’ own driver") && text.contains("Acme Badger 5"), text)
+            }
+        }
+        check("a version is told from a number that's its own", ["1.4", "V2.10b", "1503.4"].allSatisfy(DoctorReport.isVersion) && !["SN0042-77", "0042771234", "A1B2", "1.4 0042", ""].contains(where: DoctorReport.isVersion))
+
         // What helps is there.
-        let all = Samples.cases.map { doctorPrinter($0.printer, on: $0.host) }, text = DoctorReport(printers: all, host: Samples.host, names: names).text
+        let all = Samples.cases.map { doctorPrinter($0) }, text = DoctorReport(printers: all, host: Samples.host, names: names).text
         for word in ["DogTags Version", "macOS 27.3, Rosetta installed", "Acme Badger 5 (card printer)", "Bolt OfficeJet 90 Series-AirPrint (printer; DogTags doesn’t know this model)", "(plugged in, not added)",
                      "Problem: The driver needs Rosetta. [driver.intelOnly]", "Version: 2.10.4", "rastertobadger: Apple silicon and Intel", "rastertobadger: missing", "Connection: USB", "Reports: media-empty-error"] {
             check("the report has “\(word)”", text.contains(word), text)
         }
-        for sample in Samples.cases { for finding in doctorPrinter(sample.printer, on: sample.host).findings { check("the report has \(finding.id)", text.contains("[\(finding.id)]")) } }
+        for sample in Samples.cases { for finding in doctorPrinter(sample).findings { check("the report has \(finding.id)", text.contains("[\(finding.id)]")) } }
         check("no serial number, address, queue or name", !["B5-000417", "N3-000052", "://", "front-desk", "Acme_Badger", "Front_Desk", "Front Desk"].contains { text.localizedCaseInsensitiveContains($0) }, text)
         check("a report with no printers", DoctorReport(printers: [], host: Samples.host, names: names).text.contains("This Mac has no printers."))
 
@@ -358,7 +401,7 @@ enum DoctorCheck {
                 check("\(name): known", printer.model?.id == model.id, printer.model?.id ?? "nil")
                 guard printer.model?.id == model.id else { continue }
                 check("\(name): group", printer.group == (isPluggedIn ? .notAdded : model.kind == .card ? .cards : .others), "\(printer.group)")
-                check("\(name): needs its driver", !isPluggedIn || printer.has(driver != nil ? "driver.missing" : model.kind == .card ? "driver.notForMac" : "queue.none"), "\(printer.findings.map(\.id))")
+                check("\(name): needs its driver", !isPluggedIn || printer.has("direct.able") || printer.has(driver != nil ? "driver.missing" : model.kind == .card ? "driver.notForMac" : "queue.none"), "\(printer.findings.map(\.id))")
                 check("\(name): isn't taken for another driver's", isPluggedIn || !printer.has("driver.other") && !printer.has("driver.generic"), "\(printer.findings.map(\.id))")
                 let facts = printer.abilities(with: PrinterChoices()) + printer.driverDetails(on: Samples.host)
                 let words = facts.flatMap { [$0.title] + $0.lines } + printer.findings.flatMap { [$0.title, $0.detail] } + [printer.status.words, printer.evidence ?? "", printer.kind ?? ""]

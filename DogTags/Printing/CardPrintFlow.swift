@@ -148,37 +148,13 @@ final class CardPrintFlow {
         func name(_ card: Int?) -> String? { card.flatMap { names.indices.contains($0) ? names[$0] : nil } }
         let model = TurnCardsModel(count: jobs.stack.count, first: name(jobs.stack.first), last: name(jobs.stack.last), isOneBadge: jobs.stack.first == jobs.stack.last,
                                    lastCardFirst: BackOrder.lastCardFirst(forQueue: queue))
-        let isGoingOn: Bool = await withCheckedContinuation { done in
-            var answer = false
-            PhotoSheet.present(on: window, title: "Turn the Cards Over", cleanUp: { done.resume(returning: answer) }) { close in
-                TurnCardsSheet(model: model) {
-                    answer = $0
-                    close()
-                }
-            }
-        }
-        await waitForSheets()
-        guard isGoingOn else { return nil }
+        guard await TurnCardsSheet.ask(model, on: window) else { return nil }
         BackOrder.set(lastCardFirst: model.lastCardFirst, forQueue: queue)
         return jobs.backs(lastCardFirst: model.lastCardFirst)
     }
 
-    private func waitForSheets() async {
-        for _ in 0..<200 where window?.attachedSheet != nil { try? await Task.sleep(for: .milliseconds(10)) }
-    }
-
-    /// The window, once a sheet can be seen on it; nil when it's been closed. One that's in the Dock is brought back, and while DogTags
-    /// is hidden it waits: cards are waiting too.
-    private func windowForSheets() async -> NSWindow? {
-        if NSApp.isHidden { NSApp.requestUserAttention(.informationalRequest) }
-        while NSApp.isHidden { try? await Task.sleep(for: .milliseconds(100)) }
-        await waitForSheets()
-        if let window, window.isMiniaturized {
-            window.deminiaturize(nil)
-            for _ in 0..<200 where !window.isVisible { try? await Task.sleep(for: .milliseconds(10)) }
-        }
-        return window?.isVisible == true ? window : nil
-    }
+    /// The window, once a sheet can be seen on it; nil when it's been closed.
+    private func windowForSheets() async -> NSWindow? { await window?.isReadyForSheet() == true ? window : nil }
 
     /// What each person in the print is called.
     private lazy var names: [String] = {
@@ -215,16 +191,14 @@ final class CardPrintFlow {
     /// The people with a side on some of the pages, by their places, in order.
     private func cards(on pages: [Int]) -> IndexSet { IndexSet(pages.map { ($0 - 1) / max(self.pages.sides.count, 1) }) }
 
-    /// Whether the people left out of the print are just those the next one calls Not Yet Printed: nobody else was left out of this one, and
-    /// none of them was printed before.
     private func isUnprinted(_ left: [Int], besides sent: IndexSet) -> Bool {
         let records = pages.records
         func ids(_ places: some Sequence<Int>) -> Set<RecordID> { Set(places.filter(records.indices.contains).map { records[$0].id }) }
-        return Set(whole.run.records(.unprinted).map(\.id)).subtracting(ids(sent)) == ids(left)
+        return whole.run.areJustUnprinted(ids(left), besides: ids(sent))
     }
 
     /// Several people's names in a sentence, only some of them when there are many.
-    private static func list(_ names: [String]) -> String {
+    static func list(_ names: [String]) -> String {
         let shown = names.count > 5 ? Array(names.prefix(4)) + ["\((names.count - 4).formatted()) more"] : names
         return shown.formatted(.list(type: .and).locale(Locale(identifier: "en_US")))
     }
@@ -235,11 +209,18 @@ final class CardPrintFlow {
     ///   - failedAt: Whose badge couldn't be; empty when that isn't known, and nil when it was canceled.
     ///   - backsLeft: Whether some of them still have no back.
     ///   - leftAreUnprinted: Whether Not Yet Printed is them and nobody else.
-    static func words(sent: [String], left: [String], failedAt: String?, backsLeft: Bool, leftAreUnprinted: Bool = true) -> (title: String, detail: String) {
+    ///   - why: What went wrong, when that's known.
+    ///   - command: What prints the others.
+    static func words(sent: [String], left: [String], failedAt: String?, backsLeft: Bool, leftAreUnprinted: Bool = true, why: String? = nil,
+                      command: String = "Print Badges") -> (title: String, detail: String) {
         let title = switch failedAt {
         case nil: "Printing was canceled."
         case ""?: backsLeft ? "The backs couldn’t be printed." : "The badges couldn’t be printed."
         case let name?: "The print stopped at \(name)’s badge."
+        }
+        if let why {
+            let rest = words(sent: sent, left: left, failedAt: sent.isEmpty ? nil : failedAt, backsLeft: backsLeft, leftAreUnprinted: leftAreUnprinted, command: command)
+            return (title, "\(why)\n\n\(rest.detail)")
         }
         let names = sent.filter { !$0.isEmpty }
         guard !sent.isEmpty else { return (title, failedAt == nil ? "Nothing was sent to the printer." : "Nothing was sent to the printer. See how it is in Printer Doctor, in the File menu.") }
@@ -247,9 +228,9 @@ final class CardPrintFlow {
         if backsLeft { return (title, "\(who) Some of those cards have only their fronts.") }
         guard !left.isEmpty, !names.isEmpty else { return (title, who) }
         let others = left.count == 1 ? "badge" : "\(left.count.formatted()) badges"
-        if leftAreUnprinted { return (title, "\(who) To print the other \(others), choose Print Badges in the File menu, and then “Not Yet Printed”.") }
+        if leftAreUnprinted { return (title, "\(who) To print the other \(others), choose \(command) in the File menu, and then “Not Yet Printed”.") }
         return (title, "\(who) \(list(left)) \(left.count == 1 ? "wasn’t" : "weren’t"). To print the other \(others), select \(left.count == 1 ? "that record" : "those records") in the sidebar, "
-                + "choose Print Badges in the File menu, and then “Selected”.")
+                + "choose \(command) in the File menu, and then “Selected”.")
     }
 }
 

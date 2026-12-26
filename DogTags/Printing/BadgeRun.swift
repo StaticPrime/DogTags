@@ -89,6 +89,10 @@ nonisolated struct BadgeRun: Sendable {
         }
     }
 
+    /// Whether the people left out of a print are just those the next one calls Not Yet Printed: nobody else was left out of this one, and
+    /// none of them was printed before.
+    func areJustUnprinted(_ left: Set<RecordID>, besides sent: Set<RecordID>) -> Bool { Set(records(.unprinted).map(\.id)).subtracting(sent) == left }
+
     /// One person's badge, or the design itself.
     func badge(for record: BadgeRecord?) -> BadgeDesign {
         record.map { design.merged(with: $0, context: context) } ?? design

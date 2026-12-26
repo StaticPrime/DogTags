@@ -9,6 +9,8 @@ final class DoctorModel {
     struct Sighting {
         var host: PrinterHost
         var printers: [PrinterRegistry.Printer]
+        /// The ones DogTags can print to by itself, some of which are among `printers` too.
+        var direct: [DirectPrinter] = []
     }
 
     /// What's chosen in the list.
@@ -29,11 +31,15 @@ final class DoctorModel {
     @ObservationIgnored let actions: DoctorActions
     @ObservationIgnored private let catalog: PrinterCatalog
     @ObservationIgnored private let look: () async -> Sighting
+    /// Asks a printer DogTags prints to by itself how it is.
+    @ObservationIgnored private let ask: (DirectPrinter) async -> DirectHearing?
 
     /// Checks pass a catalog and printers of their own, and actions that do nothing.
-    init(catalog: PrinterCatalog = .standard, actions: DoctorActions = DoctorActions(), look: @escaping () async -> Sighting = DoctorModel.lookAtThisMac) {
+    init(catalog: PrinterCatalog = DirectReach.catalog, actions: DoctorActions = DoctorActions(), look: @escaping () async -> Sighting = DoctorModel.lookAtThisMac,
+         ask: @escaping (DirectPrinter) async -> DirectHearing? = DirectReach.ask) {
         self.catalog = catalog
         self.actions = actions
+        self.ask = ask
         self.look = look
     }
 
@@ -43,31 +49,50 @@ final class DoctorModel {
         await registry.refresh()
         // Someone else had it looking already: what that finds is as new.
         while registry.isLooking { try? await Task.sleep(for: .milliseconds(50)) }
-        return Sighting(host: registry.host, printers: registry.printers)
+        return Sighting(host: registry.host, printers: registry.printers, direct: DirectReach.finder.printers)
     }
 
     // MARK: Looking
 
-    /// Looks at the printers again. The list stays up meanwhile, and so does the choice.
+    /// Looks at the printers again. The list stays up meanwhile, and so does the choice. What a printer says of itself comes in once the
+    /// others are listed, since one that's asleep takes a while to answer.
     func check() async {
         guard !isLooking else { return }
         isLooking = true
+        defer { isLooking = false }
         let found = await look()
-        host = found.host
-        printers = Self.sorted(found.printers, on: found.host, catalog: catalog)
+        // What was heard last time stands until there's something newer.
+        list(found)
         if !isThere(choice) { choice = firstChoice }
         lastLooked = Date()
-        isLooking = false
+        heard = heard.filter { id, _ in found.direct.contains { $0.id == id } }
+        let asking = found.direct.map { printer in
+            Task {
+                guard let hearing = await ask(printer) ?? (DirectReach.isPrinting(to: printer) ? .said(DirectStatus(.busy)) : nil) else { return }
+                heard[printer.id] = hearing
+                list(found)
+            }
+        }
+        for asked in asking { await asked.value }
     }
 
-    private static func sorted(_ found: [PrinterRegistry.Printer], on host: PrinterHost, catalog: PrinterCatalog) -> [DoctorPrinter] {
+    /// What each printer DogTags prints to by itself has said, by its id.
+    @ObservationIgnored private var heard: [String: DirectHearing] = [:]
+
+    private func list(_ found: Sighting) {
+        host = found.host
+        let ways = DoctorPrinter.ways(to: found.printers, among: found.direct)
+        var all = found.printers.enumerated().map { place, printer in (printer: printer, direct: ways.found[place]) }
+        // Ones on the network, say, that macOS knows nothing of.
+        all += ways.others.map { (printer: DoctorPrinter.onlyDirect($0), direct: $0) }
         var count: [String: Int] = [:]
-        let all = found.map { printer in
+        let printers = all.map { printer, direct in
             count[printer.id, default: 0] += 1
             let number = count[printer.id]!
-            return DoctorPrinter(printer, id: number == 1 ? nil : "\(printer.id)#\(number)", on: host, catalog: catalog)
+            return DoctorPrinter(printer, id: number == 1 ? nil : "\(printer.id)#\(number)", on: found.host, catalog: catalog, direct: direct, heard: direct.flatMap { heard[$0.id] })
         }
-        return DoctorPrinter.Group.allCases.flatMap { group in all.filter { $0.group == group } }
+        let sorted = DoctorPrinter.Group.allCases.flatMap { group in printers.filter { $0.group == group } }
+        if sorted != self.printers { self.printers = sorted }
     }
 
     private func isThere(_ choice: Choice?) -> Bool {

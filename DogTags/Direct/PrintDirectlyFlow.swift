@@ -1,0 +1,374 @@
+import AppKit
+import DogTagsKit
+import SwiftUI
+
+/// Print Directly…, from its options to the last card: a badge's cards, or Printer Doctor's test card. Its screens are sheets on one window,
+/// one at a time. What was sent is noted in the badge's history as it goes, so that's right whatever stops the print.
+final class PrintDirectlyFlow {
+    /// The badge's window; nil for a test card, which is nobody's badge.
+    private let badgeWindow: BadgeWindowController?
+    private weak var window: NSWindow?
+    let model: PrintDirectlyModel
+    /// Looks at the signed codes again before each card is sent.
+    private let codes: SignedCodeWatch?
+    /// The screen showing, unless it's an alert.
+    private(set) var sheet: PhotoSheet?
+    /// What Add by Address… works on, while it's up.
+    private(set) var adding: AddPrinterModel?
+    /// The print under way.
+    private(set) var progress: DirectProgress?
+    /// Called once it's all over.
+    var finished: (() -> Void)?
+    private(set) var isOver = false
+    #if DEBUG
+    /// The last one opened, for checks.
+    private(set) static weak var latest: PrintDirectlyFlow?
+    #endif
+
+    /// Prints a badge's cards. With a `printer`, that one is picked to begin with.
+    init(window: BadgeWindowController, run: BadgeRun, sides: OutputSides? = nil, printer: DirectPrinter? = nil) {
+        badgeWindow = window
+        self.window = window.window
+        let model = PrintDirectlyModel(run: run, sides: sides, printer: printer)
+        self.model = model
+        codes = window.watchSignedCodes(in: run, for: .printing) { (run.records(model.choice), model.card.sides) }
+        #if DEBUG
+        Self.latest = self
+        #endif
+    }
+
+    /// Prints a card that shows what a printer can do.
+    init(testCardFor printer: DirectPrinter, on window: NSWindow) {
+        badgeWindow = nil
+        codes = nil
+        self.window = window
+        let choices = PrinterRegistry.shared.choices(forQueue: PrintDirectlyModel.queue(of: printer))
+        let run = BadgeRun(design: TestCardPrinting.design(for: printer.profile, choices: choices), assets: AssetStore())
+        model = PrintDirectlyModel(run: run, printer: printer) { TestCardPrinting.design(for: $0.profile, choices: $1) }
+        #if DEBUG
+        Self.latest = self
+        #endif
+    }
+
+    /// Whether there's still a window to show anything on. A closed one mustn't be shown a sheet: that would bring it back.
+    private var isOpen: Bool { !isOver && window != nil && badgeWindow?.isBadgeOpen != false }
+
+    private func show(_ title: String, isResizable: Bool = false, closed: (() -> Void)? = nil, @ViewBuilder _ content: @escaping () -> some View) {
+        guard isOpen, let window else { return end() }
+        let shown = PhotoSheet.present(on: window, title: title, cleanUp: { [weak self] in
+            // Closed with its window, and not by what comes next.
+            guard let self, sheet != nil else { return }
+            sheet = nil
+            if let closed { closed() } else { end() }
+        }) { _ in content() }
+        if isResizable { shown.window.styleMask.insert(.resizable) }
+        sheet = shown
+    }
+
+    private func closeSheet() {
+        let shown = sheet
+        sheet = nil
+        adding = nil
+        shown?.close()
+    }
+
+    /// Lets go of everything.
+    private func end() {
+        guard !isOver else { return }
+        isOver = true
+        closeSheet()
+        model.close()
+        finished?()
+    }
+
+    // MARK: Screens
+
+    func showOptions() {
+        closeSheet()
+        model.open()
+        show(model.isTestCard ? "Print Test Card Directly" : "Print Directly", isResizable: true) { [self] in PrintDirectlySheet(model: model, flow: self) }
+        guard let window, let sheet = sheet?.window, let content = sheet.contentView else { return }
+        // On a small window, no taller than it is.
+        let room = window.contentLayoutRect.height - 20, size = content.frame.size
+        if size.height > room { sheet.setContentSize(NSSize(width: size.width, height: max(room, 400))) }
+    }
+
+    func cancel() {
+        model.remember()
+        end()
+    }
+
+    func addPrinter() {
+        let adding = AddPrinterModel(catalog: DirectReach.catalog)
+        closeSheet()
+        self.adding = adding
+        show("Add a Printer") { [self] in
+            AddPrinterSheet(model: adding, add: {
+                guard let printer = adding.add(to: self.model.finder) else { return }
+                self.model.pick(printer.id)
+                self.showOptions()
+            }, cancel: showOptions)
+        }
+    }
+
+    func openDoctor() {
+        end()
+        NSApp.sendAction(#selector(AppDelegate.showPrinterDoctor(_:)), to: nil, from: nil)
+    }
+
+    // MARK: Before printing
+
+    /// Shows who would print wrong, from the note in the options.
+    func showProblems() {
+        // They can be printed from there, or one of them shown.
+        model.remember()
+        guard let badgeWindow else { return }
+        Task {
+            closeSheet()
+            await badgeWindow.printWaitForSheets()
+            guard isOpen, let window, let people = model.peopleWithProblems, !people.isEmpty else { return showOptions() }
+            switch await ProblemsSheet.ask(on: window, people: people, total: model.badgeCount) {
+            case .goOn: await printCards()
+            case .cancel: showOptions()
+            case let .show(person):
+                end()
+                badgeWindow.showProblems(of: person)
+            }
+        }
+    }
+
+    func print() {
+        guard model.canPrint else { return NSSound.beep() }
+        model.remember()
+        closeSheet()
+        Task {
+            await window?.waitForSheets()
+            if let badgeWindow, let codes {
+                // What was found while the options were up can be from before a key went.
+                let problems = codes.hasLostAKey ? ProblemCheck(run: model.run, printing: model.problems.printing) : model.problems
+                codes.startAgain()
+                switch await badgeWindow.askAboutProblems(of: model.run.records(model.choice), on: model.card.sides, found: problems) {
+                case .goOn: break
+                case .cancel: return showOptions()
+                case .show: return end()
+                }
+            }
+            await printCards()
+        }
+    }
+
+    // MARK: Printing
+
+    /// Sends the cards, unless a key has gone since their codes were looked at and they're not to print without it.
+    private func printCards() async {
+        await window?.waitForSheets()
+        switch await codes?.check() ?? .goOn {
+        case .goOn: break
+        case .cancel: return showOptions()
+        case .show: return end()
+        }
+        guard isOpen, let printer = model.printer, let maker = model.maker else { return showOptions() }
+        model.watch.stop()
+        guard await DirectReach.take(printer) else {
+            await say("DogTags is already printing to the \(printer.name).", "Wait until that print is over, or choose another printer.")
+            return showOptions()
+        }
+        // The Mac sleeping would leave a print half done.
+        let activity = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .idleSystemSleepDisabled], reason: "Printing badges")
+        let job = DirectJob(model: model, document: badgeWindow?.badgeDocument)
+        let outcome = await send(job, to: printer, with: maker)
+        ProcessInfo.processInfo.endActivity(activity)
+        DirectReach.giveBack(printer)
+        if !NSApp.isActive { NSApp.requestUserAttention(.informationalRequest) }
+        switch outcome {
+        case let .unreached(why):
+            await say("DogTags couldn’t reach the \(printer.name).", why)
+            showOptions()
+        case .canceled where !job.hasSent && job.cutShort == nil:
+            showOptions()
+        case .canceled, .failed, .done:
+            if let words = job.words(for: outcome) { await say(words.title, words.detail) }
+            end()
+        }
+    }
+
+    /// Sends one pass after another, and has the cards turned over in between.
+    private func send(_ job: DirectJob, to printer: DirectPrinter, with maker: DirectCardMaker) async -> DirectPrinting.Outcome {
+        var outcome = DirectPrinting.Outcome.done
+        for (number, sides) in job.passes.enumerated() {
+            var places = Array(0..<job.cardCount)
+            if number > 0 {
+                guard let isReversed = await askForBacks(job, on: printer) else { return .canceled }
+                if isReversed { places.reverse() }
+            }
+            let progress = DirectProgress(title: job.title(of: sides), printer: printer.name, total: places.count * job.copies)
+            self.progress = progress
+            let printing = DirectPrinting(progress, to: printer, maker: maker, records: job.records, names: job.names, copies: job.copies, finder: model.finder,
+                                          codes: codes, askAboutCodes: { await self.askAboutCodes(progress) }, cardSent: { job.cardSent(sides) })
+            job.printing = printing
+            show(progress)
+            outcome = await printing.run(places, sides: sides, waiting: number > 0)
+            job.passEnded(sides)
+            self.progress = nil
+            closeSheet()
+            await window?.waitForSheets()
+            guard outcome == .done else { return outcome }
+        }
+        return outcome
+    }
+
+    private func show(_ progress: DirectProgress) {
+        guard isOpen else { return }
+        show(progress.title, closed: { progress.stop() }) { DirectProgressSheet(progress: progress) }
+    }
+
+    /// Asks what to do about a key that's gone in the middle of a print, in place of its progress.
+    private func askAboutCodes(_ progress: DirectProgress) async -> Bool {
+        closeSheet()
+        await window?.waitForSheets()
+        guard await codes?.check() ?? .goOn == .goOn else { return false }
+        await window?.waitForSheets()
+        show(progress)
+        return true
+    }
+
+    /// Says how to turn the cards over, once their fronts have printed: whether the last card goes first. Nil when the backs aren't to print.
+    private func askForBacks(_ job: DirectJob, on printer: DirectPrinter) async -> Bool? {
+        guard isOpen, let window, await window.isReadyForSheet() else { return nil }
+        let queue = PrintDirectlyModel.queue(of: printer)
+        let turning = TurnCardsModel(count: job.cardCount * job.copies, first: job.names.first, last: job.names.last, isOneBadge: job.cardCount == 1,
+                                     lastCardFirst: BackOrder.lastCardFirst(forQueue: queue))
+        guard await TurnCardsSheet.ask(turning, on: window) else { return nil }
+        BackOrder.set(lastCardFirst: turning.lastCardFirst, forQueue: queue)
+        return turning.lastCardFirst
+    }
+
+    private func say(_ title: String, _ detail: String) async {
+        guard isOpen, let window, await window.isReadyForSheet() else { return }
+        let alert = NSAlert()
+        alert.messageText = title
+        alert.informativeText = detail
+        await alert.beginSheetModal(for: window)
+        await window.waitForSheets()
+    }
+}
+
+/// One direct print, as it was when it began: whose cards, on which sides, and what has been sent of them, for the badge's history.
+final class DirectJob {
+    let run: BadgeRun
+    let records: [BadgeRecord]
+    let names: [String]
+    let sides: [SideKind]
+    /// The sides that print together, a pass at a time.
+    let passes: [[SideKind]]
+    let copies: Int
+    let isTestCard: Bool
+    /// How many different cards there are: one for a card that's nobody's.
+    var cardCount: Int { max(records.count, 1) }
+
+    private weak var document: BadgeDocument?
+    private let printerName: String
+    /// The pass under way, or the last one.
+    var printing: DirectPrinting?
+    /// How many copies of each card's sides have been sent, by its place.
+    private var sent: [SideKind: [Int: Int]] = [:]
+    private var doubtful: Set<Int> = []
+    private(set) var cutShort: Int?
+    private var noted: [PrintJob] = []
+    private var sinceNoted = 0, sentCount = 0
+
+    init(model: PrintDirectlyModel, document: BadgeDocument?) {
+        run = model.run
+        records = run.records(model.choice)
+        let people = Dictionary(run.people(records).map { ($0.id, $0.name) }) { first, _ in first }
+        names = records.map { people[$0.id] ?? "" }
+        sides = model.card.sides
+        passes = model.passes
+        copies = model.copies
+        isTestCard = model.isTestCard
+        printerName = model.printer?.name ?? ""
+        self.document = document
+    }
+
+    var hasSent: Bool { sentCount > 0 }
+
+    func title(of pass: [SideKind]) -> String {
+        let count = cardCount * copies, number = count.formatted()
+        guard passes.count > 1 else { return count == 1 ? "Printing 1 Card" : "Printing \(number) Cards" }
+        return pass == [.back] ? (count == 1 ? "Printing the Back" : "Printing \(number) Backs") : count == 1 ? "Printing the Front" : "Printing \(number) Fronts"
+    }
+
+    // MARK: The history
+
+    /// Notes what's been sent now and then, so a long print is in the history even if the Mac goes off.
+    func cardSent(_ pass: [SideKind]) {
+        sentCount += 1
+        sinceNoted += 1
+        guard sinceNoted >= max(25, sentCount / 20) else { return }
+        take(pass)
+        keepNote()
+    }
+
+    func passEnded(_ pass: [SideKind]) {
+        take(pass)
+        doubtful.formUnion(printing?.doubtful ?? [])
+        cutShort = printing?.cutShort
+        keepNote()
+    }
+
+    private func take(_ pass: [SideKind]) {
+        guard let printing else { return }
+        // A back that has nothing on it is done with its front.
+        let done = passes.count == 1 ? sides : pass
+        for side in done { sent[side] = printing.sent }
+    }
+
+    private func keepNote() {
+        sinceNoted = 0
+        guard !records.isEmpty, let document, hasSent else { return }
+        let pages = BadgePages(records: records, sides: sides)
+        var byCopies: [Int: IndexSet] = [:]
+        for (index, side) in sides.enumerated() {
+            for (place, count) in sent[side] ?? [:] { byCopies[count, default: IndexSet()].insert(place * sides.count + index + 1) }
+        }
+        var jobs: [PrintJob] = []
+        // The one whose copies were cut short is noted with how many there are of it.
+        let earlier = noted, date = earlier.first?.date ?? Date()
+        for (index, count) in byCopies.keys.sorted().enumerated() {
+            let print = SentPrint(pages.sent(on: byCopies[count] ?? []), printer: printerName, copies: count)
+            jobs += PrintRecorder.note(print, of: run, in: document, at: date, inPlaceOf: index == 0 ? earlier : [])
+        }
+        noted = jobs
+    }
+
+    // MARK: What to say at the end
+
+    /// How far it came, when that isn't to the end or some of it may not have come out right; nil when there's nothing to say.
+    func words(for outcome: DirectPrinting.Outcome) -> (title: String, detail: String)? {
+        if outcome == .done {
+            guard let look = look(at: doubtful) else { return nil }
+            return ("Every card was sent to the printer.", look)
+        }
+        var failedAt: String?, why: String?
+        if case let .failed(place, words) = outcome { (failedAt, why) = (names.indices.contains(place) ? names[place] : "", words) }
+        func isSent(_ place: Int) -> Bool { sent.values.contains { $0[place] != nil } }
+        let done = (0..<cardCount).filter(isSent), left = (0..<cardCount).filter { !isSent($0) }
+        func name(_ place: Int) -> String { names.indices.contains(place) ? names[place] : "" }
+        func ids(_ places: [Int]) -> Set<RecordID> { Set(places.filter(records.indices.contains).map { records[$0].id }) }
+        let hasBacksLeft = passes.count > 1 && !done.isEmpty && (sent[.back]?.count ?? 0) < done.count
+        var words = CardPrintFlow.words(sent: done.map(name), left: left.map(name), failedAt: failedAt, backsLeft: hasBacksLeft,
+                                        leftAreUnprinted: run.areJustUnprinted(ids(left), besides: ids(done)), why: why, command: "Print Directly")
+        if isTestCard, failedAt != nil { words.title = "The test card couldn’t be printed." }
+        if let look = look(at: doubtful.union(cutShort.map { [$0] } ?? [])) { words.detail += "\n\n" + look }
+        return words
+    }
+
+    /// Whose cards to look at, since the printer stopped while they were in it.
+    private func look(at places: Set<Int>) -> String? {
+        guard !places.isEmpty else { return nil }
+        let names = places.sorted().compactMap { self.names.indices.contains($0) ? self.names[$0] : nil }.filter { !$0.isEmpty }
+        guard !names.isEmpty else { return "Look at the card before you use it: it may not have come out right." }
+        let whose = names.count == 1 ? "\(names[0])’s card before you use it: it" : "the cards of \(CardPrintFlow.list(names)) before you use them: they"
+        return "Look at \(whose) may not have come out right. Print History can print \(names.count == 1 ? "it" : "them") again."
+    }
+}

@@ -38,7 +38,7 @@ extension DoctorPrinter {
             facts.append(DoctorFact("Edges", "Prints to the edge of the card"))
         }
         // Until there's a driver, nothing can be said of what goes through it.
-        if model.kind == .card, report.description != nil { facts.append(DoctorFact("Magnetic stripe", stripe)) }
+        if model.kind == .card, report.description != nil || direct != nil { facts.append(DoctorFact("Magnetic stripe", stripe)) }
         return facts
     }
 
@@ -63,7 +63,11 @@ extension DoctorPrinter {
 
     /// Whether DogTags can write a magnetic stripe with it, said the way the Magnetic Stripe sheet does.
     private var stripe: String {
-        guard let writer = StripeWriter(name: name, profile: profile) else { return "DogTags can’t write it with this driver" }
+        guard let writer = StripeWriter(name: name, profile: profile) else {
+            let others = profile.isDirect ? nil : direct.flatMap { StripeWriter(name: name, profile: $0.profile) }
+            return others == nil ? "DogTags can’t write it with this \(profile.isDirect ? "printer" : "driver")"
+                : "DogTags can write it with Print Directly, if there’s a stripe encoder in the printer"
+        }
         let tracks = writer.tracks.map { "\($0.rawValue)" }.formatted(.list(type: .and).locale(Locale(identifier: "en_US")))
         let what = writer.tracks.count == StripeTrack.allCases.count ? "it" : "\(writer.tracks.count == 1 ? "track" : "tracks") \(tracks)"
         return "DogTags can write \(what) as each card prints, if there’s a stripe encoder in the printer"
@@ -94,6 +98,7 @@ extension DoctorPrinter {
 
     /// How sure DogTags is of what it says a printer can do; nil when it only repeats the driver.
     var evidence: String? {
+        // What DogTags' own driver does is said, and that it's untried, with what was found.
         guard let match = profile.match, let model = match.model else { return nil }
         let known = [model.evidence, match.driver?.evidence].compactMap { $0 }
         if known.contains(.guide) { return "From \(match.maker.name)’s own guides. None of this has been checked with the printer itself." }
@@ -130,6 +135,13 @@ extension DoctorPrinter {
     /// The driver's name, version, programs and what they run on, for the details.
     func driverDetails(on host: PrinterHost) -> [DoctorFact] {
         var facts: [DoctorFact] = []
+        if let direct {
+            let status = report.direct?.status
+            facts.append(DoctorFact("Print Directly", "DogTags’ own driver, \(Self.words(for: direct.way))"))
+            if let ribbon = status.flatMap(DirectWords.ribbon) { facts.append(DoctorFact(Self.ribbonTitle, String(ribbon.prefix(80)))) }
+            if let firmware = status?.firmware, !firmware.isEmpty { facts.append(DoctorFact(Self.firmwareTitle, String(firmware.prefix(40)))) }
+        }
+        if profile.isDirect { return facts }
         // What the catalog says is of the maker's driver, not of another that's in its place.
         let known = has("driver.other") || has("driver.generic") ? nil : profile.match?.driver
         if let description = report.description {
@@ -151,6 +163,18 @@ extension DoctorPrinter {
         if let connection { facts.append(DoctorFact("Connection", connection)) }
         if !report.reasons.isEmpty { facts.append(DoctorFact(Self.reasonsTitle, report.reasons.prefix(12).map { String($0.prefix(80)) })) }
         return facts
+    }
+
+    /// What a printer says of itself.
+    static let ribbonTitle = "Ribbon in it", firmwareTitle = "Firmware"
+
+    /// How DogTags gets to a printer by itself, without its address.
+    private static func words(for way: DirectPrinter.Way) -> String {
+        switch way {
+        case .usb: "over USB"
+        case .address, .announced: "over the network"
+        case .queue: "through the printer macOS has for it"
+        }
     }
 
     /// The macOS versions a driver's maker lists.

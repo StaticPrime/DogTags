@@ -52,11 +52,16 @@ final class CardPrinterModel {
     @ObservationIgnored private var advisedOn: AdviceKey?
     /// The options last put into the settings.
     @ObservationIgnored private var put = SentOptions()
+    /// Goes up when whose badges print, or which sides, changes: `pages` can't be watched itself.
+    private var pagesRevision = 0
 
     init(run: BadgeRun, pages: BadgePrintChoices) {
         self.run = run
         self.pages = pages
-        pages.pagesChanged = { [weak self] in self?.apply() }
+        pages.pagesChanged = { [weak self] in
+            self?.pagesRevision += 1
+            self?.apply()
+        }
     }
 
     // MARK: Following the panel
@@ -215,7 +220,10 @@ final class CardPrinterModel {
     /// Whether to ask if the printer turns cards over: for two sides, or for a test card, which has two only if it does.
     var asksAboutTurning: Bool { printer?.profile.mayPrintBothSides == true && (sides.count > 1 || redesign != nil) }
 
-    var sides: [SideKind] { pages.sides.sides(of: run.design) }
+    var sides: [SideKind] {
+        _ = pagesRevision
+        return pages.sides.sides(of: run.design)
+    }
 
     var way: Sides {
         guard sides.count > 1 else { return .one }
@@ -284,8 +292,16 @@ final class CardPrinterModel {
 
     /// Whether any card of this print gets a stripe. The design alone has only its fields' names, which a stripe can't hold.
     var writesStripe: Bool {
+        _ = pagesRevision
         guard !stripeTracks.isEmpty, printsBesideStripe else { return false }
         return run.count(pages.badges) > 0 && (pages.badges != .design || stripe(of: run.design) != nil)
+    }
+
+    /// Why nothing is written on a stripe the printer could write; nil when it is, or there's nothing to write.
+    var noStripeReason: String? {
+        guard !writesStripe, !stripeTracks.isEmpty else { return nil }
+        return printsBesideStripe ? "Nothing is written on the magnetic stripe when the design prints with no one’s details."
+            : "Nothing is written on the magnetic stripe when only the side it’s on prints, because printers write it from the other side."
     }
 
     // MARK: What to know

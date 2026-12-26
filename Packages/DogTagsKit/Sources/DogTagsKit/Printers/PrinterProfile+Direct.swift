@@ -23,15 +23,6 @@ extension PrinterProfile {
         isDirect ? match?.model?.direct?.writesStripe == true : setting(track.role) != nil
     }
 
-    /// What to choose for a print of some sides, for a driver that's given sides and not options: a back printed by itself is what the
-    /// printer takes for a front, and gets the back's own clear coat there.
-    public func choices(_ choices: PrinterChoices, for sides: [SideKind]) -> PrinterChoices {
-        guard !sides.contains(.front), sides.contains(.back), setting(.frontCoat) != nil, setting(.backCoat) != nil else { return choices }
-        var choices = choices
-        choices[.frontCoat] = coatOfBackAlone(in: choices)?.id
-        return choices
-    }
-
     /// That nobody has seen a card printed this way, for a driver of DogTags' own; nil once somebody has.
     public var untried: String? { isDirect ? match?.model?.untried : nil }
 }

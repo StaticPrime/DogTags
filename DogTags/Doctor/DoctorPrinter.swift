@@ -26,15 +26,27 @@ struct DoctorPrinter: Identifiable, Equatable {
     let printer: PrinterRegistry.Printer
     /// What there is to say, worst first.
     let findings: [PrinterFinding]
+    /// The way DogTags has to print to it by itself; nil when it has none.
+    let direct: DirectPrinter?
 
     var name: String { printer.name }
     var report: PrinterReport { printer.report }
     var profile: PrinterProfile { printer.profile }
     var model: PrinterModel? { profile.match?.model }
 
-    /// - Parameter id: One no other printer in the list has: two of a kind that are only plugged in go by one name.
-    init(_ printer: PrinterRegistry.Printer, id: String? = nil, on host: PrinterHost, catalog: PrinterCatalog) {
+    /// - Parameters:
+    ///   - id: One no other printer in the list has: two of a kind that are only plugged in go by one name.
+    ///   - heard: What it said of itself, when DogTags prints to it by itself.
+    init(_ printer: PrinterRegistry.Printer, id: String? = nil, on host: PrinterHost, catalog: PrinterCatalog, direct: DirectPrinter? = nil, heard: DirectHearing? = nil) {
         self.id = id ?? printer.id
+        self.direct = direct
+        var printer = printer
+        if let direct {
+            var report = printer.report
+            report.direct = Self.report(of: direct, heard)
+            // With no driver of its maker's on this Mac, DogTags' own is all it can be printed to with.
+            printer = .init(report: report, profile: report.queue == nil ? direct.profile : printer.profile)
+        }
         self.printer = printer
         // What the print panel goes by, when it knows the printer, so the two agree.
         if let match = printer.profile.match, match.model != nil {
@@ -44,13 +56,15 @@ struct DoctorPrinter: Identifiable, Equatable {
         }
     }
 
-    /// What was last chosen for it in the print panel.
-    var choices: PrinterChoices { report.queue.map { PrinterRegistry.shared.choices(forQueue: $0) } ?? PrinterChoices() }
+    /// What was last chosen for it in the print panel, or in Print Directly for one that macOS doesn't have.
+    var choices: PrinterChoices {
+        (report.queue ?? direct.map(PrintDirectlyModel.queue)).map { PrinterRegistry.shared.choices(forQueue: $0) } ?? PrinterChoices()
+    }
 
     // MARK: What kind it is
 
     var group: Group {
-        if report.queue == nil { return .notAdded }
+        if report.queue == nil, direct == nil { return .notAdded }
         return isCardPrinter ? .cards : .others
     }
 
@@ -86,7 +100,11 @@ struct DoctorPrinter: Identifiable, Equatable {
     // MARK: In a word or two
 
     var status: Status {
-        guard let worst = findings.first(where: { $0.severity >= .warning }) else { return Status(words: "Ready", severity: .good) }
+        guard let worst = findings.first(where: { $0.severity >= .warning }) else {
+            if has("direct.busy") { return Status(words: "Busy", severity: .good) }
+            // One that macOS doesn't have is only called ready when it says so itself.
+            return Status(words: report.queue != nil || has("ready") ? "Ready" : direct == nil ? "Plugged in" : "Found", severity: .good)
+        }
         return Status(words: Self.words(for: worst, isCardPrinter: isCardPrinter || group == .notAdded), severity: worst.severity)
     }
 
@@ -113,6 +131,10 @@ struct DoctorPrinter: Identifiable, Equatable {
         case "output.full": return "Output full"
         case "ribbon.missing": return isCardPrinter ? "No ribbon" : "No ink"
         case "ribbon.empty": return isCardPrinter ? "Out of ribbon" : "Out of ink"
+        case "ribbon.low": return "Running low"
+        case "ribbon.wrong": return "Wrong ribbon"
+        case "stripe.notWritten": return "Stripe not written"
+        case "direct.unreached": return "Not reached"
         default: return isProblem ? "Has a problem" : "Needs attention"
         }
     }
@@ -130,6 +152,55 @@ struct DoctorPrinter: Identifiable, Equatable {
         if isScanner { return "scanner" }
         if group == .notAdded { return "cable.connector" }
         return isCardPrinter ? "person.text.rectangle" : "printer"
+    }
+}
+
+// MARK: - Printers DogTags prints to by itself
+
+extension DoctorPrinter {
+    /// The way DogTags has to each printer macOS knows of, by its place among them, and the printers macOS doesn't know of.
+    ///
+    /// A printer can be found in several ways. The one it can answer by goes first.
+    static func ways(to printers: [PrinterRegistry.Printer], among direct: [DirectPrinter]) -> (found: [Int: DirectPrinter], others: [DirectPrinter]) {
+        var found: [Int: DirectPrinter] = [:], others: [DirectPrinter] = []
+        func isQueue(_ way: DirectPrinter.Way) -> Bool { if case .queue = way { true } else { false } }
+        for way in direct.filter({ !isQueue($0.way) }) + direct.filter({ isQueue($0.way) }) {
+            let same = printers.indices.filter { isSame(printers[$0], as: way) }
+            if let place = same.first(where: { found[$0] == nil }) {
+                found[place] = way
+            } else if same.isEmpty, !isQueue(way.way) {
+                others.append(way)
+            }
+        }
+        return (found, others)
+    }
+
+    private static func isSame(_ printer: PrinterRegistry.Printer, as direct: DirectPrinter) -> Bool {
+        if case let .queue(queue) = direct.way { return printer.report.queue == queue }
+        guard let match = printer.profile.match, let own = direct.profile.match, match.maker.id == own.maker.id, let model = match.model, model.id == own.model?.id else { return false }
+        let address = printer.report.address.map { $0.removingPercentEncoding ?? $0 }?.lowercased() ?? "", scheme = address.prefix { $0 != ":" }
+        return switch direct.way {
+        case .usb: printer.report.queue == nil || scheme == "usb"
+        case let .address(host, _): !host.isEmpty && URLComponents(string: address)?.host == host.lowercased()
+        case let .announced(name, _, _): !name.isEmpty && scheme == "dnssd" && address.contains(name.lowercased())
+        case .queue: false
+        }
+    }
+
+    /// A printer only DogTags knows of, as the registry would have it.
+    static func onlyDirect(_ direct: DirectPrinter) -> PrinterRegistry.Printer {
+        let match = direct.profile.match
+        return .init(report: PrinterReport(name: direct.name, identity: PrinterIdentity(manufacturer: match?.maker.name, model: match?.model?.name ?? direct.name)), profile: direct.profile)
+    }
+
+    fileprivate static func report(of direct: DirectPrinter, _ heard: DirectHearing?) -> PrinterReport.Direct {
+        let isQueue = if case .queue = direct.way { true } else { false }
+        return switch heard {
+        case nil: .init(hearsAnswers: !isQueue)
+        case .onlySends: .init(hearsAnswers: false)
+        case let .said(status): .init(hearsAnswers: true, status: status)
+        case let .unreached(why): .init(hearsAnswers: !isQueue, trouble: why)
+        }
     }
 }
 

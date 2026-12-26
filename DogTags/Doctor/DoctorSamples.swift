@@ -14,6 +14,11 @@ enum DoctorSamples {
         let status: String
         let printer: PrinterRegistry.Printer
         var host = DoctorSamples.host
+        /// The way DogTags has to print to it by itself, and what it said of itself.
+        var direct: DirectPrinter?
+        var heard: DirectHearing?
+
+        var sighting: DoctorModel.Sighting { .init(host: host, printers: [printer], direct: direct.map { [$0] } ?? []) }
     }
 
     static let host = PrinterHost(system: [27, 3], hasRosetta: true)
@@ -44,6 +49,22 @@ enum DoctorSamples {
     }
 
     static let catalog = PrinterCatalog(makers: [match().maker])
+
+    /// The same printer, once DogTags has a driver of its own for it. `notes` are that driver's.
+    static func directMatch(notes: [String] = [], driver: PrinterDriver? = driver()) -> CatalogMatch {
+        var match = match(driver: driver) { $0.direct = DirectSupport(driver: DirectLanguage.evolis.rawValue, writesStripe: true) }
+        match.maker.direct = DirectSamples.maker.direct.map { own in
+            var own = own
+            own.notes = notes
+            return own
+        }
+        return match
+    }
+
+    /// The way to it.
+    static func direct(_ match: CatalogMatch = directMatch(), _ way: DirectPrinter.Way = .usb(7)) -> DirectPrinter {
+        DirectPrinter(id: "acme:badger", name: "Acme Badger 5", profile: PrinterProfile.direct(match.model!, of: match.maker)!, way: way)
+    }
 
     static func description() -> PrinterDescription {
         var description = PrinterDescription()
@@ -151,6 +172,10 @@ enum DoctorSamples {
         func reason(_ name: String, _ reason: String, _ id: String, _ status: String) -> Case {
             Case(name: name, findings: [id], status: status, printer: printer { $0.reasons = [reason] })
         }
+        /// One DogTags prints to by itself, plugged in and nothing more.
+        func direct(_ name: String, _ heard: DirectHearing?, _ findings: [String], _ status: String) -> Case {
+            Case(name: "direct, \(name)", findings: findings, status: status, printer: plugged(match: directMatch()), direct: self.direct(), heard: heard)
+        }
         return [
             Case(name: "ready", findings: ["ready"], status: "Ready", printer: printer()),
             Case(name: "notes", findings: ["driver.note.1", "model.note.1", "ready"], status: "Ready",
@@ -216,6 +241,27 @@ enum DoctorSamples {
                      report.architectures[raster] = Set(intel)
                      for file in description().files { report.access[file] = .unreadable }
                  }),
+            // Printed to by DogTags itself
+            direct("ready", .said(DirectStatus(.ready, ribbon: "Color ribbon (YMCKO)", cardsLeft: 120, firmware: "1.4")), ["driver.others", "direct.able", "ready"], "Ready"),
+            direct("not asked yet", nil, ["driver.others", "direct.able"], "Found"),
+            direct("busy", .said(DirectStatus(.busy)), ["driver.others", "direct.busy", "direct.able"], "Busy"),
+            direct("says nothing", .said(DirectStatus()), ["driver.others", "direct.silent", "direct.able"], "Found"),
+            direct("not reached", .unreached("Nothing answers there. Check that it’s turned on."), ["direct.unreached", "driver.others", "direct.able"], "Not reached"),
+            direct("low ribbon", .said(DirectStatus(.ready, ribbon: "Color ribbon (YMCKO)", cardsLeft: 9)), ["ribbon.low", "driver.others", "direct.able", "ready"], "Running low"),
+            direct("wrong ribbon", .said(DirectStatus(.stopped([.wrongRibbon]))), ["ribbon.wrong", "driver.others", "direct.able"], "Wrong ribbon"),
+            direct("stripe not written", .said(DirectStatus(.stopped([.stripeNotWritten]))), ["stripe.notWritten", "driver.others", "direct.able"], "Stripe not written"),
+            direct("too hot", .said(DirectStatus(.stopped([.headTooHot]))), ["driver.others", "cooling", "direct.able"], "Found"),
+            Case(name: "direct, with a note", findings: ["direct.note.1", "driver.others", "direct.able"], status: "Found", printer: plugged(match: directMatch(notes: ["It holds a card back until the next one comes."])),
+                 direct: self.direct(directMatch(notes: ["It holds a card back until the next one comes."]))),
+            Case(name: "direct, no driver for the Mac", findings: ["driver.others", "direct.able"], status: "Found", printer: plugged(match: directMatch(driver: nil)), direct: self.direct(directMatch(driver: nil))),
+            Case(name: "direct, driver installed", findings: ["driver.others", "direct.able"], status: "Found", printer: plugged(match: directMatch(), hasDriver: true), direct: self.direct()),
+            Case(name: "direct, only plugged in", findings: ["driver.others", "direct.able"], status: "Plugged in", printer: plugged(match: directMatch())),
+            // Set up in macOS as well.
+            Case(name: "direct and set up", findings: ["direct.able", "ready"], status: "Ready", printer: printer(match: directMatch()), direct: self.direct(), heard: .said(DirectStatus(.ready))),
+            Case(name: "direct and set up, not reached", findings: ["direct.unreached", "direct.able", "ready"], status: "Ready", printer: printer(match: directMatch()), direct: self.direct(),
+                 heard: .unreached("The printer is in use.")),
+            Case(name: "direct through macOS", findings: ["direct.silent", "direct.able", "ready"], status: "Ready", printer: printer(match: directMatch()),
+                 direct: self.direct(directMatch(), .queue("Acme_Badger_5")), heard: .onlySends),
             Case(name: "office", findings: ["model.unknown", "ready"], status: "Ready", printer: office()),
             Case(name: "office without paper", findings: ["cards.empty", "model.unknown"], status: "Out of paper", printer: office { $0.reasons = ["media-empty-error"] }),
         ]
@@ -234,11 +280,14 @@ enum DoctorSamples {
 
     /// Notes what Printer Doctor would have opened, copied or printed.
     final class Notes {
-        var opened: [URL] = [], copied: [String] = [], printed: [String] = [], saved: [String] = []
+        var opened: [URL] = [], copied: [String] = [], printed: [String] = [], saved: [String] = [], direct: [String] = []
+        /// Whether there's a badge to print.
+        var hasBadge = true
 
         var actions: DoctorActions {
             DoctorActions(open: { self.opened.append($0) }, copy: { self.copied.append($0) }, printTestCard: { printer, _ in self.printed.append(printer.name) },
-                          saveTestCard: { printer, _ in self.saved.append(printer.name) })
+                          saveTestCard: { printer, _ in self.saved.append(printer.name) }, hasBadge: { self.hasBadge }, printDirectly: { self.direct.append("badge on \($0.name)") },
+                          printTestCardDirectly: { printer, _ in self.direct.append("test card on \(printer.name)") })
         }
     }
 }

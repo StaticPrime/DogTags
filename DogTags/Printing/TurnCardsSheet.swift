@@ -1,3 +1,4 @@
+import AppKit
 import DogTagsKit
 import Observation
 import SwiftUI
@@ -79,5 +80,40 @@ struct TurnCardsSheet: View {
         }
         .padding(20)
         .frame(width: 460)
+    }
+
+    /// Asks on `window`, and answers once the sheet has gone: whether the backs are to print.
+    static func ask(_ model: TurnCardsModel, on window: NSWindow) async -> Bool {
+        let isGoingOn: Bool = await withCheckedContinuation { done in
+            var answer = false
+            PhotoSheet.present(on: window, title: "Turn the Cards Over", cleanUp: { done.resume(returning: answer) }) { close in
+                TurnCardsSheet(model: model) {
+                    answer = $0
+                    close()
+                }
+            }
+        }
+        await window.waitForSheets()
+        return isGoingOn
+    }
+}
+
+extension NSWindow {
+    /// Waits for a sheet that's closing to go, so the next one can be shown.
+    func waitForSheets() async {
+        for _ in 0..<200 where attachedSheet != nil { try? await Task.sleep(for: .milliseconds(10)) }
+    }
+
+    /// Waits until a sheet can be seen on it; false when it's been closed. One that's in the Dock is brought back, and while DogTags is
+    /// hidden it waits: whoever is printing has cards waiting too.
+    func isReadyForSheet() async -> Bool {
+        if NSApp.isHidden { NSApp.requestUserAttention(.informationalRequest) }
+        while NSApp.isHidden { try? await Task.sleep(for: .milliseconds(100)) }
+        await waitForSheets()
+        if isMiniaturized {
+            deminiaturize(nil)
+            for _ in 0..<200 where !isVisible { try? await Task.sleep(for: .milliseconds(10)) }
+        }
+        return isVisible
     }
 }

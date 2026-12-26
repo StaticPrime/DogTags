@@ -84,11 +84,21 @@ final class PrinterRegistry {
 
     // MARK: The printer previewed
 
+    /// The printers the preview can picture: this Mac's, and after them the ones DogTags prints to by itself, under a name that says so.
+    var previewPrinters: [Printer] {
+        printers + DirectReach.finder.printers.map { direct in
+            var report = PrinterReport(name: "\(direct.name) (Print Directly)", identity: PrinterIdentity(model: direct.name)), profile = direct.profile
+            report.queue = PrintDirectlyModel.queue(of: direct)
+            profile.name = report.name
+            return Printer(report: report, profile: profile)
+        }
+    }
+
     /// The queue the preview as printed pictures: the one chosen for it, else the first card printer, else none.
     var previewQueue: String? {
         get {
             _ = choicesRevision
-            let cards = printers.filter { $0.profile.isCardPrinter && $0.report.queue != nil }
+            let cards = previewPrinters.filter { $0.profile.isCardPrinter && $0.report.queue != nil }
             if let kept = store.string(forKey: Self.previewKey), cards.contains(where: { $0.id == kept }) { return kept }
             return cards.first?.id
         }
