@@ -8,8 +8,8 @@ import Network
 /// network on this Mac's own ports. It prints a line for anything wrong, then `DTDevicesCheck: n of m checks, passed`, and exits 1 if any
 /// failed. `-DTDevicesOnly usb,list` runs only some.
 ///
-/// The network's part needs `virtual-card-printer --language evolis --trouble all --port 9310` running, and `-DTDevicesPort 9310`:
-/// `Tools/check-devices.sh` sees to both. Without them it's left out, and the last line but one says so.
+/// The network's part needs `virtual-card-printer --language evolis --trouble all --port 9310` running, two more for whole cards after its
+/// ports, and `-DTDevicesPort 9310`: `Tools/check-devices.sh` sees to all of it. Without them it's left out, and the last line but one says so.
 ///
 /// No device is opened, no queue is given anything, nothing is looked for on the network, and nothing past this Mac is connected to.
 enum DevicesCheck {
@@ -25,7 +25,7 @@ enum DevicesCheck {
             Task {
                 await counter.run([("usb", checkUSB), ("trouble", checkUSBTrouble), ("answers", checkAnswers), ("queue", checkQueue), ("finders", checkFinders), ("list", checkList),
                                    ("added", checkAdded), ("opening", checkOpening), ("registry", checkRegistry), ("words", checkWords)]
-                                  + (port.map { port in [("network", { await checkNetwork(port) }), ("two", { await checkTwo(port) })] } ?? [])
+                                  + (port.map { port in [("network", { await checkNetwork(port) }), ("two", { await checkTwo(port) }), ("cards", { await checkCards(port) })] } ?? [])
                                   + [("notice", { if port == nil { print("DTDevicesCheck: the network was LEFT OUT: use Tools/check-devices.sh") } })],
                                   only: defaults.string(forKey: "DTDevicesOnly"))
                 fflush(stdout)
@@ -34,7 +34,7 @@ enum DevicesCheck {
         }
     }
 
-    private static func check(_ name: String, _ condition: Bool, _ detail: @autoclosure () -> String = "") { counter.check(name, condition, detail()) }
+    static func check(_ name: String, _ condition: Bool, _ detail: @autoclosure () -> String = "") { counter.check(name, condition, detail()) }
 
     private static func plug(_ pipes: Support.Pipes) async -> WiredConnection { await WiredConnection.over(USBWire(pipes), pace: Support.quick) }
 
