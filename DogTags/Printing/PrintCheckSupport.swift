@@ -131,10 +131,11 @@ enum PrintBench {
             case let .told(element): return AXUIElementPerformAction(element, "AXPress" as CFString) == .success
             case let .own(object):
                 // AppKit's buttons press, and say they didn't.
-                _ = object.accessibilityPerformPress()
-                return true
+                return object.accessibilityPerformPress() || object is NSView || object is NSCell
             }
         }
+        /// Whether a press that did nothing says so.
+        fileprivate var canTryAgain: Bool { if case .own = element { true } else { false } }
     }
 
     /// Part of a window: as macOS tells it to VoiceOver, or as the app would tell macOS. While the screen is locked macOS tells nobody about
@@ -194,12 +195,18 @@ enum PrintBench {
             var value: CFTypeRef?
             return AXUIElementCopyAttributeValue(element, name as CFString, &value) == .success ? value : nil
         case let .own(object):
+            // SwiftUI can answer with styled words where plain ones are promised, which would throw on their way into Swift.
+            func said(by part: Any, _ selector: Selector) -> Any? {
+                guard let part = part as? NSObject, part.responds(to: selector), let said = part.perform(selector)?.takeUnretainedValue() else { return nil }
+                return (said as? NSAttributedString)?.string ?? said
+            }
             return switch name {
             case "AXRole": object.accessibilityRole()?.rawValue
             case "AXSubrole": object.accessibilitySubrole()?.rawValue
-            case "AXDescription": object.accessibilityLabel()
-            case "AXTitle": object.accessibilityTitle()
-            case "AXValue": object.accessibilityValue()
+            // A button is there as its cell, and its name can be the button's own.
+            case "AXDescription": ((object as? NSCell)?.controlView as? NSButton)?.accessibilityLabel() ?? said(by: object, #selector(NSAccessibilityProtocol.accessibilityLabel))
+            case "AXTitle": said(by: object, #selector(NSAccessibilityProtocol.accessibilityTitle))
+            case "AXValue": said(by: object, #selector(NSAccessibilityProtocol.accessibilityValue as (any NSAccessibilityProtocol) -> () -> Any?))
             case "AXEnabled": object.isAccessibilityEnabled()
             default: nil
             }
@@ -236,8 +243,14 @@ enum PrintBench {
 
     /// Presses a button, once it's there and enabled. False when it isn't.
     static func press(_ title: String, in window: NSWindow?) async -> Bool {
-        guard await wait(5, until: { button(title, in: window)?.isEnabled == true }) else { return false }
-        return button(title, in: window)?.press() ?? false
+        var isPressed = false
+        // A button that's just being replaced does nothing, and the new one is pressed instead.
+        await wait(5) {
+            guard let button = button(title, in: window), button.isEnabled else { return false }
+            isPressed = button.press()
+            return isPressed || !button.canTryAgain
+        }
+        return isPressed
     }
 
     static func press(_ key: String, code: UInt16, in window: NSWindow) {
