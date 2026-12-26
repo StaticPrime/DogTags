@@ -50,7 +50,7 @@ enum DevicesCheck {
         let pipes = Support.Pipes(), way = await plug(pipes), job = Support.job(1_000_003), told = Locked<[Int]>([])
         let sending = await Support.outcome { try await way.send(job) { count in told.withLock { $0.append(count) } } }
         check("a job goes over USB whole, in order", sending.error == nil && pipes.taken == Support.Taken(job), "\(sending) \(pipes.taken.bytes)")
-        check("in small pieces, and says how far it is", pipes.largestPiece == USBWire.piece && told.withLock { $0.last == job.count && $0 == $0.sorted() && $0.count == 62 })
+        check("in small pieces, and says how far it is", pipes.largestPiece == USBWire.piece && told.withLock { $0.last == job.count && $0 == $0.sorted() && $0.count == 63 })
         check("a printer that answers can be heard", way.hearsAnswers)
         check("and it's given back once", await isLetGo(way, pipes))
         check("nothing's sent after that", await Support.outcome { try await way.send(job, sent: nil) }.error as? DirectError == .cutOff && pipes.taken.bytes == job.count)
@@ -101,6 +101,15 @@ enum DevicesCheck {
         check("one that stalls partway through a piece isn't given it twice", halved.error as? DirectError == .cutOff && pipes.taken.bytes < 100_000 + 2 * USBWire.piece, "\(halved) \(pipes.taken.bytes)")
         check("and that card isn't called sent", halved.error != nil)
         check("and the printer's given back", await isLetGo(way, pipes))
+
+        // It stops so soon that it's still at the first of a card. None of it is sent again, and whoever sends it knows that some has gone.
+        pipes = Support.Pipes()
+        way = await plug(pipes)
+        pipes.stopPartway(at: 5_000)
+        let began = Locked(0), early = await Support.outcome { try await way.send(job) { count in began.withLock { $0 = count } } }
+        check("one that stalls just after a card has begun isn't given it twice", early.error as? DirectError == .cutOff && pipes.taken.bytes == 5_000, "\(early) \(pipes.taken.bytes)")
+        check("and it's known to have some of that card", began.withLock { $0 } > 0)
+        check("and it's given back too", await isLetGo(way, pipes))
 
         // Out of cards: far longer than a printer that's gone is given.
         pipes = Support.Pipes()

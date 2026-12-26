@@ -29,16 +29,19 @@ nonisolated enum USBPipe: Sendable { case out, back }
 nonisolated final class USBWire: PrinterWire, @unchecked Sendable {
     /// Small enough that a printer that stops partway through one loses little, large enough to be quick.
     static let piece = 1 << 14
+    /// What a job begins with: a single packet. How much of a piece has gone isn't told when it fails, and a packet goes whole or not at all. So
+    /// when this one hasn't gone none of the job has, and it can be sent again.
+    static let firstPiece = 64
     /// How many times in a row a pipe that stops is set going again.
     static let mostStops = 3
 
     let hearsAnswers: Bool
-    var pieceSize: Int { Self.piece }
+    var pieceSize: Int { isMidJob ? Self.piece : Self.firstPiece }
 
     private let pipes: any USBPipes
     // Each waits on a thread of its own: a printer can take minutes over a piece.
     private let sending = DispatchQueue(label: "DogTags.usb.out"), hearing = DispatchQueue(label: "DogTags.usb.back"), asking = DispatchQueue(label: "DogTags.usb.ask")
-    /// Whether the printer has taken some of a job and not all of it. Only `sending` looks at it.
+    /// Whether the printer has taken some of a job and not all of it. It changes on `sending`, and is looked at from elsewhere only between pieces.
     private var isMidJob = false
     private let lock = NSLock()
     private var isGone = false
@@ -66,9 +69,9 @@ nonisolated final class USBWire: PrinterWire, @unchecked Sendable {
                     isMidJob = true
                     return nil
                 }
-                // How much of the piece had gone isn't told. At the start of a job it's none: the pipe was left stopped by what went before.
-                // In the middle it can be some, and sending that twice would move the rest of the picture and leave bytes over, which the
-                // printer would take for commands. So the card's given up on, and the pipe left in order for the next.
+                // At the start of a job nothing has gone: the pipe was left stopped by what went before. In the middle some of the piece can
+                // have, and sending that twice would move the rest of the picture and leave bytes over, which the printer would take for
+                // commands. So the card's given up on, and the pipe left in order for the next.
                 guard result == USBTrouble.stopped, !hasLetGo, pipes.clear(.out) == kIOReturnSuccess else {
                     return USBTrouble.error(result, isPluggedIn: pipes.isPluggedIn())
                 }

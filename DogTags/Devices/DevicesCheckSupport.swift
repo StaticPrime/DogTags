@@ -91,6 +91,8 @@ enum DevicesCheckSupport {
         private var stopsOut = 0, stopsBack = 0, isStopped = false
         /// It stops the pipe once it has this much, after it took half of the piece it was given.
         private var halfway: Int?
+        /// It stops the pipe as soon as it has this much, whatever's left of the piece it was given.
+        private var limit: Int?
         private var aborts = 0, waits = 0, writes = 0
         /// How long it takes from asking for what it says to waiting for it, and whether somebody is in between.
         private var hesitation: TimeInterval = 0, isHesitating = false
@@ -120,6 +122,7 @@ enum DevicesCheckSupport {
         func say(_ all: [Data]) { change { said += all; repeats = 1 } }
         func stop(out: Int = 0, back: Int = 0) { change { (stopsOut, stopsBack) = (out, back) } }
         func stopHalfway(after bytes: Int) { change { halfway = bytes } }
+        func stopPartway(at bytes: Int) { change { limit = bytes } }
         func hesitate(_ seconds: TimeInterval) { change { hesitation = seconds } }
         var isAboutToWait: Bool { change { isHesitating } }
         func slow(_ seconds: TimeInterval) { change { pause = seconds } }
@@ -164,14 +167,15 @@ enum DevicesCheckSupport {
                 let result = wait { state == .taking }
                 writes -= 1
                 guard result == kIOReturnSuccess else { return result }
-                let isCut = halfway.map { bytes >= $0 } ?? false
-                let data = Data(piece.prefix(isCut ? piece.count / 2 : piece.count))
+                // A packet isn't split.
+                let isOver = limit.map { piece.count > 64 && bytes + piece.count > $0 } ?? false, isCut = isOver || halfway.map { bytes >= $0 } ?? false
+                let data = Data(piece.prefix(isOver ? max((limit ?? 0) - bytes, 0) : isCut ? piece.count / 2 : piece.count))
                 hash.update(data: data)
                 (bytes, largest) = (bytes + data.count, max(largest, data.count))
                 if let answer = printer?.take(data).answer, !answer.isEmpty { (said, repeats) = (said + [answer], 1) }
                 if let turn, bytes >= turn.after { (state, self.turn) = (turn.to, nil) }
                 if isCut {
-                    (halfway, isStopped) = (nil, true)
+                    (halfway, limit, isStopped) = (nil, nil, true)
                     return USBTrouble.stopped
                 }
                 return kIOReturnSuccess
