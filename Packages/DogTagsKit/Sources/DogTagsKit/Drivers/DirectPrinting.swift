@@ -84,6 +84,29 @@ public protocol DirectDriver: Sendable {
 
 extension DirectDriver {
     public var keepsTracks: Bool { false }
+
+    /// Why the printer can't be sent a magnetic stripe that's fine by itself: its language can need a mark for its own use that somebody's
+    /// details have in them. Nil when it can. It's quick enough to ask for everybody before a print begins, since no card is drawn for it.
+    public func refusal(of stripe: MagneticStripe) -> StripeError? {
+        guard !stripe.isEmpty, let dot = CardPanels.dot else { return nil }
+        do {
+            // Stripes are looked at before pictures, and one of a single dot is no picture for any card.
+            _ = try job(for: DirectCard(front: dot, stripe: stripe), choices: PrinterChoices())
+        } catch let DirectError.stripe(error) {
+            return error
+        } catch {}
+        return nil
+    }
+}
+
+private extension CardPanels {
+    /// One white dot.
+    static let dot: CardPanels? = {
+        let context = CGContext(data: nil, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 0, space: RenderPaint.sRGB, bitmapInfo: CGImageAlphaInfo.noneSkipFirst.rawValue)
+        context?.setFillColor(RenderPaint.color(.white))
+        context?.fill(CGRect(x: 0, y: 0, width: 1, height: 1))
+        return context?.makeImage().map { CardPanels(color: $0, others: [:]) }
+    }()
 }
 
 /// How a printer is, as far as it says.

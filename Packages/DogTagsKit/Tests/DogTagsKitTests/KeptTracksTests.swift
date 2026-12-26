@@ -83,4 +83,32 @@ struct KeptTracksTests {
             }
         }
     }
+
+    // MARK: Stripes a printer can't be sent
+
+    /// Everybody's stripe is asked about before a print begins, without drawing a card. The answer has to be what a whole card's job would say.
+    @Test(arguments: [("evolis", "quantum"), ("evolis", "dualys"), ("magicard", "enduro"), ("magicard", "rio-pro"), ("magicard", "magicard-600")])
+    func aRefusedStripeIsKnownBeforeItsCard(maker: String, model: String) throws {
+        let maker = try #require(PrinterCatalog.standard.makers.first { $0.id == maker }), model = try #require(maker.models.first { $0.id == model })
+        let profile = try #require(PrinterProfile.direct(model, of: maker)), driver = try #require(profile.directDriver), design = RenderProbe.design([])
+        let raster = try driver.raster(for: design.size), plan = try #require(profile.plan(for: PrinterChoices(), sides: [.front]))
+        let front = try #require(CardComposer.panels(.front, of: design, assets: AssetStore(), plan: plan, raster: raster))
+        for stripe in [MagneticStripe(track1: "SILVA/ANA", track2: "12345"), MagneticStripe(track1: "NURSE; NIGHTS"), MagneticStripe(track1: "SILVA, ANA"), MagneticStripe(track1: "A", track2: "12A"),
+                       MagneticStripe(track3: "7"), MagneticStripe(track1: String(repeating: "A", count: 200)), MagneticStripe()] {
+            var refusal: StripeError?
+            do { _ = try driver.job(for: DirectCard(front: front, stripe: stripe), choices: PrinterChoices()) } catch let DirectError.stripe(error) { refusal = error }
+            #expect(driver.refusal(of: stripe) == refusal, "\(stripe.track1.prefix(20)) \(stripe.track2)")
+        }
+        #expect(driver.refusal(of: MagneticStripe(track1: "SILVA/ANA", track2: "12345")) == nil)
+        #expect(driver.refusal(of: MagneticStripe(track2: "12A")) == .characterNotAllowed("A", .two))
+        if maker.id == "evolis" { #expect(driver.refusal(of: MagneticStripe(track1: "NURSE; NIGHTS")) == .characterNotAllowed(";", .one)) }
+    }
+
+    /// Quick enough to ask about thousands.
+    @Test func askingAboutAStripeDrawsNothing() throws {
+        let maker = try #require(PrinterCatalog.standard.makers.first { $0.id == "evolis" }), model = try #require(maker.models.first { $0.id == "quantum" })
+        let driver = try #require(PrinterProfile.direct(model, of: maker)?.directDriver), stripe = MagneticStripe(track1: "SILVA/ANA", track2: "12345")
+        let times = (0..<5).map { _ in WorkTimer.seconds { for _ in 0..<100 { _ = driver.refusal(of: stripe) } } }
+        #expect(times.min()! < 0.5, "\(times.min()! / 100) seconds each")
+    }
 }
