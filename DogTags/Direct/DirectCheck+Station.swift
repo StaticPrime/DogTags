@@ -553,6 +553,25 @@ extension DirectCheck {
         try? await Task.sleep(for: .milliseconds(100))
         document.undoManager?.undo()
         check("numbers: which goes by itself", numbers() == ["1", "2", ""], "\(numbers())")
+
+        // An edit, a save, a number, a save, and another number in the same step. Taking the numbers back counts as one change, and so does the
+        // edit, though the file has both the edit and a number.
+        let last = UUID()
+        controller.perform("Edit") { $0.data.records[2][$0.data.fields[0].id] = "Somebody Else" }
+        UndoSteps.end()
+        try? await Task.sleep(for: .milliseconds(100))
+        document.updateChangeCount(.changeCleared)
+        _ = controller.keepPrintedChipNumber("5", in: field, of: ids[0], print: last)
+        document.updateChangeCount(.changeCleared)
+        let saved = document.design
+        _ = controller.keepPrintedChipNumber("6", in: field, of: ids[1], print: last)
+        for (name, isUndo) in [("the numbers are back", true), ("the edit too", true), ("the edit again", false), ("the numbers again", false)] {
+            UndoSteps.end()
+            try? await Task.sleep(for: .milliseconds(100))
+            if isUndo { document.undoManager?.undo() } else { document.undoManager?.redo() }
+            try? await Task.sleep(for: .milliseconds(100))
+            check("numbers: with an edit and two saves, \(name): there's something to save", document.design == saved || document.hasUnautosavedChanges)
+        }
         check("numbers: nobody's isn't kept", !controller.keepPrintedChipNumber("4", in: field, of: BadgeRecord().id, print: print))
     }
 }

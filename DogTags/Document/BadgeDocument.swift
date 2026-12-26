@@ -79,7 +79,7 @@ final class BadgeDocument: NSDocument {
         assets = file.assets
         missingAssets = file.missingAssets
         history = file.history
-        savedHistory = file.history
+        (savedDesign, savedHistory) = (file.design, file.history)
         isMissingRecords = file.isMissingRecords
         isFromNewerVersion = file.isFromNewerVersion
         undoManager?.removeAllActions()
@@ -199,20 +199,23 @@ final class BadgeDocument: NSDocument {
 
     // MARK: Unsaved changes
 
-    /// The history as it is in the file.
+    /// The history as it is in the file, and the design: nil for a badge that has never been saved.
     private var savedHistory = PrintHistory()
+    private var savedDesign: BadgeDesign?
 
     /// Undoing an edit from before the last save counts as one change less, and with a print's one more that comes to none: the badge
-    /// would close without saving. So while the history isn't what's in the file there's always a change left.
+    /// would close without saving. So does undoing a step that began before a save and went on after it, as the numbers of a print's chips
+    /// do. So while the history or the design isn't what's in the file there's always a change left.
     override func updateChangeCount(_ change: NSDocument.ChangeType) {
         super.updateChangeCount(change)
-        if change == .changeCleared { savedHistory = history }
-        if [.changeDone, .changeUndone, .changeRedone].contains(change), !hasUnautosavedChanges, history != savedHistory { super.updateChangeCount(.changeDone) }
+        if change == .changeCleared { (savedDesign, savedHistory) = (design, history) }
+        guard [.changeDone, .changeUndone, .changeRedone].contains(change), !hasUnautosavedChanges else { return }
+        if history != savedHistory || savedDesign.map({ $0 != design }) ?? false { super.updateChangeCount(.changeDone) }
     }
 
     /// After a save. The history can have changed while the file was written.
     override func updateChangeCount(withToken changeCountToken: Any, for saveOperation: NSDocument.SaveOperationType) {
-        if let written = saving.withLock({ $0?.history }) { savedHistory = written }
+        if let written = saving.withLock({ $0 }) { (savedDesign, savedHistory) = (written.design, written.history) }
         super.updateChangeCount(withToken: changeCountToken, for: saveOperation)
     }
 
