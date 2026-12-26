@@ -18,6 +18,8 @@ enum DirectDemo {
         // What's said at the end.
         case doubtful, canceled, failed, unreached, inUse
         case doctor, doctorPaused, doctorUnreached, doctorBoth
+        // Chips written in the printer (`DirectCheck+StationPrinter.swift`).
+        case chips, chipsChosen, chipsWrong, chipsElsewhere, chipsHeldBack, chipComing, chipWriting, chipsRefused, chipsNoCard, chipsTurning
     }
 
     static func runIfRequested() {
@@ -43,6 +45,7 @@ enum DirectDemo {
 
     private static func show(_ screen: Screen, size: NSSize, name: String) async {
         if screen.rawValue.hasPrefix("doctor") { return await showDoctor(screen, size: size, name: name) }
+        if screen.rawValue.hasPrefix("chip") { return await DirectCheck.showChips(screen.rawValue, size: size, name: name) }
         let printers = switch screen {
         case .none, .network: [DirectPrinter]()
         case .oneSide, .turning: [DirectSamples.printer("Heron 1"), DirectSamples.printer("Heron 9 Fine")]

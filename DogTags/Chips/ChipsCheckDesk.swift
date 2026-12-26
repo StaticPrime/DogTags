@@ -35,8 +35,9 @@ final class CheckDesk {
         tell()
     }
 
-    func takeAway() {
-        for index in places.indices {
+    /// Takes the card off a reader, or off all of them.
+    func takeAway(from name: String? = nil) {
+        for index in places.indices where name == nil || places[index].name == name {
             places[index].card?.isAway = true
             places[index].card = nil
         }
