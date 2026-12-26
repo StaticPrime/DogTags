@@ -88,6 +88,10 @@ final class EncodeCardsModel {
     @ObservationIgnored private var work: Task<Void, Never>?
     @ObservationIgnored private var looking: Task<Void, Never>?
     @ObservationIgnored private var isWatching = false
+    /// Whether it's been closed, so nothing begins that was still waiting for the Keychain.
+    @ObservationIgnored private var isClosed = false
+    /// Whoever's putting cards on a reader. Two badges' windows can both have this open, and each would write its own person's on every card.
+    @ObservationIgnored private static weak var going: EncodeCardsModel?
     /// The reader it's going on with; nil once that's been unplugged.
     @ObservationIgnored private var attached: String?
     /// The last card there was, by its arrival, that isn't to be taken for the next person's.
@@ -186,6 +190,8 @@ final class EncodeCardsModel {
 
     /// Lets go of everything. A card that's being written is finished first, and nobody's told.
     func close() {
+        isClosed = true
+        letOthersGo()
         work?.cancel()
         looking?.cancel()
         owners = [:]
@@ -218,7 +224,12 @@ final class EncodeCardsModel {
     }
 
     private func go() async {
-        guard !isStarting, let first = next else { return }
+        guard !isStarting, !isClosed, let first = next else { return }
+        guard Self.going == nil || Self.going === self else {
+            startProblem = "The cards of another badge are being encoded. Finish those first, or stop them."
+            return
+        }
+        Self.going = self
         isStarting = true
         defer { isStarting = false }
         startProblem = nil
@@ -228,8 +239,11 @@ final class EncodeCardsModel {
         } catch {
             let problem = EncodeWords.problem(error, for: nil)
             startProblem = "\(problem.title) \(problem.detail)"
+            letOthersGo()
             return
         }
+        // The Keychain can ask somebody first, and this can be closed before they've answered.
+        guard !isClosed else { return }
         current = first
         command = nil
         isStopping = false
@@ -240,9 +254,12 @@ final class EncodeCardsModel {
             await self?.everybody(with: encoding)
             guard let self, !Task.isCancelled else { return }
             phase = .finished
+            letOthersGo()
             announce(summary)
         }
     }
+
+    private func letOthersGo() { if Self.going === self { Self.going = nil } }
 
     /// The first person who hasn't had a turn.
     private var next: Int? { people.firstIndex { $0.outcome == nil } }

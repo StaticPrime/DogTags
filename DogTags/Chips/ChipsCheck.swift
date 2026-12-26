@@ -25,7 +25,7 @@ enum ChipsCheck {
             Task {
                 if checks {
                     await counter.run([("readers", checkReaders), ("opening", checkOpening), ("keys", checkKeys), ("keychain", checkKeychain), ("words", checkWords), ("recipe", checkRecipe),
-                                       ("sheet", checkSheet), ("sectors", checkSectors), ("step", checkStep), ("batch", checkBatch), ("mistakes", checkMistakes), ("same", checkSameCard),
+                                       ("sheet", checkSheet), ("sectors", checkSectors), ("step", checkStep), ("batch", checkBatch), ("mistakes", checkMistakes), ("same", checkSameCard), ("care", checkCare),
                                        ("unplugged", checkUnplugged), ("missing", checkMissingKeys), ("nobody", checkNobody), ("stopping", checkStopping), ("many", checkMany), ("untouched", checkUntouched)],
                                       only: defaults.string(forKey: "DTChipsOnly"))
                 }
