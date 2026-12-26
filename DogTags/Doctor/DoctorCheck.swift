@@ -118,6 +118,9 @@ enum DoctorCheck {
         for sample in Samples.cases {
             bench.printers = [sample.printer]
             bench.host = sample.host
+            // What the last one's printer said stands until there's something newer, and this may be the same printer.
+            bench.direct = []
+            await bench.model.check()
             (bench.direct, bench.heard) = (sample.sighting.direct, sample.heard)
             await bench.model.check()
             guard bench.model.hasNoCardPrinter || bench.model.shown != nil else {
@@ -125,9 +128,12 @@ enum DoctorCheck {
                 continue
             }
             if bench.model.hasNoCardPrinter { bench.model.choice = .printer(bench.model.printers[0].id) }
-            guard let printer = bench.model.shown, let first = printer.findings.first else { continue }
-            check("\(sample.name): shown", await PrintBench.wait(5) { let words = bench.words(); return words.contains(first.title) && (first.detail.isEmpty || words.contains(first.detail)) })
-            let words = bench.words()
+            guard let printer = bench.model.shown, !printer.findings.isEmpty else { continue }
+            var words = ""
+            check("\(sample.name): shown", await PrintBench.wait(5) {
+                words = bench.words()
+                return words.contains("\(printer.name), \(sample.status)") && printer.findings.allSatisfy { words.contains($0.title) && ($0.detail.isEmpty || words.contains($0.detail)) }
+            }, words)
             for finding in printer.findings {
                 check("\(sample.name): says \(finding.id)", [finding.title, finding.detail, finding.severity.title].allSatisfy { $0.isEmpty || words.contains($0) }, words)
             }
@@ -422,8 +428,11 @@ enum DoctorCheck {
             await bench.model.check()
             bench.model.choice = bench.model.printers.first.map { .printer($0.id) }
             guard let shown = bench.model.shown else { check("\(name): shown", false); continue }
-            check("\(name): shown", await PrintBench.wait(5) { bench.words().contains(shown.name) && bench.words().contains(shown.evidence ?? "") }, bench.words())
-            let words = bench.words()
+            var words = ""
+            check("\(name): shown", await PrintBench.wait(5) {
+                words = bench.words()
+                return words.contains(shown.name) && words.contains(shown.evidence ?? "") && shown.abilities(with: PrinterChoices()).allSatisfy { $0.lines.allSatisfy(words.contains) }
+            }, words)
             for fact in shown.abilities(with: PrinterChoices()) { check("\(name): shows \(fact.title)", fact.lines.allSatisfy(words.contains), words) }
         }
 

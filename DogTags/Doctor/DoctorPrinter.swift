@@ -159,12 +159,14 @@ struct DoctorPrinter: Identifiable, Equatable {
 extension DoctorPrinter {
     /// The way DogTags has to each printer macOS knows of, by its place among them, and the printers macOS doesn't know of.
     ///
-    /// A printer can be found in several ways. The one it can answer by goes first.
+    /// A printer can be found in several ways. The one it can answer by goes first. Of two that are the same model, the one that's plugged in
+    /// without having been added is there for certain, and one that was added may not be.
     static func ways(to printers: [PrinterRegistry.Printer], among direct: [DirectPrinter]) -> (found: [Int: DirectPrinter], others: [DirectPrinter]) {
         var found: [Int: DirectPrinter] = [:], others: [DirectPrinter] = []
         func isQueue(_ way: DirectPrinter.Way) -> Bool { if case .queue = way { true } else { false } }
         for way in direct.filter({ !isQueue($0.way) }) + direct.filter({ isQueue($0.way) }) {
-            let same = printers.indices.filter { isSame(printers[$0], as: way) }
+            func isThere(_ place: Int) -> Bool { printers[place].report.queue == nil }
+            let alike = printers.indices.filter { isSame(printers[$0], as: way) }, same = alike.filter(isThere) + alike.filter { !isThere($0) }
             if let place = same.first(where: { found[$0] == nil }) {
                 found[place] = way
             } else if same.isEmpty, !isQueue(way.way) {

@@ -76,6 +76,7 @@ extension DirectCheck {
         check("one printer, two ways: the one it answers by", list([known], [queued, usb]) == ["USB"], "\(list([known], [queued, usb]))")
         check("only through macOS", list([known], [queued]) == ["through macOS"])
         check("plugged in, not added", list([plugged], [usb]) == ["USB"])
+        check("beside one of a kind that's added, it's the one that's plugged in", list([known, plugged], [usb]) == ["none", "USB"] && list([known, plugged], [usb, usb]) == ["USB", "USB"], "\(list([known, plugged], [usb]))")
         check("another on the network is another", list([known], [DoctorSamples.direct(match, .address("10.0.0.9", port: 9100))]) == ["none", "only 10.0.0.9"], "\(list([known], [DoctorSamples.direct(match, .address("10.0.0.9", port: 9100))]))")
         check("an office printer isn't it", list([DoctorSamples.office()], [usb]) == ["none", "only USB"])
     }
