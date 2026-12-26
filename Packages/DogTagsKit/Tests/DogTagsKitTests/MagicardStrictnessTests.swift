@@ -181,6 +181,8 @@ struct MagicardStrictnessTests {
         #expect(status == DirectStatus(.ready, ribbon: "Color, black and clear coat (YMCKO)", cardsLeft: 187, firmware: "2.13", setup: ["head": "KGE2", "head-position": "47", "firmware": "2.13"]))
         let other = driver.status(from: [Self.answer(head: "2", film: "0", used: "0", kind: "LC9")])
         #expect(other.setup["head"] == "KEE4" && other.cardsLeft == nil && other.ribbon == nil && other.state == .ready)
+        // A head's position of 0 is one it hasn't been given, which is the middle.
+        #expect(driver.status(from: [Self.answer(position: "0")]).setup["head-position"] == "50")
         // It's in no source what an error's number means.
         #expect(driver.status(from: [Self.answer(major: "5", minor: "1")]).state == .unknown)
         #expect(!"\(status)".contains("SERIAL"))

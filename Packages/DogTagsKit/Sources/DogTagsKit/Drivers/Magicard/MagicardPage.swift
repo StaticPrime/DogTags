@@ -70,13 +70,15 @@ struct MagicardSetup: Hashable {
     /// From `words`, going around by way of the app. Anything that isn't right is left as usual.
     init(_ words: [String: String]) {
         if let head = words["head"], Self.heads.contains(head) { self.head = head }
-        if let position = words["head-position"].flatMap(Int.init), (0...100).contains(position) { headPosition = position }
+        if let position = words["head-position"].flatMap(Int.init), Self.headPositions.contains(position) { headPosition = position }
         if let firmware = words["firmware"] { self.firmware = Self.plain(firmware) }
     }
 
     var words: [String: String] { ["head": head, "head-position": String(headPosition), "firmware": firmware] }
 
     static let heads = ["KGE2", "KEE1", "KEE4"]
+    /// Where a head can be set to print from. A printer that hasn't been told says 0, which stands for the middle.
+    static let headPositions = 1...100
 
     /// A version with only what one is made of, since it's put among a job's words.
     static func plain(_ version: String) -> String {

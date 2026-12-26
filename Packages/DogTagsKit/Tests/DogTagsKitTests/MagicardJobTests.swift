@@ -124,10 +124,10 @@ struct MagicardJobTests {
         #expect(inked(black, 97_536) == [96 * 1015 + 27: 0x02])
     }
 
-    /// A printer whose head is set off the middle gets the card moved the same way.
+    /// A printer whose head is set off the middle gets the card moved the same way. 0 is one that doesn't say.
     @Test func theHeadsPosition() throws {
         let front = MagicardProbe.panels(1016, 642, black: { x, y in x == 0 && y == 641 })
-        for (position, byte, bit) in [("65", 24, 0x80), ("50", 27, 0x02), ("35", 31, 0x08), ("0", 31, 0x08), ("100", 24, 0x80)] as [(String, Int, UInt8)] {
+        for (position, byte, bit) in [("65", 24, 0x80), ("50", 27, 0x02), ("35", 31, 0x08), ("1", 31, 0x08), ("100", 24, 0x80), ("0", 27, 0x02)] as [(String, Int, UInt8)] {
             let job = try MagicardProbe.driver("enduro").job(for: DirectCard(front: front, setup: ["head-position": position]), choices: PrinterChoices())
             let start = try #require(job.firstIndex(of: 0x1C)) + 1
             #expect(job[start + byte] == bit, "\(position)")

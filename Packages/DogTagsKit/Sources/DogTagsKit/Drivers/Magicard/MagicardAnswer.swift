@@ -45,7 +45,7 @@ struct MagicardAnswer {
         guard number(0) != nil, let major = number(19), let minor = number(20) else { return nil }
         error = (major, minor)
         if let head = number(2), MagicardSetup.heads.indices.contains(head) { setup.head = MagicardSetup.heads[head] }
-        if let position = number(16), (0...100).contains(position) { setup.headPosition = position }
+        if let position = number(16), MagicardSetup.headPositions.contains(position) { setup.headPosition = position }
         setup.firmware = MagicardSetup.plain(text(6))
         if let all = number(22), let used = number(23), all > 0, used <= all { cardsLeft = all - used }
         ribbon = Self.ribbons.first { text(24).hasPrefix($0.name) }?.title
