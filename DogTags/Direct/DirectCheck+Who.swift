@@ -458,6 +458,22 @@ extension DirectCheck {
             bench.close()
         }
 
+        // Print pressed twice, as the options go.
+        do {
+            let bench = Bench(one)
+            _ = await bench.open()
+            let flow = bench.flow
+            flow?.print()
+            flow?.print()
+            var seen: Set<String> = []
+            let isOver = await wait(15) {
+                if let title = bench.sheet?.title, !title.isEmpty { seen.insert(title) } else if bench.words.contains("already printing") { seen.insert("already printing") }
+                return flow?.isOver != false && bench.sheet == nil
+            }
+            check("Print pressed twice: it prints once, and says nothing about another print", isOver && bench.printer.jobCount == 4 && !seen.contains("already printing"), "\(isOver) \(bench.printer.jobCount) \(seen.sorted())")
+            bench.close()
+        }
+
         // The same with a test card, on a window that isn't a badge's.
         let finder = HeronFinder([printer])
         DirectSamples.begin(finder)

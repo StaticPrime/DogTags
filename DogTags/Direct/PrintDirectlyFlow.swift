@@ -159,6 +159,8 @@ final class PrintDirectlyFlow {
     }
 
     func print() {
+        // Pressed twice, as the options go.
+        guard sheet != nil else { return }
         guard model.canPrint else { return NSSound.beep() }
         model.remember()
         closeSheet()
