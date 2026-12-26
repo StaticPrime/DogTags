@@ -27,6 +27,7 @@ struct ToolOptions {
     var port: UInt16 = PrinterAddress.usualPort
     var folder: URL?
     var condition = VirtualPrinter.Condition.ready
+    var ending = VirtualPrinter.Ending.line
     var isSlow = false
     var showsTracks = false
     var isOnNetwork = false
@@ -39,12 +40,13 @@ struct ToolOptions {
         Stands in for a card printer on the network, for trying DogTags' own drivers without one.
 
           virtual-card-printer --language magicard|evolis [--port 9100] [--folder path] [--say \(VirtualPrinter.Condition.allCases.map(\.rawValue).joined(separator: "|"))]
-                               [--slow] [--show-tracks] [--network] [--trouble \(Trouble.allCases.map(\.rawValue).joined(separator: "|"))|all]
+                               [--ends \(VirtualPrinter.Ending.allCases.map(\.rawValue).joined(separator: "|"))] [--slow] [--show-tracks] [--network] [--trouble \(Trouble.allCases.map(\.rawValue).joined(separator: "|"))|all]
 
           --language     what it's spoken to in
           --port         the port it listens on, 9100 unless it's given
           --folder       where it saves a picture of each side it prints, as PNG files; it saves none without this
           --say          how it says it is when it's asked
+          --ends         how an Evolis ends its answers, which its maker doesn't say: with a line's end, a zero, or nothing after "OK"
           --slow         takes a job at about the speed of a real printer
           --show-tracks  shows what a job writes to the magnetic stripe, which is left out otherwise
           --network      lets other computers reach it; without this, only this Mac can
@@ -75,6 +77,7 @@ struct ToolOptions {
                 port = number
             case "--folder": folder = URL(fileURLWithPath: try value(), isDirectory: true)
             case "--say": condition = try one(of: VirtualPrinter.Condition.self)
+            case "--ends": ending = try one(of: VirtualPrinter.Ending.self)
             case "--slow": isSlow = true
             case "--show-tracks": showsTracks = true
             case "--network": isOnNetwork = true

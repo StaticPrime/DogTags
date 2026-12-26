@@ -4,8 +4,8 @@ import ImageIO
 
 extension JobReading {
     /// What the job asks for, a line each. A stripe holds what somebody's card says, so only how much of it there is is told, unless
-    /// `showsTracks`.
-    public func summary(showsTracks: Bool = false) -> [String] {
+    /// `showsTracks`. What's in the `kept` tracks, written with what an earlier card's job sent, is never told: only that it happened.
+    public func summary(showsTracks: Bool = false, kept: Set<StripeTrack> = []) -> [String] {
         var lines: [String] = []
         for side in sides {
             let panels = [("yellow", side.yellow), ("magenta", side.magenta), ("cyan", side.cyan), ("black", side.resinBlack), ("clear coat", side.overlay)]
@@ -15,7 +15,10 @@ extension JobReading {
         }
         if sides.isEmpty { lines.append("No sides to print") }
         for track in StripeTrack.allCases {
-            guard let text = tracks[track] else { continue }
+            guard let text = tracks[track] else {
+                if kept.contains(track) { lines.append("Track \(track.rawValue): kept from an earlier card") }
+                continue
+            }
             let count = "\(text.count) character\(text.count == 1 ? "" : "s")"
             lines.append("Track \(track.rawValue): written, \(count)" + (showsTracks ? ": \(Self.plain(text))" : ""))
         }

@@ -36,15 +36,17 @@ final class Bench: Sendable {
         // All of them open before any takes a job.
         let ports = try troubles.indices.map { try PrinterPort(options.port + UInt16($0), isOnNetwork: options.isOnNetwork) }
         for (port, trouble) in zip(ports, troubles) {
-            port.start { [self] in serve($0, trouble: trouble) }
+            // The printer behind a port is the same one, whoever connects.
+            let encoder = VirtualEncoder()
+            port.start { [self] in serve($0, trouble: trouble, encoder: encoder) }
             let name = options.language == .magicard ? "Magicard" : "Evolis"
             page.write(["A virtual \(name) printer is on port \(port.number)" + (trouble == .none ? "" : ", with trouble: \(trouble.rawValue)")])
         }
         page.write([options.isOnNetwork ? "Other computers on this network can reach it." : "Only this Mac can reach it, at 127.0.0.1.", "Press Control-C to stop."])
     }
 
-    private func serve(_ caller: Caller, trouble: ToolOptions.Trouble) {
-        var printer = VirtualPrinter(options.language, condition: trouble == .silent ? .silent : options.condition), taken = 0
+    private func serve(_ caller: Caller, trouble: ToolOptions.Trouble, encoder: VirtualEncoder) {
+        var printer = VirtualPrinter(options.language, condition: trouble == .silent ? .silent : options.condition, ending: options.ending, encoder: encoder), taken = 0
         while true {
             // One that's stopped goes on holding the line, and lets go only when the other end does.
             if trouble == .stall, taken >= 100_000 {
@@ -93,9 +95,9 @@ final class Bench: Sendable {
 
     private func tell(_ event: VirtualPrinter.Event) {
         switch event {
-        case let .job(job, bytes):
+        case let .job(job, bytes, kept):
             let number = page.nextJob()
-            var lines = ["Job \(number), \(bytes) bytes"] + job.summary(showsTracks: options.showsTracks)
+            var lines = ["Job \(number), \(bytes) bytes"] + job.summary(showsTracks: options.showsTracks, kept: kept)
             if let folder = options.folder {
                 do {
                     lines += try job.savePictures(in: folder, job: number).map { "Saved \($0.lastPathComponent)" }
@@ -104,6 +106,7 @@ final class Bench: Sendable {
                 }
             }
             page.write(lines.enumerated().map { ($0.offset == 0 ? "" : "  ") + $0.element })
+        case let .copies(count): page.write(["The last card again, \(count) time\(count == 1 ? "" : "s")"])
         case let .question(words, answer): page.write(["Asked \(words)" + (answer.map { ": said \($0)" } ?? ": said nothing")])
         case let .command(words): page.write(["Told to \(words)"])
         case let .dropped(count): page.write(["Dropped \(count) bytes that are nothing it knows"])

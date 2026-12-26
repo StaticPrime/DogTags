@@ -22,7 +22,7 @@ struct VirtualPrinterTests {
     private func ask(_ words: String, _ language: DirectLanguage) -> Data {
         language == .magicard ? start(language) + Data(words.utf8) + Data([0x1C, 3]) : start(language) + Data("\(words)\r".utf8)
     }
-    private func copies(_ events: [VirtualPrinter.Event]) -> [Int] { events.compactMap { if case let .job(job, _) = $0 { job.copies } else { nil } } }
+    private func copies(_ events: [VirtualPrinter.Event]) -> [Int] { events.compactMap { if case let .job(job, _, _) = $0 { job.copies } else { nil } } }
 
     @Test(arguments: DirectLanguage.allCases) func readsJobsHoweverTheyCome(language: DirectLanguage) {
         let question = language == .magicard ? "REQ,INF," : "Rfv"
@@ -80,7 +80,7 @@ struct VirtualPrinterTests {
         printer.condition = .ribbonOut
         #expect(answer("Rcr") == "ERR\r" && answer("Rco;l") == "0\r")
         printer.condition = .coverOpen
-        #expect(answer("Rlr") == "\u{15}C\r")
+        #expect(answer("Rlr") == "\u{15}C", "a mark and a letter are whole by themselves")
         // One that takes a card to a station is a command by itself, with how it's fed before it or not, and so is the one that puts it out. The
         // ones jobs are made of aren't.
         #expect(printer.take(ask("Sis", .evolis)).events == [.command("Sis")])
@@ -88,6 +88,94 @@ struct VirtualPrinterTests {
         #expect(printer.take(ask("Se", .evolis)).events == [.command("Se")])
         #expect(printer.take(ask("Pr;ymcko", .evolis)).events.isEmpty && printer.take(ask("Ss", .evolis)).events.isEmpty)
         #expect(copies(printer.take(job(12, .evolis)).events + printer.pause().events) == [12])
+    }
+
+    /// The guide doesn't say how an answer ends, so the driver has to understand each way, from every model.
+    @Test(arguments: VirtualPrinter.Ending.allCases) func answersWhatTheEvolisDriversAsk(ending: VirtualPrinter.Ending) {
+        let states: [VirtualPrinter.Condition: DirectStatus.State] = [
+            .ready: .ready, .busy: .unknown, .silent: .unknown, .noCards: .stopped([.noCards]), .coverOpen: .stopped([.coverOpen]), .cardStuck: .stopped([.cardStuck]),
+            .ribbonOut: .stopped([.ribbonOut]), .noRibbon: .stopped([.other("Ribbon error")]), .stripeNotWritten: .stopped([.stripeNotWritten]), .tooHot: .stopped([.other("ERR HEAD")])
+        ]
+        #expect(states.count == VirtualPrinter.Condition.allCases.count && EvolisProbe.models.count == 6)
+        for model in EvolisProbe.models {
+            let driver = EvolisProbe.driver(model.id)
+            for (condition, state) in states {
+                var printer = VirtualPrinter(.evolis, condition: condition, ending: ending), answers: [Data] = []
+                for question in driver.questions {
+                    let (events, answer) = printer.take(question)
+                    #expect(events.count == 1)
+                    answers.append(answer)
+                }
+                #expect(answers.allSatisfy(condition == .silent ? \.isEmpty : driver.isWhole), "\(model.id), \(condition)")
+                let status = driver.status(from: answers.map { $0.isEmpty ? nil : $0 })
+                // The Tattoo isn't asked for the mark at its ribbon's end.
+                #expect(status.state == (model.id == "tattoo" && condition == .ribbonOut ? .ready : state), "\(model.id), \(condition)")
+                #expect(status.cardsLeft == (condition == .silent ? nil : condition == .ribbonOut ? 0 : 100))
+            }
+        }
+        var printer = VirtualPrinter(.evolis, ending: ending)
+        #expect(printer.take(ask("Rlr", .evolis)).answer == Data(ending == .line ? "OK\r".utf8 : ending == .zero ? "OK\0".utf8 : "OK".utf8))
+    }
+
+    /// Copies are asked for after the card, and can come when the rest has been read.
+    @Test func copiesThatComeLateAreOfTheLastCard() throws {
+        let job = try EvolisProbe.driver("new-pebble").job(for: DirectCard(front: EvolisProbe.panels(.landscape), copies: 3), choices: PrinterChoices([.ribbon: "kb"]))
+        let end = try #require(job.range(of: EvolisProbe.say("Sc"))).lowerBound
+        var printer = VirtualPrinter(.evolis), events = printer.take(job[..<end]).events
+        events += printer.pause().events
+        #expect(copies(events) == [1] && events.count == 1)
+        #expect(printer.take(job[end...].prefix(2)).events.isEmpty && printer.pause().events.isEmpty, "the start of one")
+        events = printer.take(job[(end + 2)...]).events + printer.pause().events
+        #expect(events == [.copies(2)] && printer.end().isEmpty)
+        // All at once, they're in the job.
+        #expect(copies(printer.take(job).events + printer.pause().events) == [3])
+    }
+
+    // MARK: What a stripe's encoder holds on to
+
+    /// A black card and its stripe.
+    private func striped(_ stripe: MagneticStripe?) throws -> Data {
+        try EvolisProbe.driver("dualys").job(for: DirectCard(front: EvolisProbe.panels(.landscape), stripe: stripe), choices: PrinterChoices([.ribbon: "kb"]))
+    }
+    private func kept(_ events: [VirtualPrinter.Event]) -> [Set<StripeTrack>] { events.compactMap { if case let .job(_, _, kept) = $0 { kept } else { nil } } }
+
+    @Test func aTrackThatIsntSentKeepsAnEarlierCards() throws {
+        var printer = VirtualPrinter(.evolis)
+        func print(_ job: Data) -> [Set<StripeTrack>] { kept(printer.take(job).events + printer.pause().events) }
+        let whole = MagneticStripe(track1: "SILVA/ANA", track2: "12345")
+        #expect(try print(striped(whole)) == [[]], "nobody before")
+        #expect(try print(striped(MagneticStripe(track2: "67"))) == [[.one]])
+        #expect(try print(striped(nil)) == [[]], "nothing's written on this one")
+        #expect(try print(striped(MagneticStripe(track3: "8"))) == [[.one, .two]], "still there after a card without a stripe")
+        #expect(try print(striped(MagneticStripe(track1: "A", track2: "1", track3: "2"))) == [[]], "every track sent")
+        // A track that's sent with nothing in it is wiped, and stays so.
+        let wiped = try #require(striped(whole).range(of: EvolisProbe.say("Dm;1;SILVA/ANA")))
+        var job = try striped(whole)
+        job.replaceSubrange(wiped, with: EvolisProbe.say("Dm;1;"))
+        #expect(print(job) == [[.three]])
+        #expect(try print(striped(MagneticStripe(track2: "9"))) == [[.three]])
+        // Told to write, and sent nothing.
+        #expect(print(EvolisProbe.say("Ss", "Smw", "Se")) == [[.two, .three]])
+    }
+
+    @Test func itsKeptWhoeverConnectsAndFromAJobThatWasCutOff() throws {
+        let encoder = VirtualEncoder(), job = try striped(MagneticStripe(track1: "SILVA/ANA", track3: "5"))
+        var first = VirtualPrinter(.evolis, encoder: encoder)
+        #expect(first.take(job.prefix(20_000)).events.isEmpty)
+        #expect(first.end() == [.cutOff(20_000)])
+        #expect(encoder.held == [.one, .three])
+        var second = VirtualPrinter(.evolis, encoder: encoder)
+        #expect(try kept(second.take(striped(MagneticStripe(track2: "1"))).events + second.pause().events) == [[.one, .three]])
+        // Cut off in the middle of a track's text, before its end, that one never got there.
+        let cut = try #require(job.range(of: Data("SILVA".utf8))).upperBound
+        var third = VirtualPrinter(.evolis)
+        _ = third.take(job.prefix(upTo: cut))
+        #expect(third.end() == [.cutOff(cut)])
+        #expect(try kept(third.take(striped(MagneticStripe(track2: "1"))).events + third.pause().events) == [[]])
+        // Another printer has nothing of the first's, and a Magicard's tracks belong to their job.
+        var other = VirtualPrinter(.magicard, encoder: encoder)
+        let card = DirectCard(front: MagicardProbe.panels(1016, 642), stripe: MagneticStripe(track1: "A"))
+        #expect(try kept(other.take(MagicardProbe.driver("enduro").job(for: card, choices: PrinterChoices())).events + other.pause().events) == [[]])
     }
 
     @Test(arguments: DirectLanguage.allCases) func goesOnAfterRubbish(language: DirectLanguage) {
@@ -138,7 +226,7 @@ struct VirtualPrinterTests {
         #expect(copies(told.all) == [12])
         #expect(try await way.ask(ask("Rlr", .evolis), within: .ages) { $0.last == 13 } == Data("OK\r".utf8))
         wire.change(to: .coverOpen)
-        #expect(try await way.ask(ask("Rlr", .evolis), within: .ages) { $0.last == 13 } == Data("\u{15}C\r".utf8))
+        #expect(try await way.ask(ask("Rlr", .evolis), within: .ages) { $0.count == 2 } == Data("\u{15}C".utf8))
         await way.close()
         #expect(await wire.isThere() == false && told.all.count == 3)
     }
@@ -173,6 +261,11 @@ struct VirtualPrinterTests {
         #expect(quiet.contains("Front: yellow, black (blank), 20 by 10 dots") && quiet.contains("Back: black, 20 by 10 dots") && quiet.contains("Copies: 2") && quiet.contains("high coercivity"))
         #expect(!open.contains("\u{1B}") && !open.contains("\u{7}"), "nothing in it can play with a terminal")
         #expect(JobReading().summary() == ["No sides to print"])
+        // An earlier card's text isn't known, so it can't be told.
+        for shows in [false, true] {
+            let kept = card.summary(showsTracks: shows, kept: [.one, .three])
+            #expect(kept.contains("Track 3: kept from an earlier card") && kept.count { $0.hasPrefix("Track 1") } == 1 && kept.contains { $0.hasPrefix("Track 1: written") })
+        }
     }
 
     @Test func savesAPictureASideAndNeverOverAnother() throws {

@@ -19,9 +19,21 @@ public struct VirtualPrinter: Sendable {
         case silent
     }
 
+    /// How an Evolis ends what it says. Its guide doesn't tell, so it has to be understood each way.
+    public enum Ending: String, CaseIterable, Sendable {
+        /// With the end of a line.
+        case line
+        /// With a zero.
+        case zero
+        /// With nothing after "OK", and the end of a line after anything longer, which nobody could tell is whole without it.
+        case bare
+    }
+
     public enum Event: Hashable, Sendable {
-        /// A job, and how many bytes it was.
-        case job(JobReading, bytes: Int)
+        /// A job, how many bytes it was, and the tracks it had written that it didn't send: those still hold an earlier card's text.
+        case job(JobReading, bytes: Int, kept: Set<StripeTrack>)
+        /// The last card again, so many times, asked for when the rest had been read already.
+        case copies(Int)
         /// A question, and what was answered; nil for one it has no answer to.
         case question(String, answer: String?)
         /// Something to do that isn't a job, like putting out a card.
@@ -39,15 +51,19 @@ public struct VirtualPrinter: Sendable {
 
     public let language: DirectLanguage
     public var condition: Condition
+    public var ending: Ending
+    private let encoder: VirtualEncoder
     private let read: Reader
     private var waiting = Data()
     /// How much had come when a job was last looked for in it: looking after every byte would take for ever.
     private var looked = 0
 
-    /// `read` is for tests, with a reader of their own.
-    public init(_ language: DirectLanguage, condition: Condition = .ready, read: Reader? = nil) {
+    /// One that's reached again and again has the same `encoder` each time. `read` is for tests, with a reader of their own.
+    public init(_ language: DirectLanguage, condition: Condition = .ready, ending: Ending = .line, encoder: VirtualEncoder = VirtualEncoder(), read: Reader? = nil) {
         self.language = language
         self.condition = condition
+        self.ending = ending
+        self.encoder = encoder
         self.read = read ?? { JobReading.read($0, as: language) }
     }
 
@@ -64,6 +80,8 @@ public struct VirtualPrinter: Sendable {
     public mutating func end() -> [Event] {
         let events = work(isPause: true).events
         defer { (waiting, looked) = (Data(), 0) }
+        // What came of a card that was stopped partway is in the printer all the same.
+        if language == .evolis { encoder.take(Self.tracks(startOf: waiting)) }
         return waiting.isEmpty ? events : events + [.cutOff(waiting.count)]
     }
 
@@ -82,7 +100,7 @@ public struct VirtualPrinter: Sendable {
                     events.append(.command(request.words))
                     continue
                 }
-                let reply = condition == .silent ? nil : language.answer(to: request.words, when: condition)
+                let reply = condition == .silent ? nil : language.answer(to: request.words, when: condition, ending: ending)
                 answer += reply ?? Data()
                 events.append(.question(request.words, answer: reply.map(Self.readable)))
                 continue
@@ -98,10 +116,36 @@ public struct VirtualPrinter: Sendable {
                 break
             }
             let taken = min(max(length, 1), waiting.count)
-            events.append(.job(job, bytes: taken))
+            if language == .evolis, job.sides.isEmpty, !job.commands.isEmpty, job.commands.allSatisfy({ $0 == "Sc" }) {
+                events.append(.copies(job.copies))
+            } else {
+                events.append(.job(job, bytes: taken, kept: kept(by: job)))
+            }
             drop(taken)
         }
         return (events, answer)
+    }
+
+    /// The tracks a job has written with what was sent for a card before it. A Magicard's tracks belong to their job. What an Evolis does with
+    /// the ones it was sent once they're written isn't in its guide, so this one does the worst it could: it holds on to them, and writes all it
+    /// holds each time.
+    private func kept(by job: JobReading) -> Set<StripeTrack> {
+        guard language == .evolis else { return [] }
+        encoder.take(job.tracks.mapValues { !$0.isEmpty })
+        return job.commands.contains("Smw") ? encoder.held.subtracting(job.tracks.keys) : []
+    }
+
+    /// Which tracks the start of an Evolis job sends, before its pictures, and whether there's anything in them.
+    private static func tracks(startOf job: Data) -> [StripeTrack: Bool] {
+        var tracks: [StripeTrack: Bool] = [:], rest = job.prefix(1 << 12).drop { $0 == 0 }
+        while rest.first == 0x1B, let end = rest.firstIndex(of: 0x0D), !rest.starts(with: Data("\u{1B}Db".utf8)) {
+            let words = rest[(rest.startIndex + 1)..<end].split(separator: UInt8(ascii: ";"), maxSplits: 2, omittingEmptySubsequences: false)
+            if words.count == 3, words[0].elementsEqual("Dm".utf8), let track = Int(String(decoding: words[1], as: UTF8.self)).flatMap(StripeTrack.init) {
+                tracks[track] = !words[2].isEmpty
+            }
+            rest = rest[(end + 1)...].drop { $0 == 0 }
+        }
+        return tracks
     }
 
     private mutating func drop(_ count: Int) {
@@ -113,6 +157,22 @@ public struct VirtualPrinter: Sendable {
     static func readable(_ data: Data) -> String {
         let text = data.prefix(500).map { (0x20..<0x7F).contains($0) ? Character(Unicode.Scalar($0)) : "." }
         return String(text).trimmingCharacters(in: CharacterSet(charactersIn: ". "))
+    }
+}
+
+/// What a virtual printer's stripe encoder still holds. It belongs to the printer, whoever is connected, for as long as it's on. Only which
+/// tracks there's something for is remembered, never what.
+public final class VirtualEncoder: @unchecked Sendable {
+    private let lock = NSLock()
+    private var tracks: Set<StripeTrack> = []
+
+    public init() {}
+
+    public var held: Set<StripeTrack> { lock.withLock { tracks } }
+
+    /// Takes the place of what it held for these tracks; false for one that was sent with nothing in it.
+    func take(_ sent: [StripeTrack: Bool]) {
+        lock.withLock { for (track, hasText) in sent { if hasText { tracks.insert(track) } else { tracks.remove(track) } } }
     }
 }
 
@@ -176,7 +236,7 @@ extension DirectLanguage {
     }
 
     /// What a printer of this kind says; nil when nobody has written down what it would.
-    func answer(to question: String, when condition: VirtualPrinter.Condition) -> Data? {
+    func answer(to question: String, when condition: VirtualPrinter.Condition, ending: VirtualPrinter.Ending = .line) -> Data? {
         switch self {
         case .magicard:
             return question.hasPrefix("REQ,INF") ? Self.magicardReport(condition) : nil
@@ -191,7 +251,14 @@ extension DirectLanguage {
             // What it says to a question it doesn't know isn't written down.
             default: "ERR"
             }
-            return Data((said + "\r").utf8)
+            // A mark with a letter is whole by itself.
+            if said.hasPrefix("\u{15}") { return Data(said.utf8) }
+            let end = switch ending {
+            case .line: "\r"
+            case .zero: "\0"
+            case .bare: said == "OK" ? "" : "\r"
+            }
+            return Data((said + end).utf8)
         }
     }
 
