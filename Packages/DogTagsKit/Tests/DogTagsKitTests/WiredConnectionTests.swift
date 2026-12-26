@@ -310,10 +310,12 @@ struct WiredConnectionTests {
     @Test func oneThatDoesntAnswerIsntWaitedForForever() async throws {
         let wire = FakeWire(), way = await connection(wire)
         #expect(try await way.ask(Data("?".utf8), within: .milliseconds(60)) { _ in true } == nil)
-        // One that hangs up instead isn't waited for at all.
-        wire.reply = { _ in wire.hangUp(); return nil }
-        #expect(try await way.ask(Data("?".utf8), within: .ages) { _ in true } == nil)
         await way.close()
+        // One that hangs up instead isn't waited for at all. (Another one, since the first question can still be on its way on a busy Mac.)
+        let other = FakeWire(), second = await connection(other)
+        other.reply = { _ in other.hangUp(); return nil }
+        #expect(try await second.ask(Data("?".utf8), within: .ages) { _ in true } == nil)
+        await second.close()
     }
 
     @Test func aLateAnswerIsntTakenForTheNextOnes() async throws {
