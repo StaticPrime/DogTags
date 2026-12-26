@@ -9,6 +9,8 @@ enum DirectDemo {
     private enum Screen: String, CaseIterable {
         // The options.
         case ready, oneSide, attention, queue, gone, none, network, refused, testCard, adding, wrongAddress, problems
+        // Magnetic stripes that could get on the wrong card.
+        case stripes, stripesApart, stripesLeft
         // The print.
         case reaching, printing, paused, goOn, cooling, lost, silent, stalled, stopping, last, turning
         // What's said at the end.
@@ -44,12 +46,24 @@ enum DirectDemo {
         case .oneSide, .turning: [DirectSamples.printer("Heron 1"), DirectSamples.printer("Heron 9 Fine")]
         case .queue: [DirectSamples.printer("Egret 3", .queue("Acme_Egret_3"))]
         case .refused: [DirectSamples.printer("Wren Mini")]
+        case .stripes, .stripesApart, .stripesLeft: [DirectCheck.realModel("evolis", "quantum")!.printer()]
         default: [DirectSamples.printer("Heron 9 Fine", called: "Front Desk Heron")]
         }
         // The usual sample, with everything on it, where the card's to be seen; and one with a stripe.
         var design = screen == .problems ? DirectSamples.badge(people: 34, spoiled: true) : SampleDesign.makeWithRecords(34)
         if screen == .oneSide { design = DirectSamples.badge(people: 34, spoiled: true) }
-        let bench = DirectCheck.Bench(design, on: printers), printer = bench.printer, window = bench.window.window!
+        let isAboutStripes = [.stripes, .stripesApart, .stripesLeft].contains(screen)
+        if isAboutStripes {
+            design = DirectSamples.badge(people: 34)
+            design.stripe = MagneticStripe(track1: "{Number}", track2: "{Pass}")
+            let pass = DataField(name: "Pass"), number = design.data.fields.first { $0.name == "Number" }!
+            design.data.fields.append(pass)
+            for index in design.data.records.indices { design.data.records[index].values[pass.id] = screen == .stripesLeft || index % 5 == 3 || screen == .stripesApart && index.isMultiple(of: 2) ? "" : "\(5_000 + index)" }
+            if screen == .stripesApart { for index in design.data.records.indices where !index.isMultiple(of: 2) { design.data.records[index].values[number.id] = "" } }
+            DirectStripes.forget()
+            if screen == .stripesLeft { DirectStripes.note([.one, .two], sentTo: printers[0]) }
+        }
+        let bench = DirectCheck.Bench(design, on: printers, speaking: isAboutStripes ? DirectCheck.realModel("evolis", "quantum")?.tongue : nil), printer = bench.printer, window = bench.window.window!
         defer { bench.close() }
         window.setFrame(NSRect(x: 60, y: 60, width: size.width, height: size.height), display: true)
         DirectPrinting.pace.goingOn = [.goOn, .cooling].contains(screen) ? .milliseconds(300) : .seconds(600)
@@ -58,7 +72,8 @@ enum DirectDemo {
         switch screen {
         case .attention: printer.answer = "stopped cards,cover|Color ribbon (YMCKO)|12"
         case .queue: printer.hears = false
-        case .paused, .goOn: stop(at: 8, "stopped cards")
+        case .paused: stop(at: 8, "stopped cards")
+        case .goOn: stop(at: 8, "busy")
         case .cooling: stop(at: 8, "stopped hot")
         case .doubtful, .last: stop(at: screen == .last ? 34 : 9, screen == .last ? "busy" : "stopped jam")
         case .lost: printer.cardCame = { if $0 == 8 { printer.isGone = true } }
@@ -98,9 +113,17 @@ enum DirectDemo {
             }
         default:
             _ = await bench.print()
+            // The usual sample's people have no photos.
+            if screen != .problems { _ = await bench.press("Print Anyway") }
             switch screen {
             case .problems: break
-            case .printing, .stopping, .silent: _ = await DirectCheck.wait { printer.jobCount == 8 }
+            case .stripes: _ = await bench.says("can’t print with the others")
+            case .stripesApart: _ = await bench.says("can’t print together")
+            case .stripesLeft: _ = await bench.says("I’ve Turned It Off and On")
+            case .printing, .stopping, .silent: _ = await bench.says("9 of 34")
+            case .paused: _ = await bench.says("out of cards")
+            case .lost: _ = await bench.says("Trying to reach the printer again")
+            case .stalled: _ = await bench.says(DirectProgressSheet.stalled)
             case .turning: _ = await bench.says("Turn the Cards Over")
             case .last: _ = await bench.says("Don’t Wait")
             case .goOn, .cooling: _ = await bench.says("Go On Anyway")
@@ -120,7 +143,9 @@ enum DirectDemo {
             if screen == .stopping { _ = await bench.press("Cancel") }
         }
         // Let the preview draw, and the sheet settle.
-        try? await Task.sleep(for: .milliseconds(1_100))
+        try? await Task.sleep(for: .milliseconds(1_000))
+        if bench.flow?.progress == nil { _ = await DirectCheck.wait(5) { RecordsCheck.all(NSProgressIndicator.self, in: bench.sheet?.contentView).isEmpty } }
+        try? await Task.sleep(for: .milliseconds(300))
         PrintSnapshots.picture(window, name)
         if screen == .inUse { DirectReach.giveBack(printers[0]) }
         (printer.cardCame, printer.isStuck, printer.isGone, printer.pace) = (nil, false, false, .zero)

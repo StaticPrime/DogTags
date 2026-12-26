@@ -152,7 +152,7 @@ final class DirectPrinting {
                     guard await isReady(), let job = try await job(place, sides: sides), !progress.isStopping else { return .canceled }
                     if index + 1 < places.count { make(places[index + 1], sides: sides) }
                     progress.name = names.indices.contains(place) ? names[place] : ""
-                    try await send(job)
+                    try await send(job, tracks: maker.writesStripe(with: sides) ? maker.sharedTracks ?? [] : [])
                 } catch {
                     if progress.stopsNow {
                         cutShort = place
@@ -216,7 +216,9 @@ final class DirectPrinting {
     }
 
     /// Sends a card, however long the printer takes over it. Throws `CancellationError` once it isn't to be waited for.
-    private func send(_ job: Data) async throws {
+    private func send(_ job: Data, tracks: Set<StripeTrack>) async throws {
+        // Even if it's cut short, they can be in the printer.
+        DirectStripes.note(tracks, sentTo: printer)
         progress.state = .printing
         progress.isSending = true
         defer { (progress.isSending, progress.isStalled) = (false, false) }
@@ -324,7 +326,8 @@ final class DirectPrinting {
             case let .stopped(problems):
                 (progress.hasAnswered, silences, quiet) = (true, 0, 0)
                 stopped(by: problems)
-                if ContinuousClock.now - began > Self.pace.goingOn { progress.offersToGoOn = true }
+                // What it says can be how its last card went, and stay so after that's been put right.
+                progress.offersToGoOn = true
                 await pause(Self.pace.stopped)
             case .unknown:
                 quiet += 1

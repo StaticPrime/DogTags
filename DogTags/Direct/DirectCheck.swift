@@ -5,7 +5,8 @@ import DogTagsKit
 /// `-DTDirectCheck YES` checks Print Directly on invented printers (`DirectSamples`): what's chosen and remembered, that a card's panels
 /// are `CardComposer.panels`' own dots, the flow from the menu's command to the history, everything a printer can do in the middle of it,
 /// cards turned over, signed codes, Add by Address…, the keyboard and VoiceOver, five thousand people, and what Printer Doctor and the
-/// previews say (`DirectCheck+Places.swift`). The makers' real drivers, once they're there, make a few cards too, which are read back.
+/// previews say (`DirectCheck+Places.swift`). DogTags' real drivers print whole batches too, which are read back and compared with what was
+/// drawn for each person, and no stripe gets on the wrong card (`DirectCheck+Makers.swift`).
 ///
 /// Nothing real is looked for, opened or sent to. It prints a line for anything wrong, then `DTDirectCheck: n of m checks, passed`, and exits
 /// 1 if any failed. `-DTDirectCheckOnly flow,trouble` runs only some sections.
@@ -29,7 +30,7 @@ enum DirectCheck {
             passed += 1
         } else {
             failed += 1
-            print("DTDirectCheck: FAILED \(name) \(detail())")
+            print("DTDirectCheck: FAILED \(name) \(detail().replacingOccurrences(of: "\n", with: " | "))")
         }
     }
 
@@ -49,7 +50,7 @@ enum DirectCheck {
         let only = UserDefaults.standard.string(forKey: "DTDirectCheckOnly")?.components(separatedBy: ",")
         let sections: [(String, () async -> Void)] = [("choices", checkChoices), ("cards", checkCards), ("sheet", checkSheet), ("flow", checkFlow), ("trouble", checkTrouble), ("stopping", checkStopping),
                                                       ("backs", checkBacks), ("questions", checkQuestions), ("adding", checkAdding), ("keyboard", checkKeyboard), ("many", checkMany), ("doctor", checkDoctor),
-                                                      ("test card", checkTestCard), ("previews", checkPreviews), ("drivers", checkDrivers)]
+                                                      ("test card", checkTestCard), ("previews", checkPreviews), ("magicard", checkMagicard), ("evolis", checkEvolis), ("stripes", checkStripes), ("drivers", checkDrivers)]
         for (name, section) in sections where only?.contains(name) ?? true {
             let start = Date(), before = failed
             await section()
@@ -89,7 +90,8 @@ enum DirectCheck {
         func open() async -> Bool {
             guard let item = NSApp.mainMenu?.items.compactMap(\.submenu).flatMap(\.items).first(where: { $0.title == "Print Directly…" }), let action = item.action else { return false }
             guard window.validateBatchItem(item) == true, NSApp.sendAction(action, to: window, from: item) else { return false }
-            return await DirectCheck.wait { sheet != nil && words.contains("Cancel") }
+            // Another check's printer can have been the last one used, and is waited for a moment.
+            return await DirectCheck.wait { sheet != nil && words.contains("Cancel") && (finder.printers.isEmpty || flow?.model.printer != nil) }
         }
 
         /// Presses a button of the sheet that's up, once it's there. A Mac that's busy with other things takes its time.
@@ -249,13 +251,13 @@ enum DirectCheck {
         check("no printer: nothing to print", PrintBench.button("Print", in: bench.sheet)?.isEnabled == false)
         check("no printer: the network is a choice", PrintBench.controls(in: bench.sheet).contains { $0.role == "AXCheckBox" && $0.label.contains("Look for printers on the network") })
         bench.finder.printers = [DirectSamples.printer("Heron 2 Duo")]
-        check("one that's plugged in then turns up by itself", await bench.says("Acme Heron 2 Duo", "Ready", "Color ribbon (YMCKO), enough for about 120 cards"), bench.words)
-        check("it says nobody has tried it", bench.words.contains("DogTags’ own driver for the Heron 2 Duo hasn’t been tried on a real one yet."), bench.words)
+        check("one that's plugged in then turns up by itself", await all(bench.says("Ready", "Color ribbon (YMCKO), enough for about 120 cards"), bench.flow?.model.printer?.name == "Acme Heron 2 Duo"), bench.words)
+        check("it says nobody has tried it", await bench.says("DogTags’ own driver for the Heron 2 Duo hasn’t been tried on a real one yet."), bench.words)
         check("it says whose card is shown", await bench.says("The first card is \(PrintBench.name(0))’s."), bench.words)
         for label in ["Badges", "Sides", "Copies", "Printer", "Ribbon", "Black", "Clear Coat, Front", "Clear Coat, Back", "Write the magnetic stripe", "Front of the first card, as it will print", "Back of the first card, as it will print"] {
-            check("VoiceOver finds “\(label)”", PrintBench.controls(in: bench.sheet).contains { $0.label.contains(label) }, bench.words)
+            check("VoiceOver finds “\(label)”", await wait(5) { PrintBench.controls(in: bench.sheet).contains { $0.label.contains(label) } }, bench.words)
         }
-        let nameless = PrintBench.controls(in: bench.sheet).filter { ["AXButton", "AXPopUpButton", "AXCheckBox", "AXTextField", "AXIncrementor", "AXMenuButton"].contains($0.role) && $0.label.isEmpty }
+        let nameless = PrintBench.controls(in: bench.sheet).filter { ["AXButton", "AXPopUpButton", "AXCheckBox", "AXTextField", "AXIncrementor", "AXMenuButton"].contains($0.role) && $0.spokenName == "" }
         check("every control has a name", nameless.isEmpty, "\(nameless.map { "\($0.role) \($0.frame)" })")
 
         // How it is follows the printer.
@@ -292,7 +294,7 @@ enum DirectCheck {
         check("one that can't answer says so", await all(bench.open(), bench.says("DogTags prints to it through the printer macOS has for it, so it can’t say how it is.")), bench.words)
         try? await Task.sleep(for: .milliseconds(300))
         check("and isn't asked again and again", bench.printer.connections.ever == 1, "\(bench.printer.connections)")
-        check("turning cards over is explained", bench.words.contains("This printer doesn’t turn cards over. All the fronts print first."), bench.words)
+        check("turning cards over is explained", await bench.says("This printer doesn’t turn cards over. All the fronts print first."), bench.words)
         // Closing the badge closes it all.
         bench.close()
         check("closing the badge ends it", await wait { bench.finder.lookers == 0 }, "\(bench.finder.lookers)")

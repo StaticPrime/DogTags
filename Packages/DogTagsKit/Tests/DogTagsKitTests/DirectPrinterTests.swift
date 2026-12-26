@@ -248,7 +248,7 @@ import Testing
         #expect(all.map(\.id) == ["cards.empty", "cover.open", "cards.jam", "ribbon.empty", "ribbon.missing", "ribbon.wrong", "stripe.notWritten", "printer.fault"])
         #expect(all.allSatisfy { $0.severity == .problem && !$0.detail.isEmpty } && all.last?.detail == "It says “E 21   door”. Its own screen or lights may say more.")
         #expect(try said(.stopped([.headTooHot])).map(\.severity) == [.note])
-        #expect(try said(.ready, cardsLeft: 12).first?.detail == "It says there’s enough for 12 cards. Have a new one ready before a batch.")
+        #expect(try said(.ready, cardsLeft: 12).first?.detail == "It says there’s enough for about 12 cards. Have a new one ready before a batch.")
         #expect(try said(.ready, cardsLeft: 1).first?.detail.contains("1 card.") == true && said(.ready, cardsLeft: 21).count == 1 && said(.stopped([.ribbonOut]), cardsLeft: 0).count == 1)
         #expect(try said(.ready, cardsLeft: -4).count == 1)
     }

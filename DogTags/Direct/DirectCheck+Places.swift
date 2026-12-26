@@ -42,7 +42,7 @@ extension DirectCheck {
         finder.printers.append(DirectSamples.printer("Heron 1"))
         check("doctor: another turns up by itself", await wait { doctor.model.printers.contains { $0.direct?.name == "Acme Heron 1" && $0.status.words == "Ready" } }, "\(doctor.model.printers.count)")
         doctor.model.choice = doctor.model.printers.first { $0.direct?.name == "Acme Heron 1" }.map { .printer($0.id) }
-        check("doctor: Print Directly opens on the badge, with that printer", await all(wait { words().contains("the Heron 1 hasn’t") }, PrintBench.press("Print Directly…", in: window), bench.says("Badges", "Acme Heron 1"), bench.flow?.model.printer?.name == "Acme Heron 1"), bench.words)
+        check("doctor: Print Directly opens on the badge, with that printer", await all(wait { words().contains("the Heron 1 hasn’t") }, PrintBench.press("Print Directly…", in: window), bench.says("Badges", "the Heron 1 hasn’t"), bench.flow?.model.printer?.name == "Acme Heron 1"), bench.words)
         check("doctor: and it closes", await all(bench.press("Cancel"), wait { bench.sheet == nil }))
 
         // Its choices are the ones Print Directly keeps.
@@ -113,6 +113,8 @@ extension DirectCheck {
 
         // Preview as Printed on the canvas is the simulator's picture of the same plan.
         let canvas = CanvasInteractionCheck(canvas: bench.window.canvas)
+        // The lines that help with a design aren't in the simulator's picture.
+        bench.window.state.overlays = CanvasOverlayOptions(showsRulers: true, showsGuides: false, snapsToGuides: true, showsSafeArea: false, showsBleed: false, showsZones: false)
         await canvas.pause(0.3)
         canvas.preview.source = PreviewSamples([direct])
         canvas.controller.showRecord(bench.document.design.data.records[0].id)
@@ -131,7 +133,7 @@ extension DirectCheck {
         check("makers: only for what their printers take", DirectPanels.makers(in: DirectSamples.catalog) == [.overlay: ["Acme"]], "\(DirectPanels.makers(in: DirectSamples.catalog))")
         let mark = Layer(name: "Mark", content: .shape(ShapeContent(kind: .ellipse, fill: .solid(.black))), placement: Placement(x: 5, y: 5, width: 9, height: 9), channel: .overlayMask)
         var glow = mark
-        glow.channel = .uv
+        (glow.name, glow.channel) = ("Glow", .uv)
         let can = "Print Directly can, on Acme printers when the ribbon has a clear coat."
         func said(_ layers: [Layer], _ makers: [String]) -> [String] { InspectorPrinting.notes(for: layers, in: layers.map { _ in .color }) { $0 == .overlayMask ? makers : [] } }
         check("inspector: a clear coat layer can be printed", said([mark], ["Acme"]).contains(can) && said([mark], ["Acme"]).contains { $0.contains("so with one it’s left out") }, "\(said([mark], ["Acme"]))")
@@ -155,11 +157,13 @@ extension DirectCheck {
             let model = PrintDirectlyModel(run: run, printer: DirectSamples.printer(name), finder: HeronFinder([DirectSamples.printer(name)]))
             model.open()
             defer { model.close() }
+            model.card.choose("ymcko", for: .ribbon)
             return model.card.advice
         }
         let shaped = advice("Heron 2 Duo"), whole = advice("Egret 3")
-        check("advice: a clear coat layer is left to a printer that takes it", shaped.contains { $0.contains("UV") } && !shaped.contains { $0.contains("Mark") }, "\(shaped)")
-        check("advice: and said of one that doesn't", whole.contains { $0.contains("Mark") || $0.localizedCaseInsensitiveContains("clear coat") }, "\(whole)")
+        check("advice: a clear coat layer is left to a printer that takes it", shaped.contains { $0.contains("The clear coat goes only where “Mark” marks it.") } && !shaped.contains { $0.contains("“Mark” is for") }, "\(shaped)")
+        check("advice: and said to be left out by one that doesn't", whole.contains { $0.contains("“Mark” is for") }, "\(whole)")
+        check("advice: UV is left out by both", shaped.contains { $0.contains("“Glow” is for a UV panel") } && whole.contains { $0.contains("“Glow” is for a UV panel") }, "\(shaped) \(whole)")
     }
 
     // MARK: DogTags' own drivers

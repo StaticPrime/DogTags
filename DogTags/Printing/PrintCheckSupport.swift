@@ -115,6 +115,13 @@ enum PrintBench {
         let role: String
         /// What it's called, or for words on their own, what they say.
         let label: String
+        /// What VoiceOver calls it: its own name, or the words beside it that are said to be its title. Nil for a part of something else, like
+        /// a scroll bar's or a stepper's arrow.
+        var spokenName: String? {
+            if let part = PrintBench.value(of: element, "AXSubrole") as? String, part.hasSuffix("Arrow") || part.hasSuffix("Page") { return nil }
+            guard label.isEmpty, let title = PrintBench.value(of: element, "AXTitleUIElement"), CFGetTypeID(title) == AXUIElementGetTypeID() else { return label }
+            return ["AXValue", "AXTitle", "AXDescription"].lazy.compactMap { PrintBench.value(of: title as! AXUIElement, $0) as? String }.first { !$0.isEmpty } ?? ""
+        }
 
         var isEnabled: Bool { PrintBench.value(of: element, "AXEnabled") as? Bool ?? true }
         /// In the screen's coordinates, from the bottom-left corner.

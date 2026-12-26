@@ -117,6 +117,9 @@ nonisolated struct CardJobs: Equatable, Sendable {
 
 /// What a print panel leaves in the settings about which pages to print, and how often.
 struct ChosenPages {
+    /// The most copies of each card.
+    static let mostCopies = 1_000
+
     var pages: [Int]
     var copies: Int
     /// Whether they print from the last to the first.
@@ -142,7 +145,7 @@ struct ChosenPages {
             pages.removeAll { page in !kept.contains { NSLocationInRange(page - 1, $0.rangeValue) } }
         }
         pages = Self.picked(from: pages, in: info)
-        copies = min(max(number(.copies) ?? 1, 1), 1_000)
+        copies = min(max(number(.copies) ?? 1, 1), Self.mostCopies)
         isReversed = info.printSettings[kPMOutputOrderStr] as? String == "Reverse"
     }
 

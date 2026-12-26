@@ -17,6 +17,11 @@ struct PrintDirectlySheet: View {
                     DirectCardPreview(model: model).frame(minWidth: 260, maxWidth: .infinity, maxHeight: .infinity)
                     options.frame(width: 390)
                 }
+                // Always in sight, however far the options are scrolled.
+                if let untried = model.printer?.profile.untried {
+                    Label { Text(untried).fixedSize(horizontal: false, vertical: true) } icon: { Image(systemName: "info.circle").accessibilityHidden(true) }
+                        .font(.callout).foregroundStyle(.secondary)
+                }
             }
             HStack {
                 Text(model.summary).font(.callout).foregroundStyle(.secondary).lineLimit(1)
@@ -85,10 +90,14 @@ struct PrintDirectlySheet: View {
                 if let note = model.ribbonNote { warning(note) }
                 if let refusal = model.refusal { warning(refusal) }
             }
-            DirectFinding(model: model, flow: flow)
-            if let untried = model.printer?.profile.untried {
-                Label { Text(untried).fixedSize(horizontal: false, vertical: true) } icon: { Image(systemName: "info.circle").accessibilityHidden(true) }
-                    .font(.callout).foregroundStyle(.secondary)
+            NetworkLook(model: model)
+            HStack {
+                NetworkLook.Spinner(model: model)
+                Spacer()
+                if model.canRemove {
+                    Button("Remove", action: model.removePrinter).help("Take this printer out of the list. It was added by its address")
+                }
+                AddByAddressButton(flow: flow)
             }
         }
     }
@@ -123,10 +132,18 @@ struct PrintDirectlySheet: View {
     }
 }
 
-/// Finding more printers: on the network, or by an address somebody knows.
-private struct DirectFinding: View {
+/// Whether printers on the network are looked for, and why they can't be.
+private struct NetworkLook: View {
     @Bindable var model: PrintDirectlyModel
-    let flow: PrintDirectlyFlow
+
+    /// Shows that it's looking.
+    struct Spinner: View {
+        let model: PrintDirectlyModel
+
+        var body: some View {
+            if model.looksOnNetwork, model.finder.isLooking { ProgressView().controlSize(.small).accessibilityLabel("Looking for printers") }
+        }
+    }
 
     var body: some View {
         Toggle("Look for printers on the network", isOn: $model.looksOnNetwork)
@@ -135,15 +152,15 @@ private struct DirectFinding: View {
             Label { Text(trouble).fixedSize(horizontal: false, vertical: true) } icon: { Image(systemName: "exclamationmark.triangle").accessibilityHidden(true) }
                 .font(.callout)
         }
-        HStack {
-            if model.looksOnNetwork, model.finder.isLooking { ProgressView().controlSize(.small).accessibilityLabel("Looking for printers") }
-            Spacer()
-            if model.canRemove {
-                Button("Remove", action: model.removePrinter).help("Take this printer out of the list. It was added by its address")
-            }
-            Button("Add by Address…", action: flow.addPrinter).disabled(DirectReach.catalog.direct.isEmpty)
-                .help("Add a printer on your network that you know the address of")
-        }
+    }
+}
+
+private struct AddByAddressButton: View {
+    let flow: PrintDirectlyFlow
+
+    var body: some View {
+        Button("Add by Address…", action: flow.addPrinter).disabled(DirectReach.catalog.direct.isEmpty)
+            .help("Add a printer on your network that you know the address of")
     }
 }
 
@@ -163,8 +180,13 @@ private struct NoDirectPrinter: View {
                 Text("For any other printer, use Print Badges with its maker’s driver. Printer Doctor says which one that is.")
             }
             .font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
-            Form { DirectFinding(model: model, flow: flow) }.formStyle(.columns).frame(width: 340)
-            Button("Open Printer Doctor", action: flow.openDoctor)
+            VStack(spacing: 6) { NetworkLook(model: model) }.fixedSize(horizontal: false, vertical: true)
+            HStack {
+                AddByAddressButton(flow: flow)
+                Button("Open Printer Doctor", action: flow.openDoctor)
+            }
+            // Its place is kept, so nothing moves when it starts or stops.
+            NetworkLook.Spinner(model: model).frame(height: 16)
         }
         .frame(maxWidth: 480)
     }

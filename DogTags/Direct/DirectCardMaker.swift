@@ -12,6 +12,9 @@ nonisolated struct DirectCardMaker: Sendable {
     let raster: CardRaster
     /// The tracks of a magnetic stripe that are written; none to leave stripes alone.
     let tracks: [StripeTrack]
+    /// What every card writes, for a printer that may keep a track from the card before; nil for one that forgets them. A card with other
+    /// tracks isn't made.
+    var sharedTracks: Set<StripeTrack>?
 
     /// Throws `DirectError.cardSize` for a card the printer doesn't take.
     init(run: BadgeRun, profile: PrinterProfile, driver: any DirectDriver, choices: PrinterChoices, tracks: [StripeTrack] = []) throws {
@@ -45,9 +48,20 @@ nonisolated struct DirectCardMaker: Sendable {
                 if side == .back { card.back = panels } else { card.front = panels }
             }
             // An encoder writes on the side of the card that isn't being printed.
-            if sides.contains(where: { $0 != run.design.stripeSide }) { card.stripe = CardPrinterModel.stripe(of: badge, tracks: tracks) }
+            if writesStripe(with: sides) {
+                card.stripe = CardPrinterModel.stripe(of: badge, tracks: tracks)
+                if let sharedTracks, card.stripe?.tracks ?? [] != sharedTracks { throw OtherTracks() }
+            }
             return try driver.job(for: card, choices: choices)
         }
+    }
+
+    /// Whether a card's stripe is written while these sides print.
+    func writesStripe(with sides: [SideKind]) -> Bool { !tracks.isEmpty && sides.contains { $0 != run.design.stripeSide } }
+
+    /// A card that would have gone after others with other tracks. Those are found before a print begins, so this is DogTags' own mistake.
+    private struct OtherTracks: LocalizedError {
+        var errorDescription: String? { "This card’s magnetic stripe doesn’t have the same tracks as the others, so it can’t print with them." }
     }
 
     /// The same, away from the main thread.

@@ -106,7 +106,7 @@ struct PrinterExamination {
         }
         if let left = status.cardsLeft, left >= 0, left <= Self.fewCards, !has("ribbon.empty"), !has("ribbon.missing") {
             let cards = left == 1 ? "1 card" : "\(left) cards"
-            add("ribbon.low", .warning, "Its ribbon is nearly used up.", "It says there’s enough for \(cards). Have a new one ready before a batch.")
+            add("ribbon.low", .warning, "Its ribbon is nearly used up.", "It says there’s enough for about \(cards). Have a new one ready before a batch.")
         }
     }
 

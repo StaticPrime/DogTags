@@ -71,10 +71,19 @@ public protocol DirectDriver: Sendable {
     /// How the printer is, from its answer to each of `questions`, nil for one it didn't give. Answers come from outside: they can be anything.
     func status(from answers: [Data?]) -> DirectStatus
 
+    /// Whether the printer may still have the tracks of a magnetic stripe it was sent for an earlier card, and write one again on a card that
+    /// leaves it out. One person's stripe would end up on another's card, so cards that don't all write the same tracks don't go to it one
+    /// after another (`SharedTracks`), and an earlier print's tracks are asked about (`SentTracks`).
+    var keepsTracks: Bool { get }
+
     /// Moves a card from the feeder to a station, to have its chip written before it prints; nil when the printer can't.
     func takingCard(to station: ChipStation) -> Data?
     /// Puts out a card that's in the printer, unprinted; nil when that isn't known.
     var ejecting: Data? { get }
+}
+
+extension DirectDriver {
+    public var keepsTracks: Bool { false }
 }
 
 /// How a printer is, as far as it says.

@@ -167,7 +167,13 @@ final class PrintDirectlyFlow {
         case .cancel: return showOptions()
         case .show: return end()
         }
-        guard isOpen, let printer = model.printer, let maker = model.maker else { return showOptions() }
+        guard isOpen, let printer = model.printer, var maker = model.maker else { return showOptions() }
+        var heldBack: Set<Int> = []
+        if maker.driver.keepsTracks, model.passes.contains(where: maker.writesStripe) {
+            guard let shared = await askAboutStripes(maker, printer) else { return showOptions() }
+            maker.sharedTracks = shared.written
+            heldBack = Set(shared.gaps.map(\.place))
+        }
         model.watch.stop()
         guard await DirectReach.take(printer) else {
             await say("DogTags is already printing to the \(printer.name).", "Wait until that print is over, or choose another printer.")
@@ -175,7 +181,7 @@ final class PrintDirectlyFlow {
         }
         // The Mac sleeping would leave a print half done.
         let activity = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .idleSystemSleepDisabled], reason: "Printing badges")
-        let job = DirectJob(model: model, document: badgeWindow?.badgeDocument)
+        let job = DirectJob(model: model, without: heldBack, document: badgeWindow?.badgeDocument)
         let outcome = await send(job, to: printer, with: maker)
         ProcessInfo.processInfo.endActivity(activity)
         DirectReach.giveBack(printer)
@@ -190,6 +196,26 @@ final class PrintDirectlyFlow {
             if let words = job.words(for: outcome) { await say(words.title, words.detail) }
             end()
         }
+    }
+
+    /// For a printer that may still have an earlier card's magnetic stripe: asks about cards that leave out a track another one writes, and
+    /// about a track that an earlier print left there. Which cards go together, or nil when none are to print.
+    private func askAboutStripes(_ maker: DirectCardMaker, _ printer: DirectPrinter) async -> SharedTracks? {
+        let records = model.run.records(model.choice), shared = await DirectStripes.shared(by: records, of: model.run, tracks: maker.tracks)
+        guard isOpen, let window else { return nil }
+        if !shared.gaps.isEmpty {
+            guard await DirectStripes.ask(about: shared, names: names(of: records), on: window) else { return nil }
+        }
+        let left = DirectStripes.leftOut(by: shared.written, in: printer, among: model.printers)
+        if !left.isEmpty {
+            guard isOpen, await DirectStripes.askForRestart(of: printer, left: left, on: window) else { return nil }
+        }
+        return shared
+    }
+
+    private func names(of records: [BadgeRecord]) -> [String] {
+        let people = Dictionary(model.run.people(records).map { ($0.id, $0.name) }) { first, _ in first }
+        return records.map { people[$0.id] ?? "" }
     }
 
     /// Sends one pass after another, and has the cards turned over in between.
@@ -277,9 +303,10 @@ final class DirectJob {
     private var noted: [PrintJob] = []
     private var sinceNoted = 0, sentCount = 0
 
-    init(model: PrintDirectlyModel, document: BadgeDocument?) {
+    /// `heldBack` are the places, among the cards that were chosen, of the ones that aren't to be sent.
+    init(model: PrintDirectlyModel, without heldBack: Set<Int> = [], document: BadgeDocument?) {
         run = model.run
-        records = run.records(model.choice)
+        records = run.records(model.choice).enumerated().filter { !heldBack.contains($0.offset) }.map(\.element)
         let people = Dictionary(run.people(records).map { ($0.id, $0.name) }) { first, _ in first }
         names = records.map { people[$0.id] ?? "" }
         sides = model.card.sides

@@ -5,8 +5,8 @@ import Observation
 /// What's chosen in Print Directly: the printer, whose badges, which sides, how many of each, and the printer's own settings.
 @Observable
 final class PrintDirectlyModel {
-    /// The most copies of each card.
-    static let mostCopies = 100
+    /// The most copies of each card, as in Print Badges.
+    static let mostCopies = ChosenPages.mostCopies
 
     let finder: any DirectPrinterFinding
     /// The printer's settings and what to know about them, as the print panel's Card Printer section has them.

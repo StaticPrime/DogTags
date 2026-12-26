@@ -24,6 +24,9 @@ struct EvolisDriver: DirectDriver {
     /// How much of a dye's ink each shade takes.
     var tone = EvolisTone.plain
 
+    /// The guide says that what's written depends on the data sent before, and nothing in it says the printer forgets that between cards.
+    var keepsTracks: Bool { true }
+
     // MARK: Jobs
 
     func raster(for card: CGSize) throws -> CardRaster {
