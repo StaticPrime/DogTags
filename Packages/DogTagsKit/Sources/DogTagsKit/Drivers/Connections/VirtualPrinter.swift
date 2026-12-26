@@ -246,7 +246,7 @@ extension DirectLanguage {
             case "Rr": "ymcko"
             // The mark at the end of a color ribbon.
             case "Rcr": condition == .ribbonOut ? "ERR" : "OK"
-            case "Rco;l": condition == .ribbonOut ? "0" : "100"
+            case "Rco;I": condition == .ribbonOut ? "0" : "100"
             case _ where question.hasPrefix("Rlr"): Self.evolisReply(condition)
             // What it says to a question it doesn't know isn't written down.
             default: "ERR"

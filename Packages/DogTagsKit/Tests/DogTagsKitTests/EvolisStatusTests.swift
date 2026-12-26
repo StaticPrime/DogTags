@@ -13,19 +13,20 @@ struct EvolisStatusTests {
         return driver.status(from: asked.map { answers[$0].map { Data($0.utf8) } })
     }
 
-    /// Every one is a command that reads, going by the guide: "R" and what's read. None moves a card or sets anything.
+    /// Every one is a command that reads, going by the guide: "R" and what's read. None moves a card or sets anything. The counter's letter
+    /// is a capital i, which looks like a small L in print; and the ribbon, which every model knows, is asked last.
     @Test func onlyQuestionsAreAsked() {
-        #expect(P.driver("quantum").questions == [P.say("Rlr"), P.say("Rr"), P.say("Rcr"), P.say("Rco;l"), P.say("Rfv")])
+        #expect(P.driver("quantum").questions == [P.say("Rlr"), P.say("Rco;I"), P.say("Rcr"), P.say("Rfv"), P.say("Rr")])
         #expect(P.driver("kiosk").questions == P.driver("quantum").questions && P.driver("new-pebble").questions == P.driver("quantum").questions)
-        #expect(P.driver("dualys").questions == [P.say("Rlr"), P.say("Rr"), P.say("Rcr"), P.say("Rco;l")])
-        #expect(P.driver("tattoo").questions == [P.say("Rlr"), P.say("Rr"), P.say("Rco;l")])
+        #expect(P.driver("dualys").questions == [P.say("Rlr"), P.say("Rco;I"), P.say("Rcr"), P.say("Rr")])
+        #expect(P.driver("tattoo").questions == [P.say("Rlr"), P.say("Rco;I"), P.say("Rr")])
         for question in P.models.flatMap({ P.driver($0.id).questions }) {
             #expect(question.first == 27 && question.dropFirst().first == UInt8(ascii: "R") && question.last == 13 && question.count <= 7)
         }
     }
 
     @Test func aPrinterThatsWell() {
-        let answers = ["Rlr": "OK\r", "Rr": "ymcko\r", "Rcr": "OK\r", "Rco;l": "57\r", "Rfv": "B12.34\r"]
+        let answers = ["Rlr": "OK\r", "Rr": "ymcko\r", "Rcr": "OK\r", "Rco;I": "57\r", "Rfv": "B12.34\r"]
         #expect(status(answers) == DirectStatus(.ready, ribbon: "Color, black and clear coat (YMCKO)", cardsLeft: 57, firmware: "B12.34"))
         // One that has fewer questions is asked fewer.
         #expect(status(answers, "tattoo") == DirectStatus(.ready, ribbon: "Color, black and clear coat (YMCKO)", cardsLeft: 57))
@@ -60,11 +61,11 @@ struct EvolisStatusTests {
     @Test func whatCantBeReadIsUnknown() {
         #expect(status([:]) == DirectStatus() && P.driver("quantum").status(from: []) == DirectStatus())
         for said in ["", "\r", "\0\0", "HELLO\r", "é\r", "\u{1B}Rlr\r", "O\u{01}K\r"] {
-            #expect(status(["Rlr": said, "Rr": said, "Rcr": said, "Rco;l": said]) == DirectStatus(), "\(said.debugDescription)")
+            #expect(status(["Rlr": said, "Rr": said, "Rcr": said, "Rco;I": said]) == DirectStatus(), "\(said.debugDescription)")
         }
         // A number that isn't one, or that no ribbon has.
-        for said in ["-1\r", "99999999999999999999\r", "10001\r", "5.5\r", "ERR\r"] { #expect(status(["Rco;l": said]).cardsLeft == nil, "\(said.debugDescription)") }
-        #expect(status(["Rco;l": "0\r"]).cardsLeft == 0)
+        for said in ["-1\r", "99999999999999999999\r", "10001\r", "5.5\r", "ERR\r"] { #expect(status(["Rco;I": said]).cardsLeft == nil, "\(said.debugDescription)") }
+        #expect(status(["Rco;I": "0\r"]).cardsLeft == 0)
         for said in ["OK\r", "ERR\r", String(repeating: "A", count: 41) + "\r"] { #expect(status(["Rfv": said]).firmware == nil, "\(said.debugDescription)") }
         // Something long is cut short before anybody sees it.
         #expect(status(["Rlr": "ERR " + String(repeating: "A", count: 5000) + "\r"]).state == .stopped([.other("ERR " + String(repeating: "A", count: 56))]))

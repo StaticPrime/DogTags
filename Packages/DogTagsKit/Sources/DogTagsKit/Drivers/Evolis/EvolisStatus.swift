@@ -1,22 +1,25 @@
 import Foundation
 
-/// What an Evolis printer can be asked. Every one of these only reads.
+/// What an Evolis printer can be asked, in the order it's asked. Every one of these only reads.
+///
+/// How the last command went is asked first, so it's about the job. The ribbon comes last: every model knows that question, so an answer to
+/// one that a printer doesn't know isn't what it has to say of its last command the next time.
 enum EvolisQuestion: String, CaseIterable {
     /// How the last command went.
     case lastAnswer = "Rlr"
-    /// The ribbon it's set to.
-    case ribbon = "Rr"
+    /// How many cards the ribbon has left. The guide says it's not exact. It's a capital i, the only capital among the counters' letters.
+    case cardsLeft = "Rco;I"
     /// Whether a color ribbon isn't at the mark at its end.
     case ribbonEnd = "Rcr"
-    /// How many cards the ribbon has left. The guide says it's not exact.
-    case cardsLeft = "Rco;l"
     case firmware = "Rfv"
+    /// The ribbon it's set to.
+    case ribbon = "Rr"
 
     /// The questions a printer has an answer to, going by the marks beside each in the guide. `dialect` is the catalog's word for it.
     static func known(to dialect: String?) -> [EvolisQuestion] {
         switch dialect {
-        case "tattoo": [.lastAnswer, .ribbon, .cardsLeft]
-        case "dualys": [.lastAnswer, .ribbon, .ribbonEnd, .cardsLeft]
+        case "tattoo": [.lastAnswer, .cardsLeft, .ribbon]
+        case "dualys": [.lastAnswer, .cardsLeft, .ribbonEnd, .ribbon]
         default: allCases
         }
     }

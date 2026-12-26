@@ -76,9 +76,9 @@ struct VirtualPrinterTests {
         func answer(_ words: String) -> String { String(decoding: printer.take(ask(words, .evolis)).answer, as: UTF8.self) }
         #expect(answer("Rfv") == "1.0\r" && answer("Rlr") == "NO CARD\r" && answer("Rcr") == "OK\r" && answer("Rr") == "ymcko\r")
         printer.condition = .ready
-        #expect(answer("Rlr") == "OK\r" && answer("Rco;l") == "100\r")
+        #expect(answer("Rlr") == "OK\r" && answer("Rco;I") == "100\r")
         printer.condition = .ribbonOut
-        #expect(answer("Rcr") == "ERR\r" && answer("Rco;l") == "0\r")
+        #expect(answer("Rcr") == "ERR\r" && answer("Rco;I") == "0\r")
         printer.condition = .coverOpen
         #expect(answer("Rlr") == "\u{15}C", "a mark and a letter are whole by themselves")
         // One that takes a card to a station is a command by itself, with how it's fed before it or not, and so is the one that puts it out. The
