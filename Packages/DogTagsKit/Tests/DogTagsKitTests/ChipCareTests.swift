@@ -63,6 +63,87 @@ import Testing
         #expect(PagedChip.Version([0, 4, 3, 1, 2, 0, 0x0B, 3]) == .other(nil) && PagedChip.Version([0, 4, 3, 2, 2, 0, 0x0B, 3]) == .other(nil))
     }
 
+    // MARK: What's left of somebody else's
+
+    /// A card that was somebody else's has nothing of theirs on it once it's written, however much longer theirs was.
+    @Test(arguments: [ChipKind.ntag213, .ntag215, .ntag216, .ultralight]) func aUsedCardTellsNothingOfItsLastPerson(_ kind: ChipKind) async throws {
+        let theirs = String(repeating: "Ana Silva ", count: (kind.room - 10) / 10), card = SimulatedChip(kind, number: S.number)
+        try await ChipSession(card).write(S.text(theirs), key: S.noKeys)
+        try await ChipSession(card).write(S.links("a.bc"), key: S.noKeys)
+        let fresh = SimulatedChip(kind, number: S.number)
+        try await ChipSession(fresh).write(S.links("a.bc"), key: S.noKeys)
+        let new = await fresh.memory
+        #expect(await card.memory == new)
+    }
+
+    /// Taken away at any moment and then written for somebody else, it's the same.
+    @Test func nothingIsLeftHoweverOftenItsTakenAway() async throws {
+        let theirs = S.text(String(repeating: "Ana Silva ", count: 12))
+        let fresh = SimulatedChip(.ntag213, number: S.number)
+        try await ChipSession(fresh).write(S.links("a.bc"), key: S.noKeys)
+        let new = await fresh.memory
+        for commands in 0..<200 {
+            let card = SimulatedChip(.ntag213, number: S.number)
+            try await ChipSession(card).write(theirs, key: S.noKeys)
+            await card.takeAway(after: commands)
+            let error = await S.error { try await ChipSession(card).write(S.text("Bo Chen, team 7"), key: S.noKeys) }
+            await card.putBack()
+            try await ChipSession(card).write(S.links("a.bc"), key: S.noKeys)
+            #expect(await card.memory == new, "\(commands)")
+            if error == nil { return #expect(commands > 40) }
+        }
+        Issue.record("It never ended.")
+    }
+
+    /// Shorter words in a sector leave nothing of the longer ones that were there, which a door would read on into.
+    @Test func shorterWordsInASectorLeaveNoneOfTheLongerOnes() async throws {
+        for (sector, block) in [(2, 0), (0, 1), (35, 3)] {
+            let room = try #require(ClassicSectors.room(in: sector, from: block))
+            for count in [17, 32, room] where count <= room {
+                func recipe(_ words: String) -> ChipRecipe { ChipRecipe(sectors: [ChipSector(sector: sector, block: block, words: words)]) }
+                let whole = SimulatedChip(.classic4K, number: S.shortNumber), start = await whole.memory
+                try await ChipSession(whole).write(recipe(String(repeating: "x", count: count)), key: S.noKeys)
+                var steps = 0
+                while steps < 80 {
+                    let card = SimulatedChip(.classic4K, number: S.shortNumber)
+                    try await ChipSession(card).write(recipe(String(repeating: "x", count: count)), key: S.noKeys)
+                    await card.takeAway(after: steps)
+                    let error = await S.error { try await ChipSession(card).write(recipe("Bo"), key: S.noKeys) }
+                    await card.putBack()
+                    try await ChipSession(card).write(recipe("Bo"), key: S.noKeys)
+                    var expected = start
+                    expected.replaceSubrange((ClassicSectors.firstBlock(of: sector) + block) * 16..<(ClassicSectors.firstBlock(of: sector) + block) * 16 + 2, with: Data("Bo".utf8))
+                    #expect(await card.memory == expected, "\(sector), \(count), \(steps)")
+                    if error == nil { break }
+                    steps += 1
+                }
+                #expect(steps > 8 && steps < 80)
+            }
+        }
+    }
+
+    /// What isn't the rest of the same words is somebody else's, and stays: another entry's block, other data, and one the key can't write.
+    @Test func whatElseIsInASectorStays() async throws {
+        let full = String(repeating: "x", count: 16), start = ClassicSectors.firstBlock(of: 3) * 16
+        func after(_ second: [UInt8], _ sectors: [ChipSector] = [ChipSector(sector: 3, words: "Bo")], access: [UInt8]? = nil, key: ChipSector.Key = .factory) async throws -> [UInt8] {
+            let card = SimulatedChip(.classic1K, number: S.shortNumber)
+            await card.put(Array(full.utf8) + second, at: start)
+            if let access { await card.put(access, at: ClassicSectors.keyBlock(of: 3) * 16 + 6) }
+            try await ChipSession(card).write(ChipRecipe(sectors: sectors), key: S.noKeys)
+            #expect(await card.memory[start..<start + 16] == Data("Bo".utf8) + Data(count: 14))
+            return [UInt8](await card.memory[start + 16..<start + 48])
+        }
+        let words = Array("Gate 7".utf8) + [UInt8](repeating: 0, count: 26)
+        #expect(try await after(words) == [UInt8](repeating: 0, count: 32))
+        // Not text, and text with something after it.
+        for other in [[0xFF, 0xFE, 1, 2] + [UInt8](repeating: 0, count: 28), Array("Gate".utf8) + [0, 7] + [UInt8](repeating: 0, count: 26)] { #expect(try await after(other) == other) }
+        // Another entry of the badge's own, with something in it for this person or not.
+        let entries = [ChipSector(sector: 3, words: "Bo"), ChipSector(sector: 3, block: 1, words: "")]
+        #expect(try await after(words, entries) == words)
+        // The second block can be read with either key, and written with neither.
+        #expect(try await after(words, access: [0xDF, 0x07, 0x82]) == words)
+    }
+
     // MARK: Told wrong
 
     /// Settings that a password keeps from being read come back as the chip's first pages, since it reads on from its start there (NTAG21x).

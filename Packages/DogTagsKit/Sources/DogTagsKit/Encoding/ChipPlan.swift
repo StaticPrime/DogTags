@@ -85,12 +85,15 @@ struct ChipPlan: Sendable {
     /// The messages as phones read them; empty when there are none.
     let message: [UInt8]
     let blocks: [Blocks]
+    /// Where each entry of the badge's starts, counted from the card's first block, those with nothing to write for this person too.
+    let places: Set<Int>
 
     var isEmpty: Bool { message.isEmpty && blocks.isEmpty }
 
     init(_ recipe: ChipRecipe, key: (UUID) -> Data?) throws {
         if let problem = recipe.problems.first { throw problem }
         message = try ChipMessageFormat.bytes(recipe.messages)
+        places = Set(recipe.sectors.filter { ClassicSectors.room(in: $0.sector, from: $0.block) != nil }.map { ClassicSectors.firstBlock(of: $0.sector) + $0.block })
         blocks = try recipe.sectors.filter { !$0.words.isEmpty }.map { sector in
             var bytes = Array(sector.words.utf8)
             bytes += [UInt8](repeating: 0, count: sector.blocks.count * ClassicSectors.blockSize - bytes.count)

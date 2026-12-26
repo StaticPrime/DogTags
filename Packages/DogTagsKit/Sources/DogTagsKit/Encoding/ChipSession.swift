@@ -32,7 +32,7 @@ public struct ChipSession: Sendable {
         switch ChipGreeting(channel.greeting) {
         case let .sectors(kind):
             guard plan.message.isEmpty else { throw ChipError.wrongKind(kind) }
-            try await write(plan.blocks, to: kind)
+            try await write(plan.blocks, keeping: plan.places, to: kind)
         case let .pages(named):
             let card = try await pagedCard(named)
             guard plan.blocks.isEmpty, card.chip != nil else { throw ChipError.wrongKind(card.kind) }

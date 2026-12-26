@@ -4,16 +4,26 @@ import Foundation
 
 extension ChipSession {
     /// Writes blocks and reads them back. Every sector is opened with its key first, and asked whether that key may write there, so a
-    /// wrong key is found before anything's written.
-    func write(_ blocks: [ChipPlan.Blocks], to kind: ChipKind) async throws {
+    /// wrong key is found before anything's written. `places` is where each of the badge's entries starts, those with nothing in them too.
+    func write(_ blocks: [ChipPlan.Blocks], keeping places: Set<Int>, to kind: ChipKind) async throws {
         if let missing = blocks.first(where: { $0.sector >= kind.sectorCount }) { throw ChipError.badSector(missing.sector) }
+        try await writeEach(blocks, keeping: places)
+    }
+
+    private func writeEach(_ blocks: [ChipPlan.Blocks], keeping places: Set<Int>) async throws {
+        var left: [Range<Int>] = []
         for blocks in blocks {
             try await open(blocks)
-            try await checkAccess(to: blocks)
+            left.append(try await whatsLeft(after: blocks, keeping: places, access: try await checkAccess(to: blocks)))
         }
         try Task.checkCancellation()
-        for blocks in blocks {
+        for (blocks, left) in zip(blocks, left) {
             try await open(blocks)
+            // From its end, so that what's still there if the card's taken away is always found next to the words before it.
+            for block in left.reversed() {
+                let answer = try await exchange(ReaderCommand.write([UInt8](repeating: 0, count: ClassicSectors.blockSize), at: block))
+                guard answer.status == 0x9000 else { throw answer.refusal }
+            }
             for (index, block) in blocks.range.enumerated() {
                 let bytes = Array(blocks.bytes[index * ClassicSectors.blockSize..<(index + 1) * ClassicSectors.blockSize])
                 let answer = try await exchange(ReaderCommand.write(bytes, at: block))
@@ -23,6 +33,7 @@ extension ChipSession {
                 let kept = try await self.block(block)
                 guard kept.elementsEqual(blocks.bytes[index * ClassicSectors.blockSize..<(index + 1) * ClassicSectors.blockSize]) else { throw ChipError.notKept }
             }
+            for block in left where try await self.block(block).contains(where: { $0 != 0 }) { throw ChipError.notKept }
         }
     }
 
@@ -40,7 +51,7 @@ extension ChipSession {
     }
 
     /// Reads what the sector lets its keys do, which is with the keys themselves in its last block. That block is never written.
-    private func checkAccess(to blocks: ChipPlan.Blocks) async throws {
+    private func checkAccess(to blocks: ChipPlan.Blocks) async throws -> SectorAccess {
         let keyBlock = ClassicSectors.keyBlock(of: blocks.sector)
         // A second key that can be read by whoever has the first opens the sector, and then nothing in it.
         guard let last = try await ifAnswered({ try await block(keyBlock) }) else { throw ChipError.wrongKey(sector: blocks.sector) }
@@ -50,6 +61,27 @@ extension ChipSession {
             guard writers != .nobody else { throw ChipError.isLocked }
             guard writers == .either || blocks.isKeyB else { throw ChipError.wrongKey(sector: blocks.sector) }
         }
+        return access
+    }
+
+    /// The blocks after some that have the rest of longer words from before, which may be about somebody else whose card this was: a door would
+    /// read on into them. Words are text that goes on from the first block, with zeros after it to the end of its last. Anything else is
+    /// another's, and isn't touched, and neither is what the key can't write or another of the badge's entries.
+    private func whatsLeft(after blocks: ChipPlan.Blocks, keeping places: Set<Int>, access: SectorAccess) async throws -> Range<Int> {
+        let none = blocks.range.upperBound..<blocks.range.upperBound, firstOfSector = ClassicSectors.firstBlock(of: blocks.sector)
+        var old: [UInt8] = []
+        for block in blocks.first..<ClassicSectors.keyBlock(of: blocks.sector) where !old.contains(0) {
+            if block > blocks.first, places.contains(block) { break }
+            guard let bytes = try await ifAnswered({ try await self.block(block) }) else { return none }
+            old += bytes
+        }
+        let words = old.prefix { $0 != 0 }, end = blocks.first + (words.count + ClassicSectors.blockSize - 1) / ClassicSectors.blockSize
+        guard end > none.lowerBound, old.dropFirst(words.count).allSatisfy({ $0 == 0 }), String(bytes: words, encoding: .utf8) != nil else { return none }
+        let left = none.lowerBound..<end
+        return left.allSatisfy { block in
+            let writers = access.writers(ofBlock: block - firstOfSector, in: blocks.sector)
+            return writers == .either || (writers == .secondKey && blocks.isKeyB)
+        } ? left : none
     }
 
     private func block(_ block: Int) async throws -> [UInt8] {

@@ -157,10 +157,27 @@ extension ChipSession {
 
         try await write(page(lengthPage, of: unsaid), toPage: PagedCard.firstPage + lengthPage)
         if card.isNew { try await setUp(card) }
+        // From its end, so that what's still there if the card's taken away is always found next to the message after it.
+        let end = try await endOfWhatsLeft(after: last, on: card)
+        for index in (last..<end).reversed() { try await write([0, 0, 0, 0], toPage: PagedCard.firstPage + index) }
         for index in firstPage..<last where index != lengthPage { try await write(page(index, of: unsaid), toPage: PagedCard.firstPage + index) }
-        guard try await pages(PagedCard.firstPage, count: last) == unsaid else { throw ChipError.notKept }
+        guard try await pages(PagedCard.firstPage, count: end) == unsaid + [UInt8](repeating: 0, count: (end - last) * 4) else { throw ChipError.notKept }
         try await write(page(lengthPage, of: image), toPage: PagedCard.firstPage + lengthPage)
         guard try await pages(PagedCard.firstPage, count: last) == image else { throw ChipError.notKept }
+    }
+
+    /// Where the rest of a longer message ends that was there before, counting pages from the first with messages: `last` when there's none.
+    /// It may be about somebody else, whose card this was, and there are ways to read it without a message's length.
+    private func endOfWhatsLeft(after last: Int, on card: PagedCard) async throws -> Int {
+        let most = (card.start + card.openBytes) / 4
+        var place = last, end = last
+        while place < most {
+            let count = min(most - place, 4)
+            guard let used = try await pages(PagedCard.firstPage + place, count: count).lastIndex(where: { $0 != 0 }) else { break }
+            end = place + used / 4 + 1
+            place += count
+        }
+        return end
     }
 
     /// Says on a new card that it has messages, and how much room for them: once written, that stays. Everybody may read and write them.
