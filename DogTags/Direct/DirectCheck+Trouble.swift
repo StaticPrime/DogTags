@@ -496,11 +496,12 @@ extension DirectCheck {
         bench.close()
     }
 
-    /// What this copy of DogTags uses, in megabytes.
+    /// What this copy of DogTags uses, in megabytes, but for the graphics memory its windows are drawn with: macOS takes some hundreds each time
+    /// one's redrawn, and gives them back soon after.
     private static func memory() -> Double {
         var info = task_vm_info_data_t(), count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<natural_t>.size)
         let result = withUnsafeMutablePointer(to: &info) { $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) { task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count) } }
-        return result == KERN_SUCCESS ? Double(info.phys_footprint) / 1_048_576 : 0
+        return result == KERN_SUCCESS ? Double(Int64(info.phys_footprint) - info.ledger_tag_graphics_footprint) / 1_048_576 : 0
     }
 }
 #endif
