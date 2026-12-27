@@ -133,8 +133,8 @@ struct WalletPassFileTests {
         #expect(try code(.code128, "A-1") == ["format": "PKBarcodeFormatCode128", "message": "A-1", "messageEncoding": "iso-8859-1"])
     }
 
-    /// Wallet draws the bytes a message is in its encoding, and nothing says which that is, so scanners have to guess it right. They took "£12" and
-    /// "Þór" in a QR code for Japanese when they were in Latin-1.
+    /// Wallet draws the bytes a message is in its encoding, and nothing says which that is, so scanners have to guess it right. In Latin-1, "£12"
+    /// in a QR code was taken for Japanese, and "Þór" couldn't be read at all.
     @Test(arguments: [(WalletCode.Kind.qr, "CIQRCodeGenerator"), (.aztec, "CIAztecCodeGenerator"), (.pdf417, "CIPDF417BarcodeGenerator")])
     func scannersReadAccentsInCodes(_ kind: WalletCode.Kind, _ generator: String) throws {
         let encodings = ["iso-8859-1": String.Encoding.isoLatin1, "utf-8": .utf8]
