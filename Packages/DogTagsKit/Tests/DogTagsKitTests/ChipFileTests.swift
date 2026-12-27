@@ -443,6 +443,19 @@ import Testing
         #expect(await write(Self.recipe(Self.file("Ana", hasOwnKeys: true)), to: turned) == .needsNumber)
     }
 
+    /// What only the card's to read isn't said while nobody's signed in, and what should come hidden isn't believed in plain.
+    @Test func nothingSecretIsSaidInPlain() async throws {
+        let chip = WatchedChip(card { $0.applications[Self.here] = .init(keys: [.new, .new], files: [1: .init(read: 14, write: 0, bytes: Data(count: 32))]) }), key = [UInt8](Self.kept[Self.master]!)
+        var card = DESFireCard(ChipSession(chip))
+        #expect(try await card.select(Self.here))
+        for isSignedIn in [false, true] {
+            await #expect(throws: ChipError.refused(0)) { try await card.changeKey(1, from: ChipFilePlan.factoryKey, to: key, isSignedIn: isSignedIn) }
+        }
+        await #expect(throws: ChipError.refused(0)) { try await card.write(Array("Ana".utf8), to: 1, at: 0) }
+        await #expect(throws: ChipError.refused(0)) { try await card.read(0..<8, of: 1, isOpen: false) }
+        #expect(await chip.commands.count == 1)
+    }
+
     /// Each time somebody signs in, what they make up is new.
     @Test func whatsMadeUpIsNeverTheSame() async throws {
         let watched = WatchedChip(card())

@@ -45,11 +45,13 @@ struct DESFireCard {
     // MARK: Asking
 
     /// Gives it a command, and has its whole answer. `secret`, with its sums in it, is told so that only the card can read it, and so is an
-    /// answer of `hidden` bytes.
+    /// answer of `hidden` bytes. Neither goes without somebody signed in.
     mutating func ask(_ command: Command, _ data: [UInt8] = [], secret: [UInt8]? = nil, hidden: Int? = nil) async throws -> [UInt8] {
         do {
+            // A key would go through the air for all to hear.
+            guard chain != nil || (secret == nil && hidden == nil) else { throw ChipError.refused(0) }
             var told = data
-            if let secret { told += try chain?.hide(secret) ?? secret } else { try chain?.follow([command.rawValue] + data) }
+            if let secret, let sent = try chain?.hide(secret) { told += sent } else { try chain?.follow([command.rawValue] + data) }
             var answer = try await send(command, told), bytes = answer.data, parts = 1
             while answer.status == Refusal.more, chain == nil, parts < Self.mostParts {
                 answer = try await send(.more, [])
