@@ -118,6 +118,10 @@ struct SQLServerValueTests {
         for wrong in ["01000000 38", "03000000 38 05 00", "02000000 62 00", "02000000 99 00", "08000000 2A 01 09 000000 C546", "05000000 38 00 2A0000"] {
             #expect(throws: TDSError.nonsense) { try Self.cell(type, wrong) }
         }
+        // None has more than 8000 bytes in it: writing out millions would take minutes.
+        func bytes(_ count: Int) -> String { "\(TDSWords.long(count + 4).map { String(format: "%02X", $0) }.joined()) AD 02 0000 \(String(repeating: "07", count: count))" }
+        #expect(try Self.cell(type, bytes(8_000)).text.count == 16_002)
+        #expect(throws: TDSError.nonsense) { try Self.cell(type, bytes(8_100)) }
     }
 
     @Test(arguments: [("2604", "03 010203"), ("2410", "02 0102"), ("28", "02 0000"), ("28", "03 DBB937"), ("6A050502", "04 01020304"), ("2900", "03 805101"),
