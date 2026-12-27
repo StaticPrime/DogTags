@@ -39,7 +39,7 @@ struct DatabaseQueryCheckTests {
         "", " ", ";", "-- only a comment", "()", "(", ")", "name", "'SELECT 1'", "\"SELECT\" 1", "1",
         "INSERT INTO staff VALUES (1)", "UPDATE staff SET name = 'x'", "DELETE FROM staff", "DROP TABLE staff", "CREATE TABLE x (a int)", "ALTER TABLE staff ADD x int",
         "TRUNCATE TABLE staff", "GRANT ALL ON staff TO bo", "EXPLAIN SELECT 1", "CALL do_it()", "EXEC do_it", "SET x = 1", "BEGIN", "SHOW x", "PRAGMA x", "ATTACH 'x' AS y",
-        "SELECT 1; SELECT 2", "SELECT 1;;", "SELECT 1; DROP TABLE staff", "SELECT 1;\n-- fine\nDELETE FROM staff", "; SELECT 1", "SELECT 1; x",
+        "SELECT 1; SELECT 2", "SELECT 1;;", "SELECT 1; DROP TABLE staff", "SELECT 1;\n-- fine\nDELETE FROM staff", "; DELETE FROM staff", "SELECT 1; x",
         "SELECT * INTO copy FROM staff", "select id into copy from staff", "SELECT id\nINTO\nx FROM staff", "SELECT id/**/INTO/**/x FROM staff",
         "WITH a AS (SELECT 1) DELETE FROM staff", "WITH a AS (SELECT 1) UPDATE staff SET name = 'x'", "WITH a AS (SELECT 1) INSERT INTO staff SELECT * FROM a",
         "WITH a AS (SELECT 1)", "WITH a AS (SELECT 1) name", "WITH", "WITH a AS (DELETE FROM staff) SELECT 1",
@@ -48,6 +48,15 @@ struct DatabaseQueryCheckTests {
         "SELECT 1\u{0} FROM x", "SELECT '\u{0}'", "ＳＥＬＥＣＴ 1", "SELECT 1 ｉｎｔｏ x",
     ]) func everythingElseIsRefused(kind: DatabaseKind, query: String) {
         #expect(Self.isRefused(query, kind), "\(kind.title): \(query)")
+    }
+
+    /// Only for SQL Server is there a habit of putting one there. It isn't sent.
+    @Test func aSemicolonAtTheStart() throws {
+        for start in [";", "\n; ", "-- x\n;;"] {
+            #expect(try DatabaseQueryCheck.check(start + "WITH a AS (SELECT 1 x) SELECT * FROM a;", for: .sqlServer) == "WITH a AS (SELECT 1 x) SELECT * FROM a")
+            for kind in DatabaseKind.allCases where kind != .sqlServer { #expect(Self.isRefused(start + "SELECT 1", kind)) }
+        }
+        #expect(Self.isRefused(";WITH a AS (SELECT 1 x) DELETE FROM a", .sqlServer) && Self.isRefused(";SELECT 1;SELECT 2", .sqlServer))
     }
 
     // MARK: Comments and quotes
@@ -114,6 +123,7 @@ struct DatabaseQueryCheckTests {
         "WITH a AS (SELECT 1) (SELECT * FROM a) UNION (SELECT 2)", "SELECT * FROM a UNION DISTINCT SELECT 1", "SELECT ARRAY(SELECT 1), ARRAY[(SELECT 2)]",
         "SELECT * FROM a, LATERAL (SELECT a.x) b", "SELECT date '2026-12-27', x'1F', B'101' FROM t", "SELECT set, use, open, load FROM t", "SELECT u & 7 FROM t",
         "SELECT o.lo_price, (o).name, (o).lo_price, lo_price FROM o", "SELECT (a.b).c, ids[1].name FROM a", "SELECT s.ts_status, s.dept_read_only, pg_ls_dir FROM s",
+        "SELECT id, delete, insert FROM staff WHERE NOT delete AND update > '2026-01-01'", "SELECT DISTINCT merge FROM staff WHERE delete = false OR 1 = update", "WITH a AS (SELECT 1) SELECT delete FROM a",
     ]) func postgreSQLReads(query: String) throws {
         #expect(try DatabaseQueryCheck.check(query, for: .postgreSQL) == query)
     }
@@ -121,6 +131,8 @@ struct DatabaseQueryCheckTests {
     @Test(arguments: [
         "WITH a AS (DELETE FROM staff RETURNING *) SELECT * FROM a", "WITH a AS (INSERT INTO x VALUES (1) RETURNING *) SELECT 1", "WITH a AS (UPDATE x SET a = 1) SELECT 1",
         "WITH a AS (MERGE INTO x USING y ON true WHEN MATCHED THEN DELETE) SELECT 1", "WITH a AS MATERIALIZED (/**/delete from x) SELECT 1",
+        "WITH values AS (SELECT 1) DELETE FROM x", "WITH values AS (SELECT 1) UPDATE x SET a = 1", "WITH RECURSIVE t AS (SELECT 1 x) SEARCH DEPTH FIRST BY x SET values DELETE FROM t",
+        "WITH RECURSIVE t AS (SELECT 1 x) CYCLE x SET a USING \"select\" DELETE FROM t", "SELECT 1, into FROM staff", "SELECT 1 FROM staff FOR UPDATE OF staff",
         "WITH RECURSIVE t AS (SELECT 1 x) SEARCH DEPTH FIRST BY x SET o DELETE FROM t", "COPY staff TO '/tmp/x'", "COPY (SELECT 1) TO PROGRAM 'x'", "DO $$BEGIN END$$",
         "SELECT E'a\\'; DROP TABLE x; --'; DROP TABLE x", "SELECT E'a'\n'b\\''; DROP TABLE x --'", "SELECT 'a\\'; DROP TABLE x; --'", "SELECT $$a$$; DROP TABLE x; --$$", "SELECT $a$ $b$",
         "SELECT a$b$; DROP TABLE x; $b$", "SELECT dblink_exec('dbname=x', 'DROP TABLE y')", "SELECT * FROM dblink('x', 'y') AS t(a int)", "SELECT public . dblink_exec ('x')",
@@ -185,7 +197,7 @@ struct DatabaseQueryCheckTests {
         "SELECT * FROM a ORDER BY x OFFSET 10 ROWS FETCH NEXT 5 ROWS ONLY", "SELECT $12.50, £3, 0x, 0x1F, $action", "SELECT * FROM #recent, ##all, @t",
         "SELECT a FROM b FOR XML PATH('c'), ROOT('d')", "SELECT a FROM b FOR JSON AUTO", "SELECT * FROM (VALUES (1), (2)) v(x)", "SELECT x FROM a CROSS APPLY (SELECT 1 x) b",
         "WITH XMLNAMESPACES ('u' AS n) SELECT 1", "WITH a AS (SELECT 1 x) SELECT * FROM a OPTION (MAXRECURSION 5)", "SELECT {d '2026-12-27'}, {fn NOW()}",
-        "SELECT @@VERSION, name AS [begin] FROM sys.databases", "SELECT * FROM hr.dbo.staff AS s WITH (INDEX(ix), READPAST)", "SELECT send, throw, enable FROM t",
+        "SELECT @@VERSION, name AS [begin] FROM sys.databases", "SELECT * FROM hr.dbo.staff AS s WITH (INDEX(ix), READPAST)", "SELECT send, throw, enable, receive FROM t", "SELECT t.Receive, [t].Receive, Receive FROM t WHERE Receive = 1",
         "SELECT ALL a FROM b", "SELECT a'b' FROM c", "SELECT DISTINCT a FROM b INTERSECT SELECT 1",
         "SELECT * FROM a WITH (READUNCOMMITTED), b WITH (ROWLOCK, NOWAIT), c ([NOLOCK])", "SELECT [XLOCK], MAX(a.[TabLock]) FROM a ORDER BY [XLOCK]",
     ]) func sqlServerReads(query: String) throws {
@@ -212,7 +224,7 @@ struct DatabaseQueryCheckTests {
     }
 
     @Test(arguments: [
-        "SELECT * INTO #x FROM y", "SELECT £INTO x FROM y", "SELECT $INTO x FROM y", "SELECT $.DELETE FROM y", "SELECT 0xINTO x FROM y", "SELECT 1einto x FROM y", "SELECT * FROM OPENROWSET('a', 'b', 'c')",
+        "SELECT * INTO #x FROM y", "SELECT £INTO x FROM y", "SELECT $.RECEIVE * FROM q", "SELECT $RECEIVE * FROM q", "SELECT £RECEIVE * FROM q", "SELECT £.RECEIVE * FROM q", "SELECT * RECEIVE * FROM q", "SELECT a RECEIVE b FROM q", "SELECT $INTO x FROM y", "SELECT $.DELETE FROM y", "SELECT 0xINTO x FROM y", "SELECT 1einto x FROM y", "SELECT * FROM OPENROWSET('a', 'b', 'c')",
         "SELECT * FROM OPENROWSET(BULK 'x', SINGLE_CLOB) t", "SELECT * FROM OPENQUERY(x, 'DROP TABLE y')", "SELECT * FROM OPENDATASOURCE('a', 'b').c.d.e", "SELECT NEXT VALUE FOR dbo.s",
         "SELECT * FROM x WITH (TABLOCKX)", "SELECT * FROM x WITH (ROWLOCK, UPDLOCK)", "SELECT * FROM x WITH (TABLOCK)", "SELECT * FROM x WITH (HoldLock)",
         "SELECT * FROM x WITH (NOLOCK), y WITH (SERIALIZABLE)", "SELECT * FROM x (REPEATABLEREAD)", "SELECT * FROM x ([TabLockX])", "SELECT * FROM x (\"XLOCK \") AS y", "SELECT * FROM x OPTION (TABLE HINT(x, TABLOCK))",
@@ -249,7 +261,7 @@ struct DatabaseQueryCheckTests {
 
     @Test(arguments: [
         "VALUES (1, 'a'), (2, 'b')", "SELECT [a b], `c``d` FROM [insert]", "SELECT 'a\\', x'1F', 1_000", "SELECT * FROM pragma_table_info('staff')", "SELECT a -> 'b', c ->> '$.d' FROM t",
-        "WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM n LIMIT 5) SELECT x FROM n", "SELECT set, use, load FROM t",
+        "WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM n LIMIT 5) SELECT x FROM n", "SELECT set, use, load FROM t", "SELECT s.replace, replace FROM t s",
     ]) func sqliteReads(query: String) throws {
         #expect(try DatabaseQueryCheck.check(query, for: .sqlite) == query)
     }

@@ -168,8 +168,8 @@ private struct QueryReader {
             // MariaDB can be set up to take names in brackets, where a quote is only a quote. Nothing else has one outside a string.
             throw DatabaseError.notASelect
         case ";":
-            // It isn't sent.
-            isEnded = true
+            // It isn't sent. For SQL Server many put one before WITH, to end whatever may come before.
+            isEnded = kind != .sqlServer || !tokens.isEmpty
             index += 1
         case "0"..."9":
             try number()
@@ -374,13 +374,12 @@ private struct QueryShape {
     private static let queries: Set<String> = ["select", "values", "table"]
     /// What changes something wherever it is.
     private static let changing: Set<String> = ["into", "insert", "update", "delete", "merge", "replace"]
-    /// What starts another statement in SQL Server, which needs no semicolon between two. All but the last are never names there without
-    /// brackets.
+    /// What starts another statement in SQL Server, which needs no semicolon between two. They're never names there without brackets.
     private static let starting: Set<String> = [
         "add", "alter", "backup", "begin", "break", "bulk", "checkpoint", "close", "commit", "continue", "create", "dbcc", "deallocate", "declare",
         "deny", "drop", "dump", "exec", "execute", "exit", "goto", "grant", "if", "kill", "lineno", "load", "open", "print", "raiserror",
         "readtext", "reconfigure", "restore", "return", "revert", "revoke", "rollback", "save", "set", "setuser", "shutdown", "tran", "transaction", "trigger",
-        "truncate", "updatetext", "use", "waitfor", "while", "writetext", "receive",
+        "truncate", "updatetext", "use", "waitfor", "while", "writetext",
     ]
     /// What reads from somewhere else than the database in SQL Server.
     private static let reaching: Set<String> = ["openrowset", "openquery", "opendatasource"]
@@ -489,15 +488,29 @@ private struct QueryShape {
         let next = token(place + 1), previous = token(place - 1)
         switch kind {
         case .postgreSQL:
-            // Names of columns when they come after a dot or AS.
-            return word != "replace" && previous?.isMark(".") != true && previous?.isWord("as") != true
+            // Names of columns when they come after a dot or AS, and all but INTO where no statement can start.
+            return word != "replace" && previous?.isMark(".") != true && previous?.isWord("as") != true && (word == "into" || canStart(at: place))
         case .mySQL:
             return word != "merge" && previous?.isMark(".") != true && !(isFunction(word) && next?.isMark("(") == true)
         case .sqlServer:
             // "INNER MERGE JOIN" says how to join.
             return word != "replace" && !(word == "merge" && (next?.isWord("join") == true || next?.isWord("union") == true))
         case .sqlite:
-            return word != "merge" && !(word == "replace" && next?.isMark("(") == true)
+            // INTO comes after REPLACE, or it's a name.
+            return word != "merge" && word != "replace"
+        }
+    }
+
+    /// Words that something always follows, and that are never names in PostgreSQL and SQL Server.
+    private static let leading: Set<String> = ["all", "and", "case", "distinct", "else", "having", "not", "on", "or", "select", "then", "when", "where"]
+
+    /// Whether a statement could start here: not after a comma or a sign, nor after a word that something else has to follow.
+    private func canStart(at place: Int) -> Bool {
+        guard let previous = token(place - 1) else { return true }
+        switch previous.kind {
+        case .mark: return ![",", "=", "<", ">", "+", "-", "/", "%"].contains(previous.text)
+        case .word: return !Self.leading.contains(previous.text)
+        case .quotedName, .string, .number: return true
         }
     }
 
@@ -525,6 +538,8 @@ private struct QueryShape {
         // END CONVERSATION and the like, which aren't kept words.
         case "get", "move", "end": return next?.isWord("conversation") == true
         case "send": return next?.isWord("on") == true && token(place + 2)?.isWord("conversation") == true
+        // Not a kept word either. After a dot it's a name, unless that's an amount of money: "$.RECEIVE".
+        case "receive": return canStart(at: place) && !(token(place - 1)?.isMark(".") == true && [.word, .quotedName].contains(token(place - 2)?.kind))
         // "{call …}" runs a procedure.
         case "call": return token(place - 1)?.isMark("{") == true
         default: return Self.starting.contains(word) || Self.reaching.contains(word) || Self.locking.contains(word)
