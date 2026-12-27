@@ -330,6 +330,12 @@ struct SQLServerValueTests {
     @Test func errorsKeepValuesToThemselves() {
         let secret = TDSRefusal(message: TDSServerMessage(number: 245, isError: true, text: "Conversion failed when converting the varchar value 'Ada' to data type int."))
         #expect(!(secret.error.errorDescription ?? "Ada").contains("Ada"))
+        // These have it in other places than after "value", as a real server said them.
+        for (number, text) in [(506, "The invalid escape character \"Ada\" was specified in a LIKE predicate."), (9818, "The culture parameter 'Ada' provided in the function call is not supported."),
+                               (6522, "A .NET Framework error occurred during execution of user-defined routine or aggregate \"geography\": \nSystem.FormatException: 24114: The label Ada in the input well-known text (WKT) is not valid."),
+                               (9820, "The time zone parameter 'Ada' provided to AT TIME ZONE clause is invalid."), (13609, "JSON text is not properly formatted. Unexpected character 'A' is found at position 0.")] {
+            #expect(TDSRefusal(message: TDSServerMessage(number: number, isError: true, text: text)).error == secret.error, "\(number)")
+        }
         let plain = TDSRefusal(message: TDSServerMessage(number: 208, isError: true, text: "Invalid object name 'staff'."))
         #expect(plain.error == .refused("Invalid object name 'staff'."))
     }
