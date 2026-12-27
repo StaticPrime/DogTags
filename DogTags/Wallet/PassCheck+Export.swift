@@ -268,6 +268,18 @@ extension PassCheck {
         check("so is one of another kind", await answer("This isn’t a Pass Type ID certificate.", .alertSecondButtonReturn, on: window))
         await work.value
 
+        // Another's chosen in another badge's window, while this one's still asking about somebody.
+        let mine = certificate(), theirs = certificate("pass.org.example.theirs"), (shared, _, both) = Self.certificates([mine, theirs])
+        desk.empty()
+        let asking = BadgeRun(design: design(), assets: assets())
+        work = Task { await flow(shared).export(asking.records(.all), of: asking, as: .files) }
+        guard await wait(until: { has("Export Anyway", in: window.attachedSheet) }) else { return check("it asks about somebody first", false, said(in: window.attachedSheet)) }
+        shared.choose(theirs)
+        await press("Export Anyway", in: window.attachedSheet)
+        await work.value
+        check("passes are signed with the one that was shown", desk.names.count == 3 && both[0].count == 4 && both[1].count == 0, "\(desk.names) \(both.map(\.count))")
+        desk.empty()
+
         // Somebody says no, and then yes.
         signers[1].fail(WalletPassError.refused)
         work = Task { await flow(certificates).export(all, of: run, as: .files) }
