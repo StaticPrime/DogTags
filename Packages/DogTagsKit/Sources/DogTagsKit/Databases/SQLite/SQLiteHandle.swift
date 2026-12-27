@@ -63,7 +63,7 @@ final class SQLiteHandle {
         defer { sqlite3_finalize(statement) }
         let count = sqlite3_column_count(statement)
         guard count > 0, sqlite3_stmt_readonly(statement) != 0 else { throw DatabaseError.notASelect }
-        guard sqlite3_bind_parameter_count(statement) == 0 else { throw DatabaseError.refused("The query leaves a value open, as ? or :name. Write the value there instead.") }
+        guard sqlite3_bind_parameter_count(statement) == 0 else { throw DatabaseError.unsupported("The query leaves a value open, as ? or :name. Write the value there instead.") }
         var gathered = SQLiteRows(columns: (0..<count).map { place in
             SQLiteColumn(name: sqlite3_column_name(statement, place).map { String(cString: $0) } ?? "", declaration: sqlite3_column_decltype(statement, place).map { String(cString: $0) } ?? "")
         })
@@ -133,12 +133,15 @@ final class SQLiteHandle {
         switch result & 0xFF {
         case SQLITE_INTERRUPT: return stop.problem ?? .lost
         case SQLITE_NOTADB: return .notADatabase
-        case SQLITE_CORRUPT: return .refused("Part of “\(file.name)” is damaged, so it can’t be read.")
-        case SQLITE_BUSY, SQLITE_LOCKED: return stop.problem ?? .refused("Another app is writing to “\(file.name)”. Try again when it’s done.")
-        // It would have to read, make or mend a file beside this one.
+        case SQLITE_CORRUPT: return .unsupported("Part of “\(file.name)” is damaged, so it can’t be read.")
+        case SQLITE_BUSY, SQLITE_LOCKED: return stop.problem ?? .unsupported("Another app is writing to “\(file.name)”. Try again when it’s done.")
+        // It would have to mend the file, with what's beside it, and that's not for DogTags to do.
+        case SQLITE_READONLY where (result == SQLITE_READONLY | (3 << 8) || result == SQLITE_READONLY | (1 << 8)) && file.canReadChanges:
+            return .unsupported("“\(file.name)” was left in the middle of a change. Open it with the app that made it, quit that app, and try again.")
+        // It would have to read or make a file beside this one.
         case SQLITE_CANTOPEN, SQLITE_AUTH, SQLITE_PERM, SQLITE_READONLY: return .changesBesideFile
-        case SQLITE_IOERR: return .refused("“\(file.name)” couldn’t be read from the disk.")
-        case SQLITE_FULL: return .refused("There isn’t enough free space on this Mac to work out the query.")
+        case SQLITE_IOERR: return .unsupported("“\(file.name)” couldn’t be read from the disk.")
+        case SQLITE_FULL: return .unsupported("There isn’t enough free space on this Mac to work out the query.")
         case SQLITE_TOOBIG, SQLITE_NOMEM: return .tooLarge
         default:
             guard !isRunning, let words = sqlite3_errmsg(database) else { return .refused("Something in the rows doesn’t fit what the query does with it.") }

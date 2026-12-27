@@ -117,10 +117,14 @@ import Testing
         #expect(Self.texts(try await session.rows(of: .query("VALUES (1, 'a'), (2, 'b')"), mostRows: nil)) == [["column1", "column2"], ["1", "a"], ["2", "b"]])
         #expect(Self.texts(try await session.rows(of: .query("WITH a AS (SELECT 1 x) SELECT * FROM a WHERE x > 1"), mostRows: nil)) == [["x"]])
         for query in ["DELETE FROM staff", "SELECT 1; SELECT 2", "PRAGMA journal_mode = WAL", "ATTACH 'x' AS y", ""] { #expect(await Self.problem { try await session.rows(of: .query(query), mostRows: nil) } == .notASelect) }
-        for (query, words) in [("SELECT nmae FROM staff", "nmae"), ("SELECT * FROM stafff", "stafff"), ("SELECT FROM", "syntax"), ("SELECT * FROM staff WHERE name = ?", "?"), ("SELECT :name", ":name"), ("SELECT load_extension('x')", ""),
+        for (query, words) in [("SELECT nmae FROM staff", "nmae"), ("SELECT * FROM stafff", "stafff"), ("SELECT FROM", "syntax"), ("SELECT load_extension('x')", ""),
                                ("SELECT writefile('x', 'y')", "")] {
             guard case let .refused(said) = await Self.problem({ try await session.rows(of: .query(query), mostRows: nil) }) else { Issue.record("\(query)"); continue }
             #expect(words.isEmpty || said.contains(words), "\(said)")
+        }
+        for query in ["SELECT * FROM staff WHERE name = ?", "SELECT :name"] {
+            guard case let .unsupported(said) = await Self.problem({ try await session.rows(of: .query(query), mostRows: nil) }) else { Issue.record("\(query)"); continue }
+            #expect(said.contains("leaves a value open"))
         }
         // What went wrong with a row doesn't come with what's in it.
         for query in ["SELECT json(name) FROM staff", "SELECT json_extract('{}', name) FROM staff", "SELECT name FROM staff WHERE name MATCH name"] {
@@ -199,6 +203,6 @@ import Testing
         await session.close()
         #expect(await Self.problem { try await another.value } == .lost)
         let hurried = try await SQLiteSession.open(file, patience: 0.3)
-        #expect(await Self.problem { try await hurried.rows(of: forever, mostRows: nil) } == .timedOut)
+        #expect(await Self.problem { try await hurried.rows(of: forever, mostRows: nil) } == SQLiteStop.late)
     }
 }

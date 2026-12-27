@@ -472,7 +472,7 @@ import Testing
                 if letter == "S" { try await line.send(Line.say("1") + Line.say("t") { $0.short(1); $0.number(23) } + Line.columns([("a", 25)]) + Line.ready) }
             }
         }
-        guard case let .refused(words)? = await Self.problem({ try await Self.open(server).rows(of: .query("SELECT * FROM staff WHERE id = $1"), mostRows: nil) }) else { Issue.record("not refused"); return }
+        guard case let .unsupported(words)? = await Self.problem({ try await Self.open(server).rows(of: .query("SELECT * FROM staff WHERE id = $1"), mostRows: nil) }) else { Issue.record("not refused"); return }
         #expect(words.contains("$1"))
         server.stop()
     }
