@@ -306,6 +306,29 @@ struct BadgePreviewHostileTests {
         #expect(await Self.answer(from: previewer) { BadgePreview.icon(of: deeper, fitting: box, care: $0) } == nil)
     }
 
+    // MARK: Reading
+
+    @Test func onlyFilesAreRead() throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "BadgePreviewTests-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let file = folder.appending(path: "a"), empty = folder.appending(path: "b"), pipe = folder.appending(path: "c"), link = folder.appending(path: "d"), closed = folder.appending(path: "e")
+        var random = ZipTestRandom(seed: 9)
+        let bytes = random.bytes(3_000_000)
+        try bytes.write(to: file)
+        try Data().write(to: empty)
+        try bytes.write(to: closed)
+        #expect(mkfifo(pipe.path, 0o600) == 0 && chmod(closed.path, 0) == 0)
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: file)
+        #expect(BadgePreviewer.read(file) == bytes && BadgePreviewer.read(link) == bytes)
+        // Opening a pipe would wait for somebody to write into it.
+        for url in [empty, pipe, folder, closed, folder.appending(path: "gone")] { #expect(BadgePreviewer.read(url) == nil, "\(url.lastPathComponent)") }
+        // One that's cut short after it was opened, by a download that starts over, say, is damaged and no more.
+        let read = try #require(BadgePreviewer.read(file))
+        #expect(truncate(file.path, 100) == 0)
+        #expect(read.count == bytes.count && read.reduce(0) { $0 &+ Int($1) } >= 0)
+    }
+
     // MARK: Memory
 
     /// What's kept is everyone's who draws in the program, so only one that does nothing else lets go of it. These tests share theirs, so here

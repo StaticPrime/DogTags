@@ -43,8 +43,19 @@ public final class BadgePreviewer: @unchecked Sendable {
         picture(answer: answer) { care in Self.read(url).flatMap { BadgePreview.sides(of: $0, pixelsPerPoint: 2, care: care) } }
     }
 
-    /// A file on this Mac's disk is mapped, so only the parts that are looked at are read, and they take no memory of the program's own.
-    private static func read(_ url: URL) -> Data? { try? Data(contentsOf: url, options: .mappedIfSafe) }
+    /// The file, mapped wherever it is, so only the parts that are looked at are read, and they take no memory of the program's own. `Data` only
+    /// maps one on the Mac's own disk, and reads any other whole, however large. What's gone by the time it's looked at (the disk was taken out,
+    /// or the file cut short) comes out as zeros, where it would otherwise end the program. Nil when it can't be opened, or isn't a file.
+    static func read(_ url: URL) -> Data? {
+        // Without waiting: a pipe opens once somebody writes into it.
+        let file = open(url.path, O_RDONLY | O_NONBLOCK | O_CLOEXEC)
+        guard file >= 0 else { return nil }
+        defer { close(file) }
+        var info = stat()
+        guard fstat(file, &info) == 0, info.st_mode & S_IFMT == S_IFREG, info.st_size > 0, let size = Int(exactly: info.st_size),
+              let bytes = mmap(nil, size, PROT_READ, MAP_PRIVATE | MAP_RESILIENT_MEDIA, file, 0), bytes != MAP_FAILED else { return nil }
+        return Data(bytesNoCopy: bytes, count: size, deallocator: .unmap)
+    }
 
     /// Makes a picture on a thread of its own, and answers when it's done or time is up.
     func picture(answer: @escaping @Sendable (CGImage?) -> Void, make: @escaping @Sendable (RenderCare) -> CGImage?) {
