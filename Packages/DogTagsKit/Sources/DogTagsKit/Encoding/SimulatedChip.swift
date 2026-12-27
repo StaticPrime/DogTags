@@ -17,6 +17,8 @@ public actor SimulatedChip: ChipChannel {
     public nonisolated let kind: ChipKind
     /// Everything on the card, from its first byte. It's as if it could all be read, keys too.
     public private(set) var memory: Data
+    /// The card itself, when it's a MIFARE DESFire: one of those has no blocks or pages, and speaks for itself.
+    public private(set) var desfire: SimulatedDESFire? { didSet { memory = desfire?.image ?? memory } }
     /// How many commands it's been given, while it was there.
     public private(set) var commandCount = 0
 
@@ -42,23 +44,32 @@ public actor SimulatedChip: ChipChannel {
         case .ultralight: .ultralight
         case .classic1K, .classic4K, .desfire, .other: nil
         }
-        self.init(kind, chip: chip, number: number, reader: reader)
+        self.init(kind, chip: chip, number: number, reader: reader, desfire: kind == .desfire ? SimulatedDESFire(number: number) : nil)
     }
 
-    init(_ kind: ChipKind, chip: PagedChip?, number: Data, reader: Reader = .simple, greeting: Data? = nil) {
+    /// A MIFARE DESFire card.
+    public init(_ desfire: SimulatedDESFire, reader: Reader = .simple) {
+        self.init(.desfire, chip: nil, number: Data(desfire.number), reader: reader, desfire: desfire)
+    }
+
+    init(_ kind: ChipKind, chip: PagedChip?, number: Data, reader: Reader = .simple, greeting: Data? = nil, desfire: SimulatedDESFire? = nil) {
         self.kind = kind
         self.chip = chip
         self.number = number
         self.reader = reader
+        self.desfire = desfire
         self.greeting = greeting ?? {
             switch kind {
             case .classic1K: ChipGreeting.bytes(named: 1)
             case .classic4K: ChipGreeting.bytes(named: 2)
-            case .other: Data([0x3B, 0x81, 0x80, 0x01, 0x80, 0x80])
+            // The greeting of any card with a program of its own that says nothing about itself.
+            case .desfire, .other: Data([0x3B, 0x81, 0x80, 0x01, 0x80, 0x80])
             default: ChipGreeting.bytes(named: 3)
             }
         }()
-        if let chip {
+        if let desfire {
+            memory = desfire.image
+        } else if let chip {
             memory = Data(Self.pages(of: chip, number: [UInt8](number)))
         } else {
             memory = Data((0..<kind.sectorCount).flatMap { sector in
@@ -102,10 +113,19 @@ public actor SimulatedChip: ChipChannel {
         heldKeys = [:]
         isAsleep = false
         isHandingOn = false
+        desfire?.loseField()
+    }
+
+    /// Changes a MIFARE DESFire card, as whoever owns it might have.
+    public func changeDESFire(_ change: @Sendable (inout SimulatedDESFire) -> Void) {
+        guard var card = desfire else { return }
+        change(&card)
+        desfire = card
     }
 
     /// Locks everything on it, for good.
     public func lock() {
+        desfire?.settings = 0
         if let chip {
             put([0xFF, 0xFF], at: 10)
             put([0x0F], at: 15)
@@ -162,6 +182,7 @@ public actor SimulatedChip: ChipChannel {
     }
 
     private func answer(_ command: [UInt8]) -> [UInt8] {
+        if desfire != nil, command.first != 0xFF { return desfire?.answer(command) ?? [] }
         guard command.count >= 4, command[0] == 0xFF else { return [0x6E, 0x00] }
         if let refusal = refusals[command[1]] { return [UInt8(refusal >> 8), UInt8(refusal & 0xFF)] }
         let place = Int(command[2]) << 8 | Int(command[3])
@@ -169,7 +190,7 @@ public actor SimulatedChip: ChipChannel {
         if command[1] == 0x00, reader == .direct { return handOnDirectly(command) }
         guard !isHandingOn else { return [0x69, 0x86] }
         switch command[1] {
-        case 0xCA where place == 0: return [UInt8](number) + Self.done
+        case 0xCA where place == 0: return (desfire?.shownNumber ?? [UInt8](number)) + Self.done
         case _ where isAsleep: return Self.failed
         case 0xB0:
             guard command.count == 5 else { return Self.wrongLength }

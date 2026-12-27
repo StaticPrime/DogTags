@@ -7,7 +7,7 @@ extension BadgeDesign {
     /// badge draws this.
     ///
     /// In text, on the card or for a phone to show, dates and numbers are written the way the locale writes them. In barcodes, on
-    /// the stripe, and in a smart card's links and sectors they're the same on every Mac: a date is "2026-12-24" unless its token
+    /// the stripe, and in a smart card's links, sectors and files they're the same on every Mac: a date is "2026-12-24" unless its token
     /// has a format, and formats are in English.
     public func merged(with record: BadgeRecord, context: ValueContext = ValueContext()) -> BadgeDesign {
         let merger = RecordMerger(data, record: record, context: context)
@@ -174,12 +174,13 @@ struct RecordMerger {
 
     func merged(_ chip: ChipRecipe) -> ChipRecipe {
         var chip = chip
-        // Text is for whoever holds the phone, as the card's own is. Links and sectors are for machines.
+        // Text is for whoever holds the phone, as the card's own is. Links, sectors and files are for machines.
         for index in chip.messages.indices {
             let words = chip.messages[index].words
             chip.messages[index].words = chip.messages[index].kind == .text ? text.merge(words) : code.merge(words, isLink: true)
         }
         for index in chip.sectors.indices { chip.sectors[index].words = code.merge(chip.sectors[index].words) }
+        for index in chip.files.indices { chip.files[index].words = code.merge(chip.files[index].words) }
         return chip
     }
 

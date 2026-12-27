@@ -2,8 +2,9 @@ import Foundation
 
 /// Reads and writes a card that's on a reader.
 ///
-/// It uses the commands PC/SC part 3 has for cards with no program of their own, which ordinary readers know. It never writes what locks a
-/// chip, its settings, a password, a sector's keys, or the block or pages with its number, and it never tries keys it isn't given.
+/// It uses the commands PC/SC part 3 has for cards with no program of their own, which ordinary readers know, and a MIFARE DESFire card's own.
+/// It never writes what locks a chip, its settings, a password, a sector's keys, or the block or pages with its number, and it never tries
+/// keys it isn't given. On a MIFARE DESFire card it changes the keys of applications it makes, and never the card's own.
 public struct ChipSession: Sendable {
     public let channel: any ChipChannel
 
@@ -15,6 +16,7 @@ public struct ChipSession: Sendable {
         switch ChipGreeting(channel.greeting) {
         case let .sectors(kind): return ChipReading(kind: kind, number: number)
         case let .other(name): return ChipReading(kind: .other(name), number: number)
+        case .program: return ChipReading(kind: try await programCard().kind, number: number)
         case let .pages(named):
             // One that can't be read any further still has its number.
             guard let card = try await ifAnswered({ try await pagedCard(named) }) else { return ChipReading(kind: .ultralight, number: number) }
@@ -23,28 +25,35 @@ public struct ChipSession: Sendable {
     }
 
     /// Writes one person's recipe, with their details in it, and reads it back. Everything that can be checked is checked before anything's
-    /// written. `key` gives the six bytes of a key by its id; nil when it isn't there.
+    /// written. `key` gives the bytes of a key by its id, 6 for a sector and 16 for a file; nil when it isn't there.
     ///
-    /// Messages and sectors with nothing in them are left as they are on the card. Cancelling stops it before it writes, and not after.
+    /// Messages, sectors and files with nothing in them are left as they are on the card. Cancelling stops it before it writes, and not after.
     public func write(_ recipe: ChipRecipe, key: @Sendable (UUID) -> Data?) async throws {
         let plan = try ChipPlan(recipe, key: key)
         guard !plan.isEmpty else { return }
         switch ChipGreeting(channel.greeting) {
         case let .sectors(kind):
+            guard plan.files.isEmpty else { throw ChipError.needsDESFire(kind) }
             guard plan.message.isEmpty else { throw ChipError.wrongKind(kind) }
             try await write(plan.blocks, keeping: plan.places, to: kind)
         case let .pages(named):
             let card = try await pagedCard(named)
+            guard plan.files.isEmpty else { throw ChipError.needsDESFire(card.kind) }
             guard plan.blocks.isEmpty, card.chip != nil else { throw ChipError.wrongKind(card.kind) }
             try await write(plan.message, to: card)
-        case let .other(name): throw ChipError.wrongKind(.other(name))
+        case let .other(name): throw plan.files.isEmpty ? ChipError.wrongKind(.other(name)) : .needsDESFire(.other(name))
+        case .program:
+            let card = try await programCard()
+            guard !plan.files.isEmpty else { throw ChipError.wrongKind(card.kind) }
+            guard card.kind == .desfire else { throw ChipError.needsDESFire(card.kind) }
+            try await write(plan.files, to: card)
         }
     }
 
     // MARK: The number
 
     /// The number the card was made with; nil when it gives none, or one that's new each time it's put down.
-    private func number() async throws -> Data? {
+    func number() async throws -> Data? {
         guard let answer = try await ifAnswered({ try await exchange(ReaderCommand.number) }), answer.isDone else { return nil }
         let number = answer.data
         // Cards for short distances have 4, 7 or 10 bytes, and the ones for longer distances 8.
