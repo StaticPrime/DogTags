@@ -24,6 +24,11 @@ extension PassCheck {
 
     static func escape(_ sheet: NSWindow) { FieldsCheck.press("\u{1B}", 53, in: sheet) }
     static func enter(_ sheet: NSWindow) { FieldsCheck.post("\r", 36, in: sheet) }
+    /// The same just after a sheet's changed: its buttons learn their keys a moment after what it says is there, sooner than anybody presses one.
+    private static func enterOnceReady(_ sheet: NSWindow) async {
+        try? await Task.sleep(for: .milliseconds(200))
+        enter(sheet)
+    }
 
     static func checkSheet() async {
         var plain = design()
@@ -261,9 +266,9 @@ extension PassCheck {
         enter(adding)
         check("the right one says who it's for", await wait(until: { Self.words(in: adding).contains("pass.org.example.kept") }), Self.words(in: adding))
         check("and what becomes of it, before anything's kept", (try? store.certificates())?.isEmpty == true && Self.words(in: adding).contains("kept until DogTags quits"), Self.words(in: adding))
-        check("the password isn't on screen any more", fields(in: adding).isEmpty)
+        check("the password isn't on screen any more", await wait(until: { fields(in: adding).isEmpty }))
         check("and undo has nothing of it", adding.undoManager?.canUndo != true && window.undoManager?.canUndo != true && !bench.undo.canUndo, "\(adding.undoManager?.undoActionName ?? "nil")")
-        enter(adding)
+        await enterOnceReady(adding)
         check("then it's kept", await wait(until: { sheet.attachedSheet == nil }) && (try? store.certificates()) == [known])
         check("and chosen in the list", await wait(until: { Support.views(NSTableView.self, in: sheet.contentView).first?.selectedRow == 0 }))
 
@@ -272,7 +277,7 @@ extension PassCheck {
             await type("open sesame", in: adding, field: 0)
             enter(adding)
             check("one that's there already says so", await wait(until: { Self.words(in: adding).contains("in the Keychain already") }))
-            enter(adding)
+            await enterOnceReady(adding)
             _ = await wait { sheet.attachedSheet == nil }
             check("and isn't there twice", (try? store.certificates()) == [known])
         }
