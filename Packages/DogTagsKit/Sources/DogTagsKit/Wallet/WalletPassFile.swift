@@ -179,8 +179,9 @@ extension WalletPassFile {
             expirationDate: own.expiry.map { lastMoment(of: $0, in: own.context.timeZone) }, sharingProhibited: !pass.canBeShared,
             barcodes: pass.code.flatMap { code in
                 message.map { message in
-                    // Many scanners take what isn't marked for this one, and it has room for the most.
-                    let isLatin = message.unicodeScalars.allSatisfy { $0.value < 256 }
+                    // As the card's own codes are written, since nothing in a pass tells scanners which it is: they take QR codes for UTF-8, and
+                    // read "£12" in the other as something else, but the other kinds for Latin-1, which has room for the most.
+                    let isLatin = message.unicodeScalars.allSatisfy { $0.value < (code.kind == .qr ? 128 : 256) }
                     return [Contents.Barcode(format: code.kind.wallet, message: message, messageEncoding: isLatin ? "iso-8859-1" : "utf-8",
                                              altText: code.showsWords ? oneLine(code.words) : nil)]
                 }

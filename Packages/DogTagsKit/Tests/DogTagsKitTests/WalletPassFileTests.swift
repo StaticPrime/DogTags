@@ -1,3 +1,4 @@
+import CoreImage
 import CryptoKit
 import Foundation
 import ImageIO
@@ -120,10 +121,29 @@ struct WalletPassFileTests {
             pass.code = WalletCode(kind: kind, words: words)
             return try #require((try Self.json(pass)["barcodes"] as? [[String: String]])?.first)
         }
-        #expect(try code(.qr, "Zoë ÿ") == ["format": "PKBarcodeFormatQR", "message": "Zoë ÿ", "messageEncoding": "iso-8859-1"])
+        #expect(try code(.qr, "A-1") == ["format": "PKBarcodeFormatQR", "message": "A-1", "messageEncoding": "iso-8859-1"])
+        #expect(try code(.qr, "Zoë ÿ") == ["format": "PKBarcodeFormatQR", "message": "Zoë ÿ", "messageEncoding": "utf-8"])
+        #expect(try code(.aztec, "Zoë ÿ")["messageEncoding"] == "iso-8859-1" && code(.pdf417, "Zoë ÿ")["messageEncoding"] == "iso-8859-1")
         #expect(try code(.aztec, "Łódź") == ["format": "PKBarcodeFormatAztec", "message": "Łódź", "messageEncoding": "utf-8"])
         #expect(try code(.pdf417, "漢")["format"] == "PKBarcodeFormatPDF417" && code(.pdf417, "漢")["messageEncoding"] == "utf-8")
         #expect(try code(.code128, "A-1") == ["format": "PKBarcodeFormatCode128", "message": "A-1", "messageEncoding": "iso-8859-1"])
+    }
+
+    /// Wallet draws the bytes a message is in its encoding, and nothing says which that is, so scanners have to guess it right. They took "£12" and
+    /// "Þór" in a QR code for Japanese when they were in Latin-1.
+    @Test(arguments: [(WalletCode.Kind.qr, "CIQRCodeGenerator"), (.aztec, "CIAztecCodeGenerator"), (.pdf417, "CIPDF417BarcodeGenerator")])
+    func scannersReadAccentsInCodes(_ kind: WalletCode.Kind, _ generator: String) throws {
+        let encodings = ["iso-8859-1": String.Encoding.isoLatin1, "utf-8": .utf8]
+        for words in ["£12", "Þór", "Raum 3 §7", "«A»", "ÁÉÍÓÚ", "José Núñez", "Müller"] {
+            var pass = S.pass
+            pass.code = WalletCode(kind: kind, words: words)
+            let code = try #require((try Self.json(pass)["barcodes"] as? [[String: String]])?.first)
+            let encoding = try #require(encodings[code["messageEncoding"] ?? ""]), bytes = try #require(code["message"]?.data(using: encoding))
+            let filter = try #require(CIFilter(name: generator, parameters: ["inputMessage": bytes])), drawn = try #require(filter.outputImage)
+            let large = drawn.transformed(by: CGAffineTransform(scaleX: 8, y: 8)), frame = large.extent.insetBy(dx: -80, dy: -80)
+            let image = try #require(CIContext().createCGImage(large.composited(over: CIImage(color: .white).cropped(to: frame)), from: frame))
+            #expect(BarcodeProbe.scan(image, for: kind.symbology.visionKind) == [words], "\(kind) \(words)")
+        }
     }
 
     @Test(arguments: [("Asia/Kolkata", "2027-06-30", "+05:30"), ("America/New_York", "2027-06-30", "-04:00"), ("America/New_York", "2027-12-31", "-05:00"),
