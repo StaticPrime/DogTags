@@ -64,8 +64,22 @@ struct WalletRecordTests {
         pass.photoField = S.photo
         let design = S.design(pass)
         #expect(design.removingField(S.photo).pass?.photoField == nil && design.removingField(S.photo).pass?.expiryField == S.expires)
-        #expect(design.removingField(S.expires).pass?.expiryField == nil)
         #expect(design.removingField(S.expires).pass?.entries == pass.entries && design.removingField(S.name).pass == pass)
+    }
+
+    /// A pass that ran out on a day doesn't become one that never does, because its field went, or is for something else now, or can't be read.
+    @Test func aPassNeverBecomesGoodForeverByItself() throws {
+        let design = S.design(records: [S.ana])
+        var draft = FieldDraft(design)
+        draft.setKind(.picture, of: S.expires)
+        for changed in [design.removingField(S.expires), draft.applied(to: design)] {
+            #expect(changed.pass?.expiryField == S.expires)
+            let ana = try #require(changed.data.records.first)
+            #expect(changed.passProblems(for: ana, context: S.context).map(\.kind).contains(.pass(.noExpiry)))
+            #expect(throws: WalletPassError.noExpiry) { try WalletPassFile.data(for: ana, in: changed, assets: AssetStore(), signer: PretendSigner(), context: S.context) }
+        }
+        #expect(throws: DecodingError.self) { try JSONDecoder().decode(WalletPass.self, from: Data(#"{"organization": "Harbor", "expiryField": "2027"}"#.utf8)) }
+        #expect(try JSONDecoder().decode(WalletPass.self, from: Data(#"{"organization": "Harbor", "expiryField": null}"#.utf8)).expiryField == nil)
     }
 
     @Test func theFieldSheetSaysWhereAPassUsesOne() {
@@ -86,7 +100,7 @@ struct WalletRecordTests {
             draft.setKind(kind, of: field)
             return draft.applied(to: S.design(pass)).pass
         }
-        #expect(changed(S.photo, to: .text)?.photoField == nil && changed(S.expires, to: .picture)?.expiryField == nil)
+        #expect(changed(S.photo, to: .text)?.photoField == nil)
         // Text can still say which day it is.
         #expect(changed(S.expires, to: .text)?.expiryField == S.expires)
     }

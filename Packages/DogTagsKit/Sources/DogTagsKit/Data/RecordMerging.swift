@@ -74,8 +74,9 @@ extension BadgeDesign {
     }
 
     /// The design with a field taken away, its values and pictures with it. Placeholders, rules, the smart card's number and the
-    /// Wallet pass's photo and last day let go of it; tokens naming it stay as they were typed. A date counted from it stays empty until it's given another field,
-    /// rather than being counted from the day of printing.
+    /// Wallet pass's photo let go of it; tokens naming it stay as they were typed. A date counted from it stays empty until it's given another
+    /// field, rather than being counted from the day of printing, and a Wallet pass that ran out on it can't be made until then, rather than being
+    /// good forever.
     ///
     /// A linked file's column for it is no longer read. When rows find their records by the field, or no other column is
     /// read, there's no refreshing from the file any more, so the link goes.

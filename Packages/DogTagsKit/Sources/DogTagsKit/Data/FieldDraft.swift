@@ -365,8 +365,8 @@ public struct FieldDraft: Sendable {
         }
         // A card's number is typed in, as it were.
         if !new.isTyped { design.stopKeepingChipNumber(in: id) }
-        if old == .picture || new == .picture { design.pass?.letGo(of: id) }
         guard old == .picture else { return }
+        design.pass?.letGo(of: id)
         for side in design.sides {
             for layer in design[side].allLayers where layer.placeholder?.field == id {
                 design[side].updateLayer(id: layer.id) { $0.placeholder?.field = nil }
