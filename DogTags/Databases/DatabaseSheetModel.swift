@@ -35,7 +35,9 @@ final class DatabaseSheetModel {
     /// What's going on, in words; nil when nothing is.
     private(set) var working: String?
     /// What went wrong, until something's done about it.
-    private(set) var problem: String?
+    private(set) var problem: String? { didSet { if problem == nil { asksForFolder = false } } }
+    /// Whether what went wrong is that the file's latest changes are in others next to it, which only its folder lets DogTags read.
+    private(set) var asksForFolder = false
     /// Where the keyboard should go, once: a number tells one time from the next.
     private(set) var focus: (place: Place, turn: Int)?
 
@@ -45,8 +47,9 @@ final class DatabaseSheetModel {
     /// Told once what the badge gets is read.
     @ObservationIgnored var finish: (DatabaseAnswer) -> Void = { _ in }
 
-    /// `known` is what's read now, to start with; `connection` how it's reached; and `place` where the keyboard starts.
-    init(purpose: Purpose, connections: DatabaseConnections, known: DatabaseContent? = nil, connection: UUID? = nil, at place: Place? = nil) {
+    /// `known` is what's read now, to start with; `connection` how it's reached; and `place` where the keyboard starts. `asksForFolder` offers to
+    /// choose the folder of a file at once.
+    init(purpose: Purpose, connections: DatabaseConnections, known: DatabaseContent? = nil, connection: UUID? = nil, at place: Place? = nil, asksForFolder: Bool = false) {
         self.purpose = purpose
         self.connections = connections
         self.known = known
@@ -59,6 +62,7 @@ final class DatabaseSheetModel {
         if case let .query(text)? = known { (choice, query) = (.query, text) }
         if let start { use(start) } else if case .linking = purpose, let last = connections.connections.first { use(last) }
         focus = (place ?? (chosen?.password == .asked ? .password : .host), 0)
+        self.asksForFolder = asksForFolder
     }
 
     var isRefreshing: Bool { if case .refreshing = purpose { true } else { false } }
@@ -178,6 +182,26 @@ final class DatabaseSheetModel {
         }
     }
 
+    /// The folder the file is in.
+    var folder: URL? { file.map { (LinkedFiles.file(from: $0.bookmark)?.url ?? URL(fileURLWithPath: $0.path)).deletingLastPathComponent() } }
+
+    /// Takes the folder of the file that's chosen, to read the changes beside it too, and goes on.
+    func choose(folder url: URL) {
+        guard working == nil, let file, let folder else { return }
+        guard url.resolvingSymlinksInPath().path == folder.resolvingSymlinksInPath().path else {
+            show("“\(DatabaseNames.shown(file.name))” isn’t in “\(DatabaseNames.shown(url.lastPathComponent))”. Choose “\(DatabaseNames.shown(folder.lastPathComponent))”, the folder it’s in.")
+            asksForFolder = true
+            return
+        }
+        do {
+            self.file = try DatabaseFile(LinkedFiles.file(from: file.bookmark)?.url.lastPathComponent ?? file.name, in: url)
+            connect()
+        } catch {
+            show(DatabaseNames.words(for: error))
+            asksForFolder = true
+        }
+    }
+
     /// Forgets the connection that's chosen. What's typed stays.
     func forgetChosen() {
         guard let chosen, working == nil else { return }
@@ -242,7 +266,9 @@ final class DatabaseSheetModel {
 
     /// Whether the database answered, and only what was asked for can't be had.
     private static func isAboutContent(_ error: any Error) -> Bool {
-        switch error {
+        // The file can't be read as it is, whatever's asked for.
+        if error as? DatabaseError == .changesBesideFile { return false }
+        return switch error {
         case DatabaseError.refused, DatabaseError.notASelect, DatabaseError.unsupported, DatabaseError.tooLarge, is Trouble: true
         default: false
         }
@@ -277,8 +303,8 @@ final class DatabaseSheetModel {
     /// How many rows show what's in one.
     static let previewRows = 20
 
-    /// What's read now, by the link this began from.
-    @ObservationIgnored private let known: DatabaseContent?
+    /// What's read now, by the link this began from, or was chosen before going back to how it's reached.
+    @ObservationIgnored private var known: DatabaseContent?
     /// The connection that's open.
     @ObservationIgnored private var used: KeptConnection?
     /// Something to know about the connection, that nothing has to be done about.
@@ -345,8 +371,6 @@ final class DatabaseSheetModel {
         }
     }
 
-    private static let longestQuery = 200_000
-
     // MARK: The first rows
 
     enum Preview {
@@ -374,14 +398,14 @@ final class DatabaseSheetModel {
 
     private func look(at content: DatabaseContent, after delay: Double = 0) {
         stopPreview()
-        guard let reader else { return }
+        guard let reader, let kind = used?.place.kind else { return }
         preview = .reading
         previewing = Task { [weak self] in
             if delay > 0 { try? await Task.sleep(for: .seconds(delay)) }
             guard !Task.isCancelled else { return }
             let result: Preview
             do {
-                if case let .query(text) = content { try Self.check(text) }
+                try Self.check(content, for: kind)
                 let rows = try await reader.rows(of: content, mostRows: Self.previewRows, within: 60)
                 result = .shown(DatabasePreview(rows))
             } catch {
@@ -394,8 +418,9 @@ final class DatabaseSheetModel {
         }
     }
 
-    private static func check(_ query: String) throws {
-        guard query.utf8.count <= longestQuery else { throw DatabaseError.refused("The query is too long.") }
+    /// Refuses a query that does more than read, before it goes anywhere. Whoever sends it checks it again.
+    private static func check(_ content: DatabaseContent, for kind: DatabaseKind) throws {
+        if case let .query(text) = content { _ = try DatabaseQueryCheck.check(text, for: kind) }
     }
 
     /// Waits until the first rows are there.
@@ -414,7 +439,7 @@ final class DatabaseSheetModel {
         stopPreview()
         if case .reading = preview { preview = .nothing }
         begin("Reading…") { [weak self] in
-            if case let .query(text) = content { try Self.check(text) }
+            if let kind = self?.used?.place.kind { try Self.check(content, for: kind) }
             try await self?.read(content, through: reader)
         }
     }
@@ -456,7 +481,14 @@ final class DatabaseSheetModel {
             self.working = nil
             self.task = nil
             guard let failure, !(failure is CancellationError) else { return }
+            let isBesideFile = failure as? DatabaseError == .changesBesideFile
+            if isBesideFile, self.step == .contents {
+                // Another app has begun to change it since. What to do about that is where the file is chosen.
+                self.known = self.content
+                self.goBack()
+            }
             self.show(DatabaseNames.words(for: failure, at: self.place), at: self.step == .connection ? Self.place(for: failure) : nil)
+            if isBesideFile, case let .file(file)? = self.place { self.asksForFolder = !file.isByFolder }
         }
     }
 

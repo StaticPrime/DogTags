@@ -97,14 +97,13 @@ nonisolated enum DatabaseDoor {
         switch place {
         case let .server(address): return (try await open(.server(address), password: password), place)
         case let .file(file):
-            guard let found = LinkedFiles.file(from: file.bookmark) else { throw Gone(name: DatabaseNames.shown(file.name)) }
-            let isScoped = found.url.startAccessingSecurityScopedResource()
+            guard let (url, scope, now) = file.found() else { throw Gone(name: DatabaseNames.shown(file.name)) }
+            let isScoped = scope.startAccessingSecurityScopedResource()
             do {
-                let session = try await open(.file(found.url), password: "")
-                let now = found.isStale || found.url.path != file.path ? (try? DatabaseFile(found.url)) ?? file : file
-                return (isScoped ? ScopedSession(session: session, file: found.url) : session, .file(now))
+                let session = try await open(.file(url), password: "")
+                return (isScoped ? ScopedSession(session: session, scope: scope) : session, .file(now))
             } catch {
-                if isScoped { found.url.stopAccessingSecurityScopedResource() }
+                if isScoped { scope.stopAccessingSecurityScopedResource() }
                 throw error
             }
         }
@@ -123,15 +122,15 @@ nonisolated enum DatabaseDoor {
     }
 }
 
-/// Stays let in to a file for as long as it's read from.
+/// Stays let in to a file, or to the folder it's in, until it's closed: every question opens the file anew.
 private nonisolated final class ScopedSession: DatabaseSession {
     private let session: any DatabaseSession
-    private let file: URL
+    private let scope: URL
     private let isOpen = Locked(true)
 
-    init(session: any DatabaseSession, file: URL) {
+    init(session: any DatabaseSession, scope: URL) {
         self.session = session
-        self.file = file
+        self.scope = scope
     }
 
     func tables() async throws -> [DatabaseTable] { try await session.tables() }
@@ -143,7 +142,7 @@ private nonisolated final class ScopedSession: DatabaseSession {
             defer { isOpen = false }
             return isOpen
         }
-        if wasOpen { file.stopAccessingSecurityScopedResource() }
+        if wasOpen { scope.stopAccessingSecurityScopedResource() }
     }
 }
 

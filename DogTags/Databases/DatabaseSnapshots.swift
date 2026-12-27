@@ -7,9 +7,9 @@ enum DatabaseSnapshots {
     private typealias Check = DatabaseCheck
 
     private enum Screen: String, CaseIterable {
-        case form, warning, refused, connecting, earlier, file, list, rows, query, queryRefused, reading, columns, strip, asked, unreachable, missing
+        case form, warning, refused, connecting, earlier, file, folder, list, rows, query, queryRefused, reading, columns, strip, asked, unreachable, missing
         /// In the smallest window there is.
-        case smallForm, smallRows, smallColumns
+        case smallForm, smallUntrusted, smallRows, smallColumns
     }
 
     static func take(_ names: String) async {
@@ -41,21 +41,31 @@ enum DatabaseSnapshots {
     private static func take(_ screen: Screen, _ bench: Check.Bench, _ database: StandInDatabase) async {
         switch screen {
         case .form, .smallForm: _ = await Check.open(bench)
-        case .warning, .refused, .connecting:
+        case .warning, .refused, .connecting, .smallUntrusted:
             guard let (sheet, model) = await Check.open(bench), await Check.fillIn(sheet) else { return }
             if screen == .warning { return model.security = .none }
-            database.change { $0.opening = screen == .refused ? .refuses(.signInRefused("password authentication failed for user \"reader\"")) : .takes(30) }
+            database.change {
+                switch screen {
+                case .refused: $0.opening = .refuses(.signInRefused("password authentication failed for user \"reader\""))
+                case .smallUntrusted: $0.opening = .refuses(.untrusted("The certificate is self-signed."))
+                default: $0.opening = .takes(30)
+                }
+            }
             Check.returnKey(in: sheet)
-            await Check.wait(5) { screen == .refused ? model.problem != nil : model.working != nil }
+            await Check.wait(5) { screen == .connecting ? model.working != nil : model.problem != nil }
         case .earlier:
             _ = await Check.shared.remember(.server(Check.address), password: .keep("s3cret"))
             _ = await Check.open(bench)
-        case .file:
+        case .file, .folder:
             guard let (_, model) = await Check.open(bench) else { return }
             model.kind = .sqlite
             let folder = Check.Support.folder("DTDatabaseSnapshots"), file = folder.appendingPathComponent("People.sqlite")
             try? Data().write(to: file)
             model.choose(file: file)
+            guard screen == .folder else { return }
+            database.change { $0.opening = .refuses(.changesBesideFile) }
+            model.connect()
+            await Check.wait(5) { model.asksForFolder }
         case .list: _ = await Check.connect(bench)
         case .rows, .smallRows:
             guard let (_, model) = await Check.connect(bench) else { return }

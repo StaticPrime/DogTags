@@ -604,6 +604,132 @@ extension DatabaseCheck {
 
     // MARK: A real file
 
+    /// A file with changes beside it that DogTags isn't let in to: its folder is asked for.
+    static func checkFolder() async {
+        let folder = Support.folder("DTDatabaseCheck"), file = folder.appendingPathComponent("People.sqlite"), elsewhere = folder.appendingPathComponent("Elsewhere", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try? Data().write(to: file)
+        try? FileManager.default.createDirectory(at: elsewhere, withIntermediateDirectories: true)
+        let bench = Bench(), database = database { $0.opening = .refuses(.changesBesideFile) }
+        guard let (sheet, model) = await open(bench) else {
+            check("the sheet opens", false)
+            return await clear(bench)
+        }
+        model.kind = .sqlite
+        model.choose(file: file)
+        try? await Task.sleep(for: .milliseconds(150))
+        check("its folder isn't asked for before it's needed", !isOnScreen("Choose Its Folder…", in: sheet) && model.file?.isByFolder == false)
+        returnKey(in: sheet)
+        check("changes beside the file are told, and its folder asked for", await wait(5) { isOnScreen("Choose Its Folder…", in: sheet) } && words(in: sheet).contains("latest changes may be in another one next to it") && model.asksForFolder, words(in: sheet))
+        check("it stays inside the window", sheet.frame.height <= bench.window.window!.frame.height, "\(sheet.frame.size)")
+        model.choose(folder: elsewhere)
+        check("another folder is turned down", await wait(3) { words(in: sheet).contains("“People.sqlite” isn’t in “Elsewhere”.") } && isOnScreen("Choose Its Folder…", in: sheet) && model.file?.isByFolder == false && model.working == nil, words(in: sheet))
+        database.change { $0.opening = .answers }
+        model.choose(folder: folder)
+        check("its own is taken, and it goes on", await wait(5) { model.step == .contents && model.working == nil } && model.file?.isByFolder == true && model.file?.name == "People.sqlite", model.problem ?? "nothing")
+        check("the folder is what's remembered", shared.connections.count == 1 && { if case let .file(file) = shared.connections[0].place { file.isByFolder } else { false } }())
+
+        // Another app opens it after that.
+        model.select(model.shownItems.first)
+        await model.settle()
+        database.change { $0.reading = .refuses(.changesBesideFile) }
+        returnKey(in: sheet)
+        check("with the folder there's nothing more to ask for", await wait(5) { model.step == .connection && model.working == nil } && model.problem?.contains("left in the middle of a change") == true && !model.asksForFolder, model.problem ?? "nothing")
+        database.change { $0.reading = .answers }
+        try? await Task.sleep(for: .milliseconds(150))
+        returnKey(in: sheet)
+        check("what was chosen is chosen still", await wait(5) { model.step == .contents && model.working == nil } && model.selected?.name == "staff" && model.selected?.schema == "")
+        returnKey(in: sheet)
+        guard let importing = await importSheet(bench, besides: nil), await finish(importing, in: bench), let source = bench.controller.data.source else {
+            check("it links", false, model.problem ?? "nothing")
+            return await clear(bench)
+        }
+        check("Refresh reads by the folder", await refresh(bench) && database.log.targets.last.map { if case let .file(url) = $0 { url.lastPathComponent == "People.sqlite" } else { false } } == true)
+
+        // Linked by the file alone, and another app has it open when it's refreshed.
+        guard let alone = try? DatabaseFile(file) else { return check("a bookmark", false) }
+        shared.wasUsed(shared.connections[0].id, at: .file(alone))
+        database.change { $0.opening = .refuses(.changesBesideFile) }
+        let last = bench.controller.data.source?.refreshed
+        guard let (again, asking) = await refreshAsking(bench) else {
+            check("Refresh asks for the folder", false)
+            return await clear(bench)
+        }
+        check("Refresh asks for the folder", asking.asksForFolder && isOnScreen("Choose Its Folder…", in: again) && words(in: again).contains("latest changes may be in another one next to it"), words(in: again))
+        database.change { $0.opening = .answers }
+        asking.choose(folder: folder)
+        check("and goes on to the records with it", await refreshed(bench, since: last) && bench.controller.data.source?.id == source.id && shared.connections.count == 1)
+        check("without asking the next time", await refresh(bench) && bench.sheet == nil)
+        await clear(bench)
+    }
+
+    /// Files that aren't the app's own: it's let in to them as when somebody chooses them, by pasteboards `Tools/database-files.swift` puts them on.
+    static func checkOutside() async {
+        guard let part = UserDefaults.standard.string(forKey: "DTDatabaseOutside") else { return print("DTDatabaseCheck: outside not run, it needs Tools/database-files.swift") }
+        let notes = FileManager.default.temporaryDirectory.appendingPathComponent("DTDatabaseOutside.json")
+        func isReadable(_ path: String) -> Bool {
+            let file = Darwin.open(path, O_RDONLY)
+            if file >= 0 { Darwin.close(file) }
+            return file >= 0
+        }
+        func names(_ file: DatabaseFile) async throws -> [String] {
+            let (reader, _) = try await DatabaseReader.open(.file(file), password: "")
+            defer { reader.close() }
+            return try await reader.rows(of: .table(DatabaseTable(name: "staff"))).table.rows.dropFirst().map { $0.first?.text ?? "" }
+        }
+        let everybody = ["Ana Silva", "Bo Chen", "Hana Sato"]
+        guard part != "again" else {
+            // Launched anew, with nothing but what was kept.
+            defer { try? FileManager.default.removeItem(at: notes) }
+            guard let kept = (try? Data(contentsOf: notes)).flatMap({ try? JSONDecoder().decode([DatabaseFile].self, from: $0) }), kept.count == 2 else { return check("what was kept is there", false, "run it with “choose” first") }
+            for file in kept {
+                check("DogTags isn't in there yet", !isReadable(file.path) && !isReadable(file.path + "-wal"), file.path)
+                do {
+                    let found = try await names(file)
+                    check("a folder's bookmark lets it read the changes beside the file", found == everybody, "\(found)")
+                } catch {
+                    check("a folder's bookmark lets it read the changes beside the file", false, "\(file.path): \(error)")
+                }
+            }
+            return
+        }
+        func chosen(_ name: String) -> URL? { (NSPasteboard(name: .init("DTDatabaseOutside.\(name)")).readObjects(forClasses: [NSURL.self]) as? [URL])?.first }
+        func path(_ name: String) -> String { NSPasteboard(name: .init("DTDatabaseOutside.\(name).path")).string(forType: .string) ?? "" }
+        var kept: [DatabaseFile] = []
+        // One that another app has open, and one that was left by an app that didn't get to close it.
+        for state in ["open", "left"] {
+            let place = path(state)
+            check("DogTags isn't let in to the file by itself", !place.isEmpty && !isReadable(place), place)
+            guard let file = chosen(state) else { check("the file can be chosen", false, "is Tools/database-files.swift running?"); continue }
+            check("once it's chosen it is, and to nothing beside it", isReadable(place) && !isReadable(place + "-wal") && !isReadable(place + "-shm"), "\(isReadable(place)) \(isReadable(place + "-wal"))")
+            let bench = Bench()
+            guard let (sheet, model) = await open(bench) else {
+                check("the sheet opens", false)
+                await clear(bench)
+                continue
+            }
+            model.kind = .sqlite
+            model.choose(file: file)
+            try? await Task.sleep(for: .milliseconds(150))
+            returnKey(in: sheet)
+            check("old rows aren't given for new ones: the folder's asked for", await wait(8) { isOnScreen("Choose Its Folder…", in: sheet) } && model.asksForFolder, model.problem ?? "\(model.step)")
+            guard let folder = chosen("\(state).folder") else { check("the folder can be chosen", false); await clear(bench); continue }
+            model.choose(folder: folder)
+            check("with the folder it opens", await wait(8) { model.step == .contents && model.working == nil }, model.problem ?? "nothing")
+            model.select(model.shownItems.first { $0.name == "staff" })
+            returnKey(in: sheet)
+            if let importing = await importSheet(bench, besides: nil), await finish(importing, in: bench) {
+                check("the latest changes are in what's read", bench.names.contains("Hana Sato"), "\(bench.names)")
+                check("Refresh reads them again", await refresh(bench) && bench.sheet == nil)
+            } else {
+                check("the latest changes are in what's read", false, model.problem ?? "nothing")
+            }
+            if case let .file(file)? = shared.connections.first?.place, file.isByFolder { kept.append(file) }
+            await clear(bench)
+        }
+        try? JSONEncoder().encode(kept).write(to: notes)
+    }
+
     /// Links to a SQLite file that's made here, and refreshes from it, with nothing standing in.
     static func checkFile() async {
         let folder = Support.folder("DTDatabaseCheck"), file = folder.appendingPathComponent("People.sqlite")
@@ -618,11 +744,6 @@ extension DatabaseCheck {
             INSERT INTO staff VALUES (1, 'Ana Silva', 1, 'E-001', x'FFD8FF00'), (2, 'Bo Chen', 5, 'E-002', NULL), (3, 'Zoë O''Neil', 2, 'E-009', x'00');
             CREATE VIEW leaders AS SELECT "Full Name", Level FROM staff WHERE Level > 1;
             """) else { return check("the file's made", false) }
-        do { await (try DatabaseReader.open(.file(DatabaseFile(file)), password: "").reader).close() } catch DatabaseError.unsupported {
-            return print("DTDatabaseCheck: file NOT RUN, this build can’t read SQLite files yet")
-        } catch {
-            return check("the file opens", false, "\(error)")
-        }
         let before = try? Data(contentsOf: file), bench = Bench()
         guard let (sheet, model) = await open(bench) else {
             check("the sheet opens", false)

@@ -34,18 +34,45 @@ nonisolated extension DatabaseAddress {
 /// A database that's a file, and DogTags' leave to read it.
 nonisolated struct DatabaseFile: Hashable, Codable, Sendable {
     /// Where it was when it was last opened.
-    var path: String
-    var bookmark: Data
+    private(set) var path: String
+    /// What leads to it, or to the folder it's in, wherever that has been moved.
+    let bookmark: Data
+    /// Whether it's the folder DogTags is let in to. A database that another app has open has its latest changes in files next to it.
+    let isByFolder: Bool
 
     /// A file somebody has just chosen.
     init(_ file: URL) throws {
-        let isScoped = file.startAccessingSecurityScopedResource()
-        defer { if isScoped { file.stopAccessingSecurityScopedResource() } }
         path = file.path
-        bookmark = try file.bookmarkData(options: [.withSecurityScope, .securityScopeAllowOnlyReadAccess])
+        bookmark = try Self.bookmark(of: file)
+        isByFolder = false
+    }
+
+    /// A file in a folder somebody has just chosen.
+    init(_ name: String, in folder: URL) throws {
+        path = folder.appendingPathComponent(name).path
+        bookmark = try Self.bookmark(of: folder)
+        isByFolder = true
+    }
+
+    private static func bookmark(of place: URL) throws -> Data {
+        let isScoped = place.startAccessingSecurityScopedResource()
+        defer { if isScoped { place.stopAccessingSecurityScopedResource() } }
+        return try place.bookmarkData(options: [.withSecurityScope, .securityScopeAllowOnlyReadAccess])
     }
 
     var name: String { URL(fileURLWithPath: path).lastPathComponent }
+
+    /// Where the file is now, what DogTags is let in to, and the same with a fresh bookmark if it has been moved. Nil when it's gone. It can wait on
+    /// a disk: call it off the main thread.
+    func found() -> (file: URL, scope: URL, now: DatabaseFile)? {
+        guard let found = LinkedFiles.file(from: bookmark) else { return nil }
+        let file = isByFolder ? found.url.appendingPathComponent(name) : found.url
+        let isScoped = found.url.startAccessingSecurityScopedResource()
+        defer { if isScoped { found.url.stopAccessingSecurityScopedResource() } }
+        guard !isByFolder || FileManager.default.isReadableFile(atPath: file.path) else { return nil }
+        guard found.isStale || file.path != path else { return (file, found.url, self) }
+        return (file, found.url, (try? isByFolder ? DatabaseFile(name, in: found.url) : DatabaseFile(file)) ?? self)
+    }
 }
 
 /// A database that has been connected to from this Mac, to connect to again without typing it all.

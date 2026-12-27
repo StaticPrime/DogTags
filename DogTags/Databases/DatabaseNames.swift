@@ -68,7 +68,14 @@ nonisolated enum DatabaseNames {
 
     /// Why something couldn't be done, in words for the person. Some of them are the server's own, so they're made fit to show as well.
     static func words(for error: any Error, at place: DatabasePlace? = nil) -> String {
+        // With the whole folder to read from there's nothing DogTags isn't let in to: the file is in the middle of a change.
+        if case let .file(file)? = place, file.isByFolder, error as? DatabaseError == .changesBesideFile {
+            return "“\(shown(file.name))” was left in the middle of a change. Open it in the app that uses it, quit that app, and try again."
+        }
         var words = tidy(error.localizedDescription)
+        if case DatabaseError.untrusted = error {
+            words += " Many servers have a certificate they made themselves, MySQL and MariaDB ones most of all. Ask whoever looks after this one to have this Mac trust it. Choosing “\(DatabaseSecurity.unchecked.title)” gets in without, but then somebody in between could answer instead, and get the password and everybody’s records."
+        }
         if case let .server(address)? = place, case DatabaseError.cantReach = error, isNearby(address.host), !words.contains("Local Network") {
             words += " If macOS asked whether DogTags may find devices on your network, it has to be allowed to, in System Settings ▸ Privacy & Security ▸ Local Network."
         }

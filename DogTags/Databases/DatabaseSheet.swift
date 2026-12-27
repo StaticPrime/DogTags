@@ -164,6 +164,23 @@ private struct DatabaseConnectionForm: View {
             }
         }
         note("The file is only read, never changed.")
+        if model.asksForFolder {
+            row("") { Button("Choose Its Folder…", action: chooseFolder) }
+            note("In the folder, DogTags can read the changes beside the file too, whether or not another app has it open. It reads nothing else there.")
+        }
+    }
+
+    private func chooseFolder() {
+        guard let window, window.attachedSheet == nil, let folder = model.folder else { return }
+        let panel = NSOpenPanel()
+        (panel.canChooseFiles, panel.canChooseDirectories) = (false, true)
+        panel.directoryURL = folder
+        panel.message = "Choose “\(DatabaseNames.shown(folder.lastPathComponent))”, the folder the database is in."
+        panel.prompt = "Choose"
+        panel.beginSheetModal(for: window) { response in
+            guard response == .OK, let folder = panel.url else { return }
+            model.choose(folder: folder)
+        }
     }
 
     private func chooseFile() {
@@ -191,7 +208,7 @@ private struct DatabaseConnectionForm: View {
     }
 }
 
-extension DatabaseSecurity {
+nonisolated extension DatabaseSecurity {
     var title: String {
         switch self {
         case .checked: "Encrypted, and check that it’s the right server"
@@ -203,7 +220,7 @@ extension DatabaseSecurity {
     var explanation: String {
         switch self {
         case .checked: "Nobody on the way can read what’s sent, and the server has to prove who it is with a certificate this Mac trusts."
-        case .unchecked: "For a server with a certificate of its own making. Somebody on the network could pose as it, and get the password and what’s read."
+        case .unchecked: "For a server with a certificate it made itself. Somebody in between could answer instead of it, and get the password and everybody’s records."
         case .none: "Anybody on the network between can read the password and everybody’s records. Choose this only for a server on this Mac, or on a network nobody else uses."
         }
     }

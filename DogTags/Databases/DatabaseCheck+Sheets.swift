@@ -225,7 +225,7 @@ extension DatabaseCheck {
         check("anything but a SELECT is refused", await wait(3) { words(in: sheet).contains("Type one SELECT, and nothing else") }, words(in: sheet))
         await press("Continue", in: sheet)
         check("and not gone on with", await wait(5) { model.problem?.contains("Type one SELECT") == true } && bench.sheet === sheet)
-        model.query = "SELECT " + String(repeating: "1, ", count: 200_000)
+        model.query = "SELECT " + String(repeating: "1, ", count: 400_000)
         model.read()
         check("nor is a book", await wait(5) { model.problem?.contains("too long") == true && model.working == nil })
         model.query = text
@@ -322,8 +322,7 @@ extension DatabaseCheck {
     // MARK: Looks
 
     static func checkLooks() async {
-        let bench = Bench(), window = bench.window.window!
-        _ = database()
+        let bench = Bench(), window = bench.window.window!, database = database()
         window.setFrame(NSRect(origin: NSPoint(x: 80, y: 120), size: window.minSize), display: true)
         _ = await shared.remember(.server(address), password: .keep("s3cret"))
         guard let (sheet, model) = await open(bench) else {
@@ -347,6 +346,14 @@ extension DatabaseCheck {
         model.connect()
         try? await Task.sleep(for: .milliseconds(300))
         fits("with problems too, it")
+        database.change { $0.opening = .refuses(.untrusted("The certificate is self-signed.")) }
+        model.choose(nil)
+        model.choose(shared.connections[0].id)
+        model.connect()
+        check("a certificate the server made itself is told, and what getting in without costs", await wait(5) { words(in: sheet).contains("somebody in between could answer instead") } && model.security == .checked, words(in: sheet))
+        try? await Task.sleep(for: .milliseconds(200))
+        fits("with that, it")
+        database.change { $0.opening = .answers }
         model.choose(nil)
         model.choose(shared.connections[0].id)
         await wait(3) { model.usesKeptPassword }

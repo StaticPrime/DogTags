@@ -75,8 +75,8 @@ extension BadgeWindowController {
     }
 
     /// Shows how the database is reached, to put it right and go on.
-    private func databaseAskAgain(_ source: LinkedSource, link: KeptDatabaseLink? = nil, why: String, at place: DatabaseSheetModel.Place? = nil) {
-        let model = DatabaseSheetModel(purpose: .refreshing(source, why: why), connections: .shared, known: link?.content, connection: link?.connection, at: place)
+    private func databaseAskAgain(_ source: LinkedSource, link: KeptDatabaseLink? = nil, why: String, at place: DatabaseSheetModel.Place? = nil, asksForFolder: Bool = false) {
+        let model = DatabaseSheetModel(purpose: .refreshing(source, why: why), connections: .shared, known: link?.content, connection: link?.connection, at: place, asksForFolder: asksForFolder)
         databaseAsk(model) { [weak self] answer in
             Task { await self?.databaseRefresh(source, with: answer) }
         }
@@ -87,6 +87,7 @@ extension BadgeWindowController {
         guard let window, window.isVisible, window.attachedSheet == nil, controller.data.source?.id == source.id else { return }
         let why = DatabaseNames.words(for: error, at: place)
         // What's missing is asked for at once.
+        if error as? DatabaseError == .changesBesideFile, case let .file(file) = place, !file.isByFolder { return databaseAskAgain(source, link: link, why: why, asksForFolder: true) }
         switch error {
         case is DatabasePasswordProblem, DatabaseError.signInRefused: return databaseAskAgain(source, link: link, why: why, at: .password)
         case is DatabaseDoor.Gone: return databaseAskAgain(source, link: link, why: why)

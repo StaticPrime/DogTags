@@ -8,6 +8,10 @@ import Security
 /// off, enormous or hostile. It prints a line for anything wrong, then `DTDatabaseCheck: n of m checks, passed`, and exits 1 if any failed.
 /// `-DTDatabaseOnly form,refresh` runs only some.
 ///
+/// macOS lets a check in to everything it makes itself, so what the app may and may not read of a file somebody chose is checked with files from
+/// `Tools/database-files.swift`, which has to be running: `-DTDatabaseOutside choose`, and then `-DTDatabaseOutside again` for what's left of
+/// that after DogTags has quit.
+///
 /// `-DTDatabaseSnapshots all` pictures every state instead, light and dark, each PNG as base64 after `DTDatabaseSnapshotsData name.png: `.
 ///
 /// Nobody's server, Keychain or preferences are touched.
@@ -28,7 +32,7 @@ enum DatabaseCheck {
                     await counter.run([("form", checkForm), ("kept", checkKept), ("keychain", checkKeychain), ("names", checkNames), ("reader", checkReader),
                                        ("connecting", checkConnecting), ("refusals", checkRefusals), ("choosing", checkChoosing), ("query", checkQuery), ("linking", checkLinking), ("importing", checkImporting),
                                        ("refresh", checkRefresh), ("missing", checkMissing), ("trouble", checkTrouble), ("unlinking", checkUnlinking), ("earlier", checkEarlier),
-                                       ("canceling", checkCanceling), ("closing", checkClosing), ("hostile", checkHostile), ("many", checkMany), ("looks", checkLooks), ("file", checkFile),
+                                       ("canceling", checkCanceling), ("closing", checkClosing), ("hostile", checkHostile), ("many", checkMany), ("looks", checkLooks), ("folder", checkFolder), ("file", checkFile), ("outside", checkOutside),
                                        ("untouched", checkUntouched)],
                                       only: defaults.string(forKey: "DTDatabaseOnly"))
                 }
