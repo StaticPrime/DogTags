@@ -295,6 +295,38 @@ struct BadgePreviewHostileTests {
         #expect(stuck.raised == 1)
     }
 
+    /// One slow file beside good ones, as in any folder: they wait for it, and that isn't their own time.
+    @Test func theOthersHaveTheirTimeAfterASlowOne() async throws {
+        let previewer = BadgePreviewer(seconds: 0.4, patience: 60) { Issue.record("it's stuck") }, slowHasItsTurn = Flag()
+        let picture = BadgePreviewTests.card()
+        async let slow = Self.answer(from: previewer) { care in
+            care.inTurn { () -> CGImage? in
+                slowHasItsTurn.raise()
+                while !care.isOver { usleep(1000) }
+                return nil
+            }
+        }
+        while slowHasItsTurn.raised == 0 { try await Task.sleep(for: .milliseconds(5)) }
+        async let one = Self.answer(from: previewer) { care in care.inTurn { CardRenderer.thumbnail(of: .front, in: picture, assets: AssetStore(), maxPixelSize: 10) } }
+        async let other = Self.answer(from: previewer) { care in care.inTurn { CardRenderer.thumbnail(of: .front, in: picture, assets: AssetStore(), maxPixelSize: 10) } }
+        #expect(await one != nil)
+        #expect(await other != nil)
+        #expect(await slow == nil)
+    }
+
+    /// Before the extension ends itself, everything it was asked for has an answer, whether its turn had come or not.
+    @Test func everyoneIsAnsweredBeforeTheEnd() async throws {
+        let answers = Flag(), end = DispatchSemaphore(value: 0)
+        let atTheEnd = await withCheckedContinuation { (ended: CheckedContinuation<Int, Never>) in
+            let previewer = BadgePreviewer(seconds: 0.2, patience: 0.2) { ended.resume(returning: answers.raised) }
+            previewer.picture(answer: { _ in answers.raise() }) { care in care.inTurn { end.wait(); return nil } }
+            usleep(100_000)
+            for _ in 0..<20 { previewer.picture(answer: { _ in answers.raise() }) { care in care.inTurn { nil } } }
+        }
+        end.signal()
+        #expect(atTheEnd == 21)
+    }
+
     /// Groups in groups take the stack, which the queue's own threads have little of.
     @Test func groupsAsDeepAsTheyGoAreDrawn() async throws {
         var layer = RenderProbe.rectangle(.black, CGRect(x: 5, y: 5, width: 40, height: 20))
@@ -331,10 +363,27 @@ struct BadgePreviewHostileTests {
 
     // MARK: Memory
 
+    /// A layer that takes ever more memory isn't waited for.
+    @Test func oneThatTakesTooMuchMemoryIsGivenUp() async throws {
+        let stuck = Flag(), end = DispatchSemaphore(value: 0)
+        let memory = RenderCare.Memory(tidiesAt: .max, givesUpAt: .max, endsAt: RenderCare.memoryUsed + 64 << 20)
+        let previewer = BadgePreviewer(seconds: 600, patience: 600, memory: memory) { stuck.raise() }
+        let picture = await Self.answer(from: previewer) { _ in
+            var large = [UInt8](repeating: 1, count: 256 << 20)
+            large[4096] = 2
+            end.wait()
+            return large[4096] == 1 ? nil : CardRenderer.thumbnail(of: .front, in: BadgePreviewTests.card(), assets: AssetStore(), maxPixelSize: 10)
+        }
+        #expect(picture == nil)
+        for _ in 0..<600 where stuck.raised == 0 { try await Task.sleep(for: .milliseconds(50)) }
+        #expect(stuck.raised == 1)
+        end.signal()
+    }
+
     /// What's kept is everyone's who draws in the program, so only one that does nothing else lets go of it. These tests share theirs, so here
     /// it's only counted.
     @Test func onlyAProgramOfItsOwnLetsGoOfWhatsKept() {
-        let turn = NSLock()
+        let turn = RenderTurn()
         func care(_ memory: RenderCare.Memory?, _ gone: Flag) -> RenderCare { RenderCare(seconds: 100, memory: memory, turn: turn) { gone.raise() } }
         let shared = Flag(), own = Flag(), tight = Flag(), full = Flag()
         #expect(care(nil, shared).inTurn { 1 } == 1)
@@ -345,12 +394,11 @@ struct BadgePreviewHostileTests {
         #expect(care(.init(tidiesAt: 0, givesUpAt: .max), tight).inTurn { tight.raised } == 1)
         #expect(care(.init(tidiesAt: 0, givesUpAt: 0), full).inTurn { 1 } == nil)
         #expect(full.raised >= 1)
-        // The next one gets its turn, but doesn't wait for it past its time.
-        #expect(turn.try())
-        #expect(RenderCare(seconds: 0.05, turn: turn).inTurn { 1 } == nil)
-        turn.unlock()
-        #expect(turn.try())
-        turn.unlock()
+        // The next one gets its turn, until there are no more.
+        #expect(turn.take())
+        turn.giveBack()
+        #expect(turn.end() && !turn.end() && !turn.take())
+        #expect(RenderCare(seconds: 100, turn: turn).inTurn { 1 } == nil)
     }
 
     @Test func storedPicturesAreReadWhereTheyLie() throws {
