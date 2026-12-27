@@ -133,6 +133,7 @@ struct DatabaseQueryCheckTests {
         "VALUES ROW(1, 'a'), ROW(2, 'b')", "TABLE staff", "SELECT `into`, `a``b` FROM `drop`", "SELECT \"it's; DROP\"", "SELECT 2024_sales, t.5col, t.1, 0x1Fz FROM 1st",
         "SELECT INSERT('abc', 1, 1, 'x'), REPLACE(a, 'b', 'c')", "SELECT @x, @@version, $total FROM t", "SELECT t.update FROM t", "SELECT * FROM a USE INDEX (b)",
         "SELECT a FROM t WHERE b LIKE '50\\%' OR c = '\\\\'", "SELECT CONVERT(a USING utf8mb4), _utf8mb4'x', N'y', X'1F'", "SELECT set, merge, open FROM t",
+        "SELECT @x.y, @x:=1, @`a b`, @'c', @@session.sql_mode, @$a FROM t", "SELECT \\N, a FROM t", "SELECT share, t.lock, 'a[1]', `b[2]` FROM t FORCE INDEX FOR JOIN (c)",
     ]) func mySQLReads(query: String) throws {
         #expect(try DatabaseQueryCheck.check(query, for: .mySQL) == query)
     }
@@ -142,6 +143,9 @@ struct DatabaseQueryCheckTests {
         "SELECT 1 /*M!100500 INTO @x */", "SELECT 1 /*!INTO @x*/", "REPLACE INTO staff VALUES (1)", "WITH a AS (SELECT 1) REPLACE staff SELECT 1",
         "SELECT 'a'; DROP TABLE x", "SELECT 'a\\\\'; DROP TABLE x; -- '", "HANDLER staff OPEN", "DO SLEEP(1)", "LOAD DATA INFILE 'x' INTO TABLE y", "SELECT NEXTVAL(s)",
         "SELECT NEXT VALUE FOR s", "SELECT `setval`(s, 1)", "SELECT 1.5INTO @x", "SELECT 1 `unfinished", "SELECT 1 --'\n' INTO @x",
+        "SELECT @x. INTO OUTFILE '/tmp/x'", "SELECT @x.y./**/INTO @z", "SELECT @é. INTO @x", "SELECT @ INTO @x", "SELECT @'x' INTO @y", "SELECT @`x` INTO @y",
+        "SELECT \\NINTO OUTFILE '/tmp/x'", "SELECT \\N INTO @x", "SELECT \\G", "SELECT 1 AS [a'], 2 INTO @x, @y -- '", "SELECT GET_LOCK('x', 10)", "SELECT `get_lock` ('x', 10)",
+        "SELECT sys_exec('x')", "SELECT group_replication_set_as_primary('x')", "SELECT a FROM t FOR SHARE", "SELECT a FROM t LOCK IN SHARE MODE", "SELECT a FROM t FOR SHARE OF t NOWAIT",
     ]) func mySQLRefuses(query: String) {
         #expect(Self.isRefused(query, .mySQL), "\(query)")
     }
