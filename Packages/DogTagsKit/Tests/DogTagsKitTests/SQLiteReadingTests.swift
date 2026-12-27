@@ -207,4 +207,12 @@ import Testing
         let hurried = try await SQLiteSession.open(file, patience: 0.3)
         #expect(await Self.problem { try await hurried.rows(of: forever, mostRows: nil) } == SQLiteStop.late)
     }
+
+    /// SQLite only hears that it's to stop in between the steps of a query, and one step can take hours: looking for a long text in another.
+    @Test func oneLongStepIsntWaitedFor() async throws {
+        let folder = try SQLiteTestFolder(), file = try folder.make("a.db", "CREATE VIEW slow AS SELECT instr(printf('%.*c', 10000000, 'a'), printf('%.*c', 30000, 'a') || 'b') AS x;")
+        let session = try await SQLiteSession.open(file, patience: 0.3), start = ContinuousClock.now
+        #expect(await Self.problem { try await session.rows(of: .table(DatabaseTable(name: "slow")), mostRows: nil) } == SQLiteStop.late)
+        #expect(ContinuousClock.now - start < .seconds(10))
+    }
 }
