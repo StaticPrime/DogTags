@@ -350,8 +350,8 @@ private struct QueryShape {
     /// brackets.
     private static let starting: Set<String> = [
         "add", "alter", "backup", "begin", "break", "bulk", "checkpoint", "close", "commit", "continue", "create", "dbcc", "deallocate", "declare",
-        "deny", "drop", "dump", "exec", "execute", "exit", "goto", "grant", "if", "kill", "load", "open", "print", "raiserror", "readtext",
-        "reconfigure", "restore", "return", "revert", "revoke", "rollback", "save", "set", "setuser", "shutdown", "tran", "transaction", "trigger",
+        "deny", "drop", "dump", "exec", "execute", "exit", "goto", "grant", "if", "kill", "lineno", "load", "open", "print", "raiserror",
+        "readtext", "reconfigure", "restore", "return", "revert", "revoke", "rollback", "save", "set", "setuser", "shutdown", "tran", "transaction", "trigger",
         "truncate", "updatetext", "use", "waitfor", "while", "writetext", "receive",
     ]
     /// What reads from somewhere else than the database, or keeps others out of it, in SQL Server.
@@ -459,6 +459,8 @@ private struct QueryShape {
         let next = token(place + 1)
         switch word {
         case "use": return !(isInside && (next?.isWord("hint") == true || next?.isWord("plan") == true))
+        // "OFFSET 10 ROWS FETCH NEXT 5 ROWS ONLY" is part of a SELECT, any other one reads from a cursor.
+        case "fetch": return token(place - 1)?.isWord("rows") != true && token(place - 1)?.isWord("row") != true
         // END CONVERSATION and the like, which aren't kept words.
         case "get", "move", "end": return next?.isWord("conversation") == true
         case "send": return next?.isWord("on") == true && token(place + 2)?.isWord("conversation") == true
