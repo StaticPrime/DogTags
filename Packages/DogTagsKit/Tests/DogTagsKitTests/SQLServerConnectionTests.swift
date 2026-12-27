@@ -52,12 +52,28 @@ struct SQLServerConnectionTests {
         let session = try await Self.open(server)
         _ = try await session.rows(of: .query("SELECT Name FROM staff;"), mostRows: 10)
         let batches = server.seen.batches
-        #expect(batches.count == 4 && batches[0].contains("XACT_ABORT ON") && Array(batches[1...]) == ["BEGIN TRANSACTION", "SELECT Name FROM staff", "IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION"])
-        #expect(server.seen.transactions == [0, 0, 0x0807_0605_0403_0201, 0x0807_0605_0403_0201] && server.seen.stops == 0)
+        #expect(batches.count == 5 && batches[0].contains("XACT_ABORT ON") && Array(batches[2...]) == ["BEGIN TRANSACTION", "SELECT Name FROM staff", "IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION"])
+        // The server has looked at it first, without running it.
+        #expect(batches[1].contains("sp_cursorprepare") && batches[1].contains("0x530045004C00450043005400"))
+        #expect(server.seen.transactions == [0, 0, 0, 0x0807_0605_0403_0201, 0x0807_0605_0403_0201] && server.seen.stops == 0)
         for query in ["DELETE FROM staff", "SELECT * INTO x FROM staff", "EXEC sp_who", "SELECT 1 DELETE FROM staff"] {
             #expect(await Self.error { _ = try await session.rows(of: .query(query), mostRows: 10) } == .notASelect)
         }
-        #expect(server.seen.batches.count == 4)
+        #expect(server.seen.batches.count == 5)
+    }
+
+    /// Should something else than one SELECT get past the check, the server doesn't make sense of it when it's only to look, and it's not run.
+    @Test func theServerLooksFirst() async throws {
+        for (number, severity, expected) in [(156, UInt8(15), DatabaseError.refused("Incorrect syntax near 'x'.")), (16938, 16, .notASelect), (16907, 16, nil)] {
+            let server = try await ScriptedSQLServer {
+                $0.look = .tokens(TDSWords.message(number, "Incorrect syntax near 'x'.", severity: severity) + TDSWords.message(8180, "Not prepared.") + TDSWords.done(2))
+                $0.answer = { _ in .tokens(TDSWords.names(["Ada"])) }
+            }
+            let session = try await Self.open(server)
+            let problem = await Self.error { _ = try await session.rows(of: .query("SELECT Name FROM staff"), mostRows: 10) }
+            #expect(problem == expected && server.queries == (expected == nil ? ["SELECT Name FROM staff"] : []), "\(number)")
+            await session.close()
+        }
     }
 
     @Test(arguments: [

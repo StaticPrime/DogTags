@@ -158,7 +158,8 @@ actor PostgresSession: DatabaseSession {
         let brake = PostgresBrake(stream, key: key) { [address, anchors] in
             try await PostgresStream.open(host: address.host, port: address.port, security: address.security, timeout: 10, anchors: anchors)
         }
-        let watch = PostgresWatch(stream, seconds: patience, ofSilence: true)
+        // It would go on with what nobody waits for any more if it weren't asked to stop.
+        let watch = PostgresWatch(stream, seconds: patience, ofSilence: true) { brake.pull() }
         self.brake = brake
         defer {
             self.brake = nil
@@ -380,8 +381,8 @@ private final class PostgresWatch: @unchecked Sendable {
     private var task: Task<Void, Never>?
 
     /// `ofSilence`: a server may take as long as it likes, as long as it says something now and then. What counts is the silence from here on: it had
-    /// nothing to say while it wasn't asked anything.
-    init(_ stream: PostgresStream, seconds: Double, ofSilence: Bool = false) {
+    /// nothing to say while it wasn't asked anything. `first` is done before hanging up.
+    init(_ stream: PostgresStream, seconds: Double, ofSilence: Bool = false, first: @escaping @Sendable () -> Void = {}) {
         let start = ProcessInfo.processInfo.systemUptime
         task = Task.detached { [weak self, weak stream] in
             while true {
@@ -391,6 +392,7 @@ private final class PostgresWatch: @unchecked Sendable {
                 guard (try? await Task.sleep(for: .seconds(rest))) != nil else { return }
             }
             self?.lock.withLock { self?.late = true }
+            first()
             stream?.close()
         }
     }

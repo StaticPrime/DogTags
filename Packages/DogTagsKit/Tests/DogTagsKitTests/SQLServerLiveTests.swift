@@ -141,6 +141,26 @@ struct SQLServerLiveTests {
         #expect(try await Self.query("SELECT COUNT(*) FROM sys.dm_exec_requests WHERE command = 'SELECT' AND session_id <> @@SPID AND session_id > 50").table.rows[1][0].text == "0")
     }
 
+    /// Whenever that is, no transaction stays open.
+    @Test func cancelingAtAnyMomentUndoesIt() async throws {
+        try await Self.made.value
+        let session = try await Self.open(), other = try await Self.open()
+        for round in 0..<150 {
+            let reading = Task { try await session.rows(of: .query("SELECT TOP (20000) * FROM dbo.Many"), mostRows: nil) }
+            try await Task.sleep(for: .microseconds(round * 40))
+            reading.cancel()
+            _ = await reading.result
+            var open = ""
+            for _ in 0..<50 where open != "0" {
+                open = try await other.rows(of: .query("SELECT COALESCE(SUM(open_transaction_count), 0) FROM sys.dm_exec_sessions WHERE program_name = 'DogTags' AND session_id <> @@SPID"), mostRows: nil).table.rows[1][0].text
+                if open != "0" { try await Task.sleep(for: .milliseconds(20)) }
+            }
+            #expect(open == "0", "round \(round)")
+        }
+        await session.close()
+        await other.close()
+    }
+
     @Test func whatGoesWrong() async throws {
         try await Self.made.value
         await #expect(throws: DatabaseError.noSuchDatabase("Nowhere")) { try await Self.open(database: "Nowhere") }
@@ -214,6 +234,34 @@ struct SQLServerLiveTests {
             Issue.record("\(sent): \(refusal.message.text)")
         }
         await connection.close()
+    }
+
+    /// Were there no check, the server alone would still take nothing but one SELECT.
+    @Test func theServerTakesOneSelectOnly() async throws {
+        try await Self.made.value
+        for (user, password) in [("sa", nil), ("dogtags_guest", "Read-0nly-Dog")] {
+            let connection = try await TDSConnector(address: try Self.address(user: user), password: password ?? Self.place?.password ?? "").open()
+            // It's there for everybody, or nothing would be looked at.
+            try await connection.run("DECLARE @cursor int, @a int = 1, @b int = 1, @c int = 1; EXEC sys.sp_cursorprepare @cursor OUTPUT, NULL, N'SELECT 1 AS a', @a, @b OUTPUT, @c OUTPUT; IF @cursor IS NULL RAISERROR ('No cursor.', 16, 1)")
+            for query in SQLServerQueryTests.fine { try await connection.prepare(try DatabaseQueryCheck.check(query, for: .sqlServer)) }
+            // This user isn't let near BULK INSERT anyway, and that comes first.
+            for statement in SQLServerQueryTests.statements where user == "sa" || !statement.hasPrefix("BULK") {
+                // Another user's rights make no difference to what's a SELECT: a few are enough.
+                for end in [""] + (user == "sa" ? SQLServerQueryTests.ends : ["SELECT 1 "]) where !(end.isEmpty && statement == "SELECT 2") {
+                    await #expect(throws: DatabaseError.self, "\(end + statement)") { try await connection.prepare(end + statement) }
+                }
+            }
+            await connection.close()
+        }
+    }
+
+    /// One that takes many packets arrives whole.
+    @Test(arguments: [1_000, 5_000, 260_000]) func longQueries(count: Int) async throws {
+        for security in [DatabaseSecurity.unchecked, .none] {
+            let session = try await Self.open(security), note = String(repeating: "🐶", count: count)
+            #expect(try await session.rows(of: .query("SELECT LEN(N'\(note)') AS a"), mostRows: nil).table.rows.last?.first?.text == "\(2 * count)")
+            await session.close()
+        }
     }
 
     /// Whatever character the server lets another statement follow, the check knows that a word ends there: a word that starts one is refused after it.

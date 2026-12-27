@@ -17,12 +17,12 @@ private final class TDSBrake: Sendable {
 
     init(_ stream: TDSStream) { self.stream = stream }
 
-    /// Sends the request, unless it's to stop already.
-    func start(_ request: [UInt8]) throws {
+    /// Sends the request, unless it's to stop already. Each packet goes on its own: a server hangs up on two in one TLS record.
+    func start(_ request: [[UInt8]]) throws {
         try state.withLock { state in
             guard case .resting = state else { throw CancellationError() }
             state = .running
-            stream.send(request)
+            for packet in request { stream.send(packet) }
         }
     }
 
@@ -149,7 +149,7 @@ actor TDSConnection {
         request.number(transaction)
         request.number(UInt32(1))
         request.text(sql)
-        let packets = Array(TDSPackets.split(request.bytes, as: .batch, size: packetSize).joined())
+        let packets = TDSPackets.split(request.bytes, as: .batch, size: packetSize)
         let brake = TDSBrake(stream)
         var refusal: TDSServerMessage?, problem: (any Error)?, hasStopped = false
         try await withTaskCancellationHandler {
@@ -183,7 +183,7 @@ actor TDSConnection {
     // MARK: Messages
 
     private func send(_ payload: [UInt8], as type: TDSMessage) {
-        stream.send(Array(TDSPackets.split(payload, as: type, size: TDSPackets.firstSize).joined()))
+        for packet in TDSPackets.split(payload, as: type, size: TDSPackets.firstSize) { stream.send(packet) }
     }
 
     /// Reads one message of the server's, token by token. If that fails, there's no telling what comes next: the connection is closed.

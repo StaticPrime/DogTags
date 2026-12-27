@@ -32,8 +32,8 @@ enum TDSWords {
 
     static func done(_ status: Int = 0) -> [UInt8] { [0xFD] + short(status) + [0xC1, 0] + [UInt8](repeating: 0, count: 8) }
 
-    static func message(_ number: Int, _ text: String, isError: Bool = true) -> [UInt8] {
-        let body = long(number) + [1, isError ? 16 : 10] + longText(text) + shortText("SCRIPTED") + shortText("") + long(1)
+    static func message(_ number: Int, _ text: String, isError: Bool = true, severity: UInt8 = 16) -> [UInt8] {
+        let body = long(number) + [1, isError ? severity : 10] + longText(text) + shortText("SCRIPTED") + shortText("") + long(1)
         return [isError ? 0xAA : 0xAB] + short(body.count) + body
     }
 
@@ -101,6 +101,8 @@ final class ScriptedSQLServer: Sendable {
         /// The most a packet has in it.
         var packetSize = 4096
         var answer: @Sendable (String) -> Answer = { _ in .tokens(TDSWords.done()) }
+        /// What it says when it's to look at a query without running it.
+        var look: Answer = .tokens(TDSWords.done())
     }
 
     struct State: Sendable {
@@ -123,7 +125,7 @@ final class ScriptedSQLServer: Sendable {
 
     var seen: State { state.withLock { $0 } }
     /// What the test asked for, without what DogTags always asks.
-    var queries: [String] { seen.batches.filter { !$0.hasPrefix("SET ") && !$0.contains("TRANSACTION") } }
+    var queries: [String] { seen.batches.filter { !$0.hasPrefix("SET ") && !$0.contains("TRANSACTION") && !$0.contains("sp_cursorprepare") } }
 
     fileprivate func note(_ change: @Sendable (inout State) -> Void) { state.withLock { change(&$0) } }
 
@@ -257,6 +259,7 @@ private final class ScriptedSQLSession: @unchecked Sendable {
             case "BEGIN TRANSACTION": say(.tokens(TDSWords.change(8, [8, 1, 2, 3, 4, 5, 6, 7, 8, 0]) + TDSWords.done()))
             case let sql where sql.contains("ROLLBACK"): say(.tokens(TDSWords.change(10, [0, 8, 1, 2, 3, 4, 5, 6, 7, 8]) + TDSWords.done()))
             case let sql where sql.hasPrefix("SET "): say(.tokens(TDSWords.done()))
+            case let sql where sql.contains("sp_cursorprepare"): say(script.look)
             default: say(script.answer(sql))
             }
         case .attention:

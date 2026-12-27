@@ -49,6 +49,8 @@ private struct QueryReader {
     private var isEnded = false
     /// Whether nothing but space has come since the start of a line.
     private var isAtLineStart = true
+    /// Where something is that isn't a last GO: none before it is one either, which needn't be looked for again.
+    private var somethingElse = 0
     /// PostgreSQL goes on with an `E'…'` string on the next line, with its escapes.
     private var mayGoOnEscaping = false
 
@@ -116,17 +118,28 @@ private struct QueryReader {
         }
     }
 
-    /// Whether what's left is a line with only "GO" on it, and comments: scripts for SQL Server end with one, which is for the program that sends
-    /// them.
-    private func isLastGo(_ scalar: Unicode.Scalar) throws -> Bool {
-        guard kind == .sqlServer, isAtLineStart, scalar == "g" || scalar == "G", let next = peek(1), next == "o" || next == "O" else { return false }
-        var ahead = index + 2
+    /// Whether what's left are lines with only "GO" on them, and comments: scripts for SQL Server end with one, or several when they were put
+    /// together, which are for the program that sends them. The server would take one for a name, with a semicolon after it as well.
+    private mutating func isLastGo(_ scalar: Unicode.Scalar) throws -> Bool {
+        guard kind == .sqlServer, isAtLineStart, scalar == "g" || scalar == "G", index >= somethingElse else { return false }
+        var ahead = index, isAtStart = true
         while ahead < scalars.count {
-            if Self.isSpace(scalars[ahead]) {
+            let next = scalars[ahead]
+            if next == "\n" || next == "\r" {
+                ahead += 1
+                isAtStart = true
+            } else if next == ";" {
+                ahead += 1
+                isAtStart = false
+            } else if Self.isSpace(next) {
                 ahead += 1
             } else if let end = try endOfComment(at: ahead) {
                 ahead = end
+            } else if isAtStart, next == "g" || next == "G", ahead + 1 < scalars.count, scalars[ahead + 1] == "o" || scalars[ahead + 1] == "O" {
+                ahead += 2
+                isAtStart = false
             } else {
+                somethingElse = ahead
                 return false
             }
         }
@@ -168,8 +181,8 @@ private struct QueryReader {
             // MariaDB can be set up to take names in brackets, where a quote is only a quote. Nothing else has one outside a string.
             throw DatabaseError.notASelect
         case ";":
-            // It isn't sent.
-            isEnded = true
+            // It isn't sent. For SQL Server many put one before WITH, to end whatever may come before.
+            isEnded = kind != .sqlServer || !tokens.isEmpty
             index += 1
         case "0"..."9":
             try number()
@@ -374,34 +387,46 @@ private struct QueryShape {
     private static let queries: Set<String> = ["select", "values", "table"]
     /// What changes something wherever it is.
     private static let changing: Set<String> = ["into", "insert", "update", "delete", "merge", "replace"]
-    /// What starts another statement in SQL Server, which needs no semicolon between two. All but the last are never names there without
-    /// brackets.
+    /// What starts another statement in SQL Server, which needs no semicolon between two. They're never names there without brackets.
     private static let starting: Set<String> = [
         "add", "alter", "backup", "begin", "break", "bulk", "checkpoint", "close", "commit", "continue", "create", "dbcc", "deallocate", "declare",
         "deny", "drop", "dump", "exec", "execute", "exit", "goto", "grant", "if", "kill", "lineno", "load", "open", "print", "raiserror",
         "readtext", "reconfigure", "restore", "return", "revert", "revoke", "rollback", "save", "set", "setuser", "shutdown", "tran", "transaction", "trigger",
-        "truncate", "updatetext", "use", "waitfor", "while", "writetext", "receive",
+        "truncate", "updatetext", "use", "waitfor", "while", "writetext",
     ]
-    /// What reads from somewhere else than the database, or keeps others out of it, in SQL Server.
-    private static let reaching: Set<String> = ["openrowset", "openquery", "opendatasource", "updlock", "xlock", "tablockx"]
-    /// Functions of PostgreSQL's own that do something though the session only reads, by how their names start.
+    /// What reads from somewhere else than the database in SQL Server.
+    private static let reaching: Set<String> = ["openrowset", "openquery", "opendatasource"]
+    /// What keeps others from changing a table there for as long as it's read.
+    private static let locking: Set<String> = ["holdlock", "repeatableread", "serializable", "tablock", "tablockx", "updlock", "xlock"]
+    /// Functions of PostgreSQL's own, and of what comes with it, that do something though the session only reads, by how their names start. Some
+    /// read the server's own files, and some run a query that's in a string, where nobody has looked at it.
     private static let acting = [
-        "brin_desummarize_", "brin_summarize_", "dblink", "gin_clean_pending_list", "http_delete", "http_get", "http_head", "http_patch", "http_post",
-        "http_put", "lo_", "lowrite", "nextval", "pg_advisory_", "pg_backup_", "pg_cancel_", "pg_clear_", "pg_copy_", "pg_create_", "pg_drop_", "pg_file_",
-        "pg_import_", "pg_log_", "pg_logical_", "pg_notify", "pg_promote", "pg_reload_", "pg_replication_", "pg_restore_", "pg_rotate_", "pg_set_",
-        "pg_start_backup", "pg_stat_reset", "pg_stop_", "pg_switch_", "pg_sync_", "pg_terminate_", "pg_try_advisory_", "pg_wal_replay_", "setval",
+        "autoprewarm_", "brin_desummarize_", "brin_summarize_", "connectby", "crosstab", "dblink", "gin_clean_pending_list", "heap_force_", "http_delete", "http_get",
+        "http_head", "http_patch", "http_post", "http_put", "lo_close", "lo_creat", "lo_export", "lo_from_bytea", "lo_get", "lo_import", "lo_lseek", "lo_open", "lo_put",
+        "lo_tell", "lo_truncate", "lo_unlink", "lowrite", "nextval", "pg_advisory_", "pg_backup_", "pg_buffercache_evict", "pg_cancel_", "pg_clear_", "pg_copy_",
+        "pg_create_", "pg_drop_", "pg_file_", "pg_import_", "pg_log_", "pg_logical_", "pg_ls_", "pg_notify", "pg_prewarm", "pg_promote", "pg_read_", "pg_reload_",
+        "pg_replication_", "pg_restore_", "pg_rotate_", "pg_set_", "pg_start_backup", "pg_stat_file", "pg_stat_reset", "pg_stat_statements_reset", "pg_stop_", "pg_switch_",
+        "pg_sync_", "pg_terminate_", "pg_truncate_visibility_map", "pg_try_advisory_", "pg_wal_replay_", "query_to_xml", "setval", "ts_rewrite", "xpath_table",
     ]
-    /// The same for MySQL and MariaDB, and for what's often added to them.
+    /// The same, where others' names start like it: "ts_status" is a column.
+    private static let actingByName: Set<String> = ["ts_stat"]
+    /// The same for MySQL and MariaDB, and for what's often added to them. MySQL brings InnoDB's along.
     private static let actingInMySQL = [
-        "asynchronous_connection_failover_", "audit_api_message_emit", "audit_log_", "firewall_group_", "get_lock", "group_replication_", "keyring_",
-        "mroonga_command", "mysql_firewall_", "nextval", "read_firewall_", "service_get_", "set_firewall_", "setval", "spider_", "sys_eval", "sys_exec",
+        "asynchronous_connection_failover_", "audit_api_message_emit", "audit_log_", "firewall_group_", "get_lock", "group_replication_", "innodb_", "keyring_",
+        "load_file", "load_rewrite_rules", "mroonga_command", "mysql_firewall_", "mysqlbackup_page_track_", "nextval", "read_firewall_", "service_get_", "set_firewall_", "setval", "spider_", "sys_eval", "sys_exec",
         "sys_set", "version_tokens_",
+    ]
+
+    /// Functions of SQL Server's own that read files, the server's or what it can reach, which may be another computer's.
+    private static let actingInSQLServer = [
+        "dm_os_enumerate_filesystem", "dm_os_file_exists", "dm_xcs_enumerate_blobdirectory", "fn_dump_dblog", "fn_dump_dblog_xtp", "fn_filelog", "fn_full_dblog", "fn_get_audit_file",
+        "fn_get_audit_file_v2", "fn_ledger_retrieve_digests_from_url", "fn_trace_gettable", "fn_xcs_get_file_rowcount", "fn_xe_file_target_read_file",
     ]
 
     /// Whether a word means something here in any kind of database.
     static func isKeyword(_ word: String) -> Bool {
         word == "with" || joining.contains(word) || queries.contains(word) || changing.contains(word) || starting.contains(word) || reaching.contains(word)
-            || acting.contains { word.hasPrefix($0) }
+            || locking.contains(word) || acting.contains { word.hasPrefix($0) }
     }
 
     func check() throws {
@@ -422,7 +447,7 @@ private struct QueryShape {
                 continue
             }
             if token.kind == .word { try check(token.text, at: place, in: &level, isInside: !levels.isEmpty) }
-            if calls(token, at: place) { throw DatabaseError.notASelect }
+            if calls(token, at: place) || locks(token, at: place) { throw DatabaseError.notASelect }
             level.isEmpty = false
             levels.append(level)
         }
@@ -476,21 +501,41 @@ private struct QueryShape {
         let next = token(place + 1), previous = token(place - 1)
         switch kind {
         case .postgreSQL:
-            // Names of columns when they come after a dot or AS.
-            return word != "replace" && previous?.isMark(".") != true && previous?.isWord("as") != true
+            // Names of columns when they come after a dot or AS, and all but INTO where no statement can start.
+            return word != "replace" && previous?.isMark(".") != true && previous?.isWord("as") != true && (word == "into" || canStart(at: place))
         case .mySQL:
             return word != "merge" && previous?.isMark(".") != true && !(isFunction(word) && next?.isMark("(") == true)
         case .sqlServer:
             // "INNER MERGE JOIN" says how to join.
             return word != "replace" && !(word == "merge" && (next?.isWord("join") == true || next?.isWord("union") == true))
         case .sqlite:
-            return word != "merge" && !(word == "replace" && next?.isMark("(") == true)
+            // INTO comes after REPLACE, or it's a name.
+            return word != "merge" && word != "replace"
+        }
+    }
+
+    /// Words that something always follows, and that are never names in PostgreSQL and SQL Server.
+    private static let leading: Set<String> = ["all", "and", "case", "distinct", "else", "having", "not", "on", "or", "select", "then", "when", "where"]
+
+    /// Whether a statement could start here: not after a comma or a sign, nor after a word that something else has to follow.
+    private func canStart(at place: Int) -> Bool {
+        guard let previous = token(place - 1) else { return true }
+        switch previous.kind {
+        case .mark: return ![",", "=", "<", ">", "+", "-", "/", "%"].contains(previous.text)
+        case .word: return !Self.leading.contains(previous.text)
+        case .quotedName, .string, .number: return true
         }
     }
 
     /// Whether it keeps others from changing the rows it reads, in MySQL: FOR SHARE, or LOCK IN SHARE MODE.
     private func locks(_ word: String, at place: Int) -> Bool {
         (word == "for" && token(place + 1)?.isWord("share") == true) || (word == "lock" && token(place + 1)?.isWord("in") == true && token(place - 1)?.isMark(".") != true)
+    }
+
+    /// Whether it's one of those as SQL Server also takes them, quoted and alone in parentheses: "FROM staff ([TABLOCKX])".
+    private func locks(_ token: QueryToken, at place: Int) -> Bool {
+        kind == .sqlServer && token.kind == .quotedName && self.token(place - 1)?.isMark("(") == true && self.token(place + 1)?.isMark(")") == true
+            && Self.locking.contains(token.text.trimmed.lowercased())
     }
 
     /// INSERT() and REPLACE() change text, not tables.
@@ -506,31 +551,56 @@ private struct QueryShape {
         // END CONVERSATION and the like, which aren't kept words.
         case "get", "move", "end": return next?.isWord("conversation") == true
         case "send": return next?.isWord("on") == true && token(place + 2)?.isWord("conversation") == true
+        // Not a kept word either. After a dot it's a name, unless that's an amount of money: "$.RECEIVE".
+        case "receive": return canStart(at: place) && !(token(place - 1)?.isMark(".") == true && [.word, .quotedName].contains(token(place - 2)?.kind))
         // "{call …}" runs a procedure.
         case "call": return token(place - 1)?.isMark("{") == true
-        default: return Self.starting.contains(word) || Self.reaching.contains(word)
+        default: return Self.starting.contains(word) || Self.reaching.contains(word) || Self.locking.contains(word)
         }
-    }
-
-    /// Whether it's a name after a value and a dot. To PostgreSQL "(123).pg_cancel_backend" is a call too, as are "ids[1].pg_cancel_backend" and
-    /// "(a).id.pg_cancel_backend".
-    private func isAfterValue(_ place: Int) -> Bool {
-        var place = place
-        while token(place - 1)?.isMark(".") == true, let before = token(place - 2) {
-            if before.isMark(")") || before.isMark("]") { return true }
-            guard before.kind == .word || before.kind == .quotedName else { return false }
-            place -= 2
-        }
-        return false
     }
 
     /// Whether it's a call of a function that does more than read.
     private func calls(_ token: QueryToken, at place: Int) -> Bool {
-        guard token.kind == .word || token.kind == .quotedName, self.token(place + 1)?.isMark("(") == true || (kind == .postgreSQL && isAfterValue(place)) else { return false }
+        guard token.kind == .word || token.kind == .quotedName else { return false }
+        let isCall = self.token(place + 1)?.isMark("(") == true
         switch kind {
-        case .postgreSQL: return Self.acting.contains { token.text.hasPrefix($0) }
-        case .mySQL: return Self.actingInMySQL.contains { token.text.lowercased().hasPrefix($0) }
-        case .sqlServer, .sqlite: return false
+        case .postgreSQL:
+            // A name after a dot is a call too, when the row before it has no such column: "(123).pg_cancel_backend", and "x.pg_cancel_backend" with x
+            // from anywhere.
+            return (isCall || self.token(place - 1)?.isMark(".") == true) && (Self.actingByName.contains(token.text) || Self.acting.contains { token.text.hasPrefix($0) })
+        case .mySQL: return isCall && Self.actingInMySQL.contains { Self.couldBe(token.text, $0, isStart: true, letters: 0...1) }
+        case .sqlServer: return isCall && Self.actingInSQLServer.contains { Self.couldBe(token.text.trimmed, $0, isStart: false, letters: 0...4) }
+        case .sqlite: return false
         }
     }
+
+    /// Whether a server could take a name for this one, or for one that starts with it. Some take "gét_lock" for "get_lock", and as much for every
+    /// letter they don't tell apart from a plain one, which are too many to know: any character that isn't plain stands for so many letters.
+    private static func couldBe(_ name: String, _ known: String, isStart: Bool, letters: ClosedRange<Int>) -> Bool {
+        guard name.utf8.contains(where: { $0 >= 0x80 }) else {
+            let name = name.lowercased()
+            return isStart ? name.hasPrefix(known) : name == known
+        }
+        // How much of it could have been read, a bit for each number of letters. None is longer than 63.
+        let whole: UInt64 = 1 << known.utf8.count
+        var places: UInt64 = 1
+        for scalar in name.unicodeScalars {
+            if isStart, places & whole != 0 { return true }
+            if scalar.isASCII {
+                let letter = scalar.properties.lowercaseMapping.utf8.first
+                places = known.utf8.enumerated().reduce(0) { $1.element == letter ? $0 | (places & (1 << $1.offset)) << 1 : $0 }
+            } else {
+                guard !otherLetters.contains(where: { $0.contains(scalar.value) }) else { return false }
+                places = letters.reduce(0) { $0 | places << $1 } & (whole << 1 - 1)
+            }
+            if places == 0 { return false }
+        }
+        return places & whole != 0
+    }
+
+    /// Letters that no server takes for plain ones: Greek, Cyrillic, Hebrew, Arabic, Devanagari, Thai, kana, Chinese and Korean.
+    private static let otherLetters: [ClosedRange<UInt32>] = [
+        0x391...0x3A1, 0x3A3...0x3C9, 0x410...0x44F, 0x5D0...0x5EA, 0x621...0x63A, 0x641...0x64A, 0x905...0x939, 0xE01...0xE2E, 0x3041...0x3094, 0x30A1...0x30FA,
+        0x4E00...0x9FA5, 0xAC00...0xD7A3,
+    ]
 }

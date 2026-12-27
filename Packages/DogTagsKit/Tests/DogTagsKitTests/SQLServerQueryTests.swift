@@ -47,7 +47,7 @@ struct SQLServerQueryTests {
     }
 
     /// Everything T-SQL can start a statement with, right after a SELECT that has ended.
-    private static let statements = [
+    static let statements = [
         "INSERT INTO Staff VALUES (1)", "INSERT Staff VALUES (1)", "INSERT Staff EXEC x", "INSERT Staff SELECT * FROM Staff", "UPDATE Staff SET Name = 'x'", "UPDATE STATISTICS Staff",
         "DELETE Staff", "DELETE FROM Staff", "MERGE Staff USING x ON 1 = 1 WHEN MATCHED THEN DELETE;", "MERGE INTO Staff USING x ON 1 = 1 WHEN MATCHED THEN DELETE;",
         "TRUNCATE TABLE Staff", "DROP TABLE Staff", "CREATE TABLE x (a int)", "ALTER TABLE Staff ADD x int", "EXEC sp_who", "EXECUTE sp_who", "EXEC ('DROP TABLE Staff')",
@@ -61,7 +61,7 @@ struct SQLServerQueryTests {
     ]
 
     /// What a SELECT may end with, so that the next word starts something else.
-    private static let ends = ["SELECT 1 ", "SELECT 1; ", "SELECT Name FROM Staff ", "SELECT Name FROM [Staff]", "SELECT 'a'", "SELECT \"a\"", "SELECT (1)", "SELECT 1 AS a ", "SELECT * FROM Staff WHERE a = 1\n",
+    static let ends = ["SELECT 1 ", "SELECT 1; ", "SELECT Name FROM Staff ", "SELECT Name FROM [Staff]", "SELECT 'a'", "SELECT \"a\"", "SELECT (1)", "SELECT 1 AS a ", "SELECT * FROM Staff WHERE a = 1\n",
                                "SELECT Name FROM Staff ORDER BY 1/**/", "SELECT 0x1F ", "SELECT $1 ", "SELECT @@VERSION ", "WITH a AS (SELECT 1 AS x) SELECT * FROM a ", "SELECT 1--\n",
                                "SELECT 1 FROM (SELECT 1 AS x) AS y ", "SELECT 1 OPTION (RECOMPILE)", "SELECT 1\nGO\n", "SELECT Name FROM Staff\u{A0}", "SELECT Name FROM Staff\u{3000}"]
 
