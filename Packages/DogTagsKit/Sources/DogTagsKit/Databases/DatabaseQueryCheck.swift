@@ -117,12 +117,12 @@ private struct QueryReader {
     }
 
     /// Whether what's left is a line with only "GO" on it, and comments: scripts for SQL Server end with one, which is for the program that sends
-    /// them.
+    /// them. With a semicolon after it, the server would take it for a name.
     private func isLastGo(_ scalar: Unicode.Scalar) throws -> Bool {
         guard kind == .sqlServer, isAtLineStart, scalar == "g" || scalar == "G", let next = peek(1), next == "o" || next == "O" else { return false }
         var ahead = index + 2
         while ahead < scalars.count {
-            if Self.isSpace(scalars[ahead]) {
+            if Self.isSpace(scalars[ahead]) || scalars[ahead] == ";" {
                 ahead += 1
             } else if let end = try endOfComment(at: ahead) {
                 ahead = end
