@@ -57,8 +57,8 @@ struct SQLiteFile {
         isTakenAsFixed = try Self.size(of: path + "-wal") == 0
     }
 
-    /// How it's opened: only to be read.
-    var address: String { URL(fileURLWithPath: path).absoluteString + "?mode=ro" + (isTakenAsFixed ? "&immutable=1" : "") }
+    /// How it's opened: only to be read, and the same goes for "staff.db-shm", which SQLite otherwise makes or writes to where it may.
+    var address: String { URL(fileURLWithPath: path).absoluteString + "?mode=ro&readonly_shm=1" + (isTakenAsFixed ? "&immutable=1" : "") }
 
     /// Throws when somebody changed the file since. Otherwise the rows may be from before and after.
     func checkUnchanged() throws {

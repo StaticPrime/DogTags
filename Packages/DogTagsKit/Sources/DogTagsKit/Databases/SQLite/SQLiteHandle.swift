@@ -132,12 +132,18 @@ final class SQLiteHandle {
     private func problem(_ result: Int32, isRunning: Bool = true) -> DatabaseError {
         switch result & 0xFF {
         case SQLITE_INTERRUPT: return stop.problem ?? .lost
+    private static func halfway(_ file: SQLiteFile) -> DatabaseError {
+        .unsupported("“\(file.name)” was left in the middle of a change. Open it with the app that made it, quit that app, and try again.")
+    }
+
         case SQLITE_NOTADB: return .notADatabase
         case SQLITE_CORRUPT: return .unsupported("Part of “\(file.name)” is damaged, so it can’t be read.")
         case SQLITE_BUSY, SQLITE_LOCKED: return stop.problem ?? .unsupported("Another app is writing to “\(file.name)”. Try again when it’s done.")
         // It would have to mend the file, with what's beside it, and that's not for DogTags to do.
         case SQLITE_READONLY where (result == SQLITE_READONLY | (3 << 8) || result == SQLITE_READONLY | (1 << 8)) && file.canReadChanges:
-            return .unsupported("“\(file.name)” was left in the middle of a change. Open it with the app that made it, quit that app, and try again.")
+            return Self.halfway(file)
+        // All of it may be read, but the changes in "-wal" can't be found without a file that isn't there any more.
+        case SQLITE_CANTOPEN where !file.isTakenAsFixed && file.canReadChanges: return Self.halfway(file)
         // It would have to read or make a file beside this one.
         case SQLITE_CANTOPEN, SQLITE_AUTH, SQLITE_PERM, SQLITE_READONLY: return .changesBesideFile
         case SQLITE_IOERR: return .unsupported("“\(file.name)” couldn’t be read from the disk.")
