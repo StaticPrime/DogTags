@@ -46,7 +46,11 @@ import Testing
     private static func play(_ turns: [[UInt8]], speaksFirst: Bool, patience: Double, lingering: Double = 0.04, in parts: Int = 1 << 20, _ line: PostgresStandInLine, quiet: (() -> Void)? = nil) async throws {
         let ear = Ear()
         let listening = Task {
-            while (try? await line.bytes(1)) != nil { ear.hear() }
+            while let said = try? await line.some() {
+                // MySQL's word that a statement can be forgotten gets no answer. What's asked next comes along with it, or a little later.
+                if said.count == 9, said.starts(with: [5, 0, 0, 0, 0x19]) { continue }
+                ear.hear()
+            }
             ear.leave()
         }
         defer { listening.cancel() }

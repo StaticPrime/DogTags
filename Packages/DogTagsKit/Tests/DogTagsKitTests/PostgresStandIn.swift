@@ -183,6 +183,13 @@ final class PostgresStandInLine: @unchecked Sendable {
         return Array(buffer.prefix(count))
     }
 
+    /// All that has come, or what comes next.
+    func some() async throws -> [UInt8] {
+        if buffer.isEmpty { buffer = try await bytes(1) + buffer }
+        defer { buffer = [] }
+        return buffer
+    }
+
     /// Whether the other side hangs up without another word.
     func isLeft() async -> Bool { (try? await bytes(1)) == nil }
 
