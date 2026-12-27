@@ -157,6 +157,21 @@ import Testing
         await session.close()
     }
 
+    /// Nor does the server go on with a query that was given up on because nothing came for too long.
+    @Test func givingUpStopsTheServersWorkToo() async throws {
+        let session = try await session(), hasty = try await PostgresTestServer.open("dogtags_reader", patience: 1)
+        #expect(await Self.problem { try await hasty.rows(of: .query("SELECT pg_sleep(20), 'given up here'"), mostRows: nil) } == .timedOut)
+        var isRunning = true
+        for _ in 0..<30 where isRunning {
+            isRunning = Self.texts(try await session.rows(of: .query("SELECT count(*) FROM pg_stat_activity WHERE state = 'active' AND query LIKE '%given up here%' AND pid <> pg_backend_pid()"), mostRows: nil)).last != ["0"]
+            if isRunning { try await Task.sleep(for: .milliseconds(100)) }
+        }
+        #expect(!isRunning)
+        #expect(Self.texts(try await hasty.rows(of: .query("SELECT 1 a"), mostRows: nil)) == [["a"], ["1"]])
+        await hasty.close()
+        await session.close()
+    }
+
     @Test func wrongNamesArentLetIn() async throws {
         try await PostgresTestServer.prepare()
         guard case .signInRefused = await Self.problem({ try await PostgresTestServer.open("dogtags_reader", password: "wrong") }) else { Issue.record("let in"); return }
@@ -194,9 +209,9 @@ enum PostgresTestServer {
         ProcessInfo.processInfo.environment["DOGTAGS_TEST_POSTGRES_AUTHORITY"].flatMap { FileManager.default.contents(atPath: $0) }.flatMap { SecCertificateCreateWithData(nil, $0 as CFData) }.map { [$0] }
     }
 
-    static func open(_ user: String, password: String = "for tests, é", database: String? = nil, security: DatabaseSecurity = .none, isKnown: Bool = true) async throws -> PostgresSession {
+    static func open(_ user: String, password: String = "for tests, é", database: String? = nil, security: DatabaseSecurity = .none, isKnown: Bool = true, patience: Double = 300) async throws -> PostgresSession {
         let server = DatabaseAddress(kind: .postgreSQL, host: address?.host ?? "", port: address?.port, database: database ?? String((address?.path ?? "").dropFirst()), user: user, security: security)
-        return try await PostgresSession.open(server, password: password, timeout: 60, anchors: isKnown ? authority : nil)
+        return try await PostgresSession.open(server, password: password, timeout: 60, anchors: isKnown ? authority : nil, patience: patience)
     }
 
     /// Makes what the tests read, as the server's owner. DogTags itself can't.
