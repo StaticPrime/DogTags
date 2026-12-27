@@ -316,7 +316,7 @@ actor PostgresSession: DatabaseSession {
             if case let .columns(given) = message { columns = given }
             if case let .blanks(count) = message { blanks = count }
         }
-        guard blanks == 0 else { throw DatabaseError.refused("The query leaves a value open, as $1. Write the value there instead.") }
+        guard blanks == 0 else { throw DatabaseError.unsupported("The query leaves a value open, as $1. Write the value there instead.") }
         // Whatever it is, it has no rows.
         guard let columns else { throw DatabaseError.notASelect }
         var described: [UInt32: PostgresValue.Description] = [:], unknown = Set(columns.map(\.type).filter { PostgresValue.known($0) == nil })

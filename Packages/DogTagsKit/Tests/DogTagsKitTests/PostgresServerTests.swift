@@ -120,7 +120,7 @@ import Testing
         }
         guard case let .refused(words) = await Self.problem({ try await session.rows(of: .query("SELECT nmae FROM \"Dog Tags\".names"), mostRows: nil) }) else { Issue.record("not refused"); return }
         #expect(words.contains("nmae"))
-        guard case .refused = await Self.problem({ try await session.rows(of: .query("SELECT 1 FROM \"Dog Tags\".names WHERE name = $1"), mostRows: nil) }) else { Issue.record("not refused"); return }
+        guard case .unsupported = await Self.problem({ try await session.rows(of: .query("SELECT 1 FROM \"Dog Tags\".names WHERE name = $1"), mostRows: nil) }) else { Issue.record("not refused"); return }
         await session.close()
     }
 

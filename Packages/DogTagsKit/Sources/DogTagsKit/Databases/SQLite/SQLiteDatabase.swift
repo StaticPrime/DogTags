@@ -100,6 +100,8 @@ final class SQLiteStop: @unchecked Sendable {
     private let lock = NSLock()
     private var isPulled = false
 
+    static let late = DatabaseError.unsupported("Reading the file took too long. Choose another table, or a query that picks out fewer rows.")
+
     init(patience: Double) { end = ProcessInfo.processInfo.systemUptime + patience }
 
     func pull() { lock.withLock { isPulled = true } }
@@ -107,6 +109,6 @@ final class SQLiteStop: @unchecked Sendable {
     /// Why it should, if it should.
     var problem: DatabaseError? {
         if lock.withLock({ isPulled }) { return .lost }
-        return ProcessInfo.processInfo.systemUptime > end ? .timedOut : nil
+        return ProcessInfo.processInfo.systemUptime > end ? Self.late : nil
     }
 }

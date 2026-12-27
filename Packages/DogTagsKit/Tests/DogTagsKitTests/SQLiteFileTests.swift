@@ -14,7 +14,7 @@ import Testing
         }
     }
 
-    private static func isRefused(_ problem: DatabaseError?) -> Bool { if case .refused = problem { true } else { false } }
+    private static func isUnreadable(_ problem: DatabaseError?) -> Bool { if case .unsupported = problem { true } else { false } }
     private static func texts(_ rows: DatabaseRows) -> [[String]] { rows.table.rows.map { $0.map(\.text) } }
     private static let staff = "CREATE TABLE staff (name TEXT); INSERT INTO staff VALUES ('Ana Silva');"
 
@@ -33,10 +33,10 @@ import Testing
         // One that nobody writes to would be waited for forever.
         #expect(mkfifo(folder.file("pipe.db").path, 0o600) == 0)
         #expect(await Self.problem { try await Databases.open(file: folder.file("pipe.db")) } == .notADatabase)
-        guard case let .cantReach(words) = await Self.problem({ try await Databases.open(file: folder.file("gone.db")) }) else { Issue.record("opened"); return }
+        guard case let .unsupported(words) = await Self.problem({ try await Databases.open(file: folder.file("gone.db")) }) else { Issue.record("opened"); return }
         #expect(words.contains("gone.db"))
         try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: folder.file("staff.db").path)
-        guard case .cantReach = await Self.problem({ try await Databases.open(file: folder.file("staff.db")) }) else { Issue.record("opened"); return }
+        guard case .unsupported = await Self.problem({ try await Databases.open(file: folder.file("staff.db")) }) else { Issue.record("opened"); return }
     }
 
     @Test func aFilesNameMayHaveAnythingInIt() async throws {
@@ -57,7 +57,7 @@ import Testing
             """)), file = folder.file("damaged.db")
         // Cut short, it can't have all its rows.
         try whole.prefix(whole.count / 2).write(to: file)
-        #expect(Self.isRefused(await Self.problem { try await SQLiteSession.open(file).rows(of: .table(DatabaseTable(name: "staff")), mostRows: nil) }))
+        #expect(Self.isUnreadable(await Self.problem { try await SQLiteSession.open(file).rows(of: .table(DatabaseTable(name: "staff")), mostRows: nil) }))
         var generator = SystemRandomNumberGenerator()
         for _ in 0..<150 {
             var bytes = whole
@@ -120,7 +120,8 @@ import Testing
         try app.run("ROLLBACK;")
         app.close()
         #expect(try Data(contentsOf: left).range(of: Data("half".utf8)) != nil)
-        #expect(await Self.problem { try await SQLiteSession.open(left) } == .changesBesideFile)
+        guard case let .unsupported(words) = await Self.problem({ try await SQLiteSession.open(left) }) else { Issue.record("read"); return }
+        #expect(words.contains("middle of a change"))
         try folder.hide("left.db-journal")
         #expect(await Self.problem { try await SQLiteSession.open(left) } == .changesBesideFile)
         #expect(Self.texts(try await SQLiteSession.open(file).rows(of: .query("SELECT name FROM staff"), mostRows: nil)) == [["name"], ["Ana Silva"]])
@@ -150,7 +151,7 @@ import Testing
         another.cancel()
         await #expect(throws: CancellationError.self) { try await another.value }
         // For good, it isn't.
-        #expect(Self.isRefused(await Self.problem { try await session.tables() }))
+        #expect(Self.isUnreadable(await Self.problem { try await session.tables() }))
         app.close()
     }
 }
