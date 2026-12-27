@@ -25,13 +25,15 @@ public struct RecordProblem: Hashable, Sendable {
         case stripe(StripeError)
         /// Something that can't be written to the record's smart card.
         case chip(ChipError)
+        /// Something about the record's Wallet pass (see `BadgeDesign.passProblems`).
+        case pass(WalletPassProblem)
         /// The layer's rule is one this version of DogTags doesn't know, so the layer is left out.
         case unknownRule
     }
 
     public var record: RecordID
     public var side: SideKind
-    /// Nil when it's about the magnetic stripe or the smart card, which are written whichever sides are printed.
+    /// Nil when it's about the magnetic stripe or the smart card, which are written whichever sides are printed, or about the Wallet pass.
     public var layer: LayerID?
     public var kind: Kind
     /// A sentence for the print sheet: "Ana Silva has no photo."
@@ -54,7 +56,8 @@ extension BadgeDesign {
     /// passed over, and so are ones that are never printed. What's wrong with the magnetic stripe is there whichever sides are
     /// asked about, since it's written as the card goes through: it's on the side with the stripe's zone, or the back. So is what's
     /// wrong with the smart card, on the side with the chip's zone, or the front. A field that's to have the card's number is taken as
-    /// having one, since it's read before anything's written.
+    /// having one, since it's read before anything's written. What's wrong with the Wallet pass isn't here, since it's no part of the
+    /// card: see `passProblems`.
     ///
     /// With the badge's `assets`, a person's picture that isn't among them (a damaged file's) is found too.
     ///
@@ -92,7 +95,7 @@ struct ProblemFinder {
     private var background = Fill.none
     private var drawn: [Layer] = []
     /// Worked out when there's a problem to name it in.
-    private lazy var title = data.title(of: merger.record, context: context)
+    lazy var title = data.title(of: merger.record, context: context)
 
     init(data: BadgeData, record: BadgeRecord, context: ValueContext, assets: AssetStore? = nil, dotsPerInch: Double? = nil, scale: Double = 1,
          keyring: SigningKeyring = .shared) {
@@ -146,7 +149,8 @@ struct ProblemFinder {
 
     /// Finds the names in braces that aren't fields', in text (a layer's, or a track's or a chip's with no layer) or in the computed
     /// fields it shows, and with `includingEmpty`, the fields that are empty. The values are the record's, unless there's another reader.
-    private mutating func checkTokens(in text: String, includingEmpty: Bool, of layer: Layer?, on side: SideKind, by reader: RecordReader? = nil) {
+    /// `thing` is what the text is on.
+    mutating func checkTokens(in text: String, includingEmpty: Bool, of layer: Layer?, on side: SideKind, by reader: RecordReader? = nil, thing: String = "badge") {
         let reader = reader ?? merger.text, index = reader.index
         var seen = Set<Int>(), unknown = Set<String>(), unworkable = Set<Int>()
         func noteUnknown(in text: String) -> [String] {
@@ -175,7 +179,7 @@ struct ProblemFinder {
         }
         for name in strays {
             let name = name.shortened(to: 40)
-            add(.unknownField(name), "\(title)’s badge has “{\(name)}” in it, but there’s no field with that name.", layer, side)
+            add(.unknownField(name), "\(title)’s \(thing) has “{\(name)}” in it, but there’s no field with that name.", layer, side)
         }
     }
 
@@ -332,7 +336,7 @@ struct ProblemFinder {
         add(.missingPicture, message, layer, side)
     }
 
-    private mutating func add(_ kind: RecordProblem.Kind, _ message: String, _ layer: Layer?, _ side: SideKind) {
+    mutating func add(_ kind: RecordProblem.Kind, _ message: String, _ layer: Layer?, _ side: SideKind) {
         problems.append(RecordProblem(record: merger.record.id, side: side, layer: layer?.id, kind: kind, message: message))
     }
 }

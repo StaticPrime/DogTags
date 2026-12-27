@@ -1,6 +1,7 @@
 import Foundation
 
-/// The pass each person can keep in Apple Wallet beside their card: what's on it, and where. Words have fields in them as text layers do.
+/// The pass each person can keep in Apple Wallet beside their card: what's on it, and where. Words have fields in them as text layers do: who gives
+/// it out, what it is, its title, its entries and what they're called, and its code.
 ///
 /// It's a pass to show and to scan, as printed badges are. Phones that open doors take a pass only Apple's partners can make, and this isn't one.
 public struct WalletPass: Hashable, Sendable {
@@ -21,7 +22,7 @@ public struct WalletPass: Hashable, Sendable {
     public var labelInk: RGBAColor
     /// The date field it's good until, to the end of that day; nil for a pass that doesn't run out.
     public var expiryField: FieldID?
-    /// Whether Wallet lets the person send it to somebody else.
+    /// Whether Wallet offers to send it to somebody else. It only takes the button away: nothing keeps a pass from being passed on.
     public var canBeShared: Bool
 
     public init(organization: String = "", summary: String = "", title: String = "", logo: AssetID? = nil, photoField: FieldID? = nil,
@@ -79,11 +80,14 @@ public struct WalletCode: Hashable, Sendable {
     public var words: String
     /// Whether what's in it is written under it too, for a scanner that can't read a screen.
     public var showsWords: Bool
+    /// The key it's signed with, as a barcode on the card can be; nil for a code that isn't signed. A Code 128 has no room for a signature.
+    public var signing: CodeSigning?
 
-    public init(kind: Kind = .qr, words: String = "", showsWords: Bool = false) {
+    public init(kind: Kind = .qr, words: String = "", showsWords: Bool = false, signing: CodeSigning? = nil) {
         self.kind = kind
         self.words = words
         self.showsWords = showsWords
+        self.signing = signing
     }
 }
 
@@ -122,10 +126,12 @@ extension WalletEntry: Codable {
 }
 
 extension WalletCode: Codable {
-    private enum CodingKeys: String, CodingKey { case kind, words, showsWords }
+    private enum CodingKeys: String, CodingKey { case kind, words, showsWords, signing }
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        self.init(kind: container.decode(.kind, or: .qr), words: container.decode(.words, or: ""), showsWords: container.decode(.showsWords, or: false))
+        // A signature that can't be read isn't passed over: the code would be made without one.
+        self.init(kind: container.decode(.kind, or: .qr), words: container.decode(.words, or: ""), showsWords: container.decode(.showsWords, or: false),
+                  signing: try container.decodeIfPresent(CodeSigning.self, forKey: .signing))
     }
 }

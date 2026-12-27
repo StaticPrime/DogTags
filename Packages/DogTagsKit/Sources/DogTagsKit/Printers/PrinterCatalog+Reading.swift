@@ -60,18 +60,24 @@ extension PrinterCatalog {
         return maker
     }
 
-    /// The folder of makers' files, wherever the Kit's resources are: in the app, or beside the tests. `Bundle.module` stops the
-    /// app when they're missing, so it isn't used.
-    static let standardFolder: URL? = {
+    /// The folder of makers' files.
+    static let standardFolder: URL? = KitResources.folder("Printers")
+}
+
+/// The Kit's own files.
+enum KitResources {
+    /// One of their folders, wherever they are: in the app, or beside the tests. `Bundle.module` stops the app when they're missing, so
+    /// it isn't used.
+    static func folder(_ name: String) -> URL? {
         let kit = Bundle(for: KitMarker.self)
         let places = [Bundle.main.resourceURL, Bundle.main.bundleURL, kit.resourceURL, kit.bundleURL, kit.bundleURL.deletingLastPathComponent()]
         for place in places.compactMap({ $0 }) {
             let bundle = Bundle(url: place.appendingPathComponent("DogTagsKit_DogTagsKit.bundle"))
-            guard let folder = bundle?.resourceURL?.appendingPathComponent("Printers") else { continue }
+            guard let folder = bundle?.resourceURL?.appendingPathComponent(name) else { continue }
             if (try? folder.checkResourceIsReachable()) == true { return folder }
         }
         return nil
-    }()
+    }
 }
 
 private final class KitMarker {}

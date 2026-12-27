@@ -15,6 +15,12 @@ public enum FieldUse: Hashable, Sendable {
     case chip
     /// Given each smart card's own number.
     case chipNumber
+    /// Named in what the Wallet pass says, or in its code.
+    case pass
+    /// The Wallet pass's photo.
+    case passPhoto
+    /// The day the Wallet pass, or its signed code, runs out.
+    case passExpiry
     /// Used by a computed field, given by its name.
     case field(String)
 
@@ -27,6 +33,9 @@ public enum FieldUse: Hashable, Sendable {
             "track\(tracks.count == 1 ? "" : "s") \(Wording.list(tracks.map { "\($0.rawValue)" })) of the magnetic stripe"
         case .chip: "what’s written to the smart card"
         case .chipNumber: "the smart card’s number"
+        case .pass: "what the Wallet pass says"
+        case .passPhoto: "the Wallet pass’s photo"
+        case .passExpiry: "the day the Wallet pass runs out"
         case let .field(name): "the field “\(name)”"
         }
     }
@@ -34,8 +43,8 @@ public enum FieldUse: Hashable, Sendable {
     /// Whether it's words that name the field, which stay behind when the field goes.
     var isNamed: Bool {
         switch self {
-        case .text, .barcode, .stripe, .chip, .field: true
-        case .placeholder, .rule, .chipNumber: false
+        case .text, .barcode, .stripe, .chip, .pass, .field: true
+        case .placeholder, .rule, .chipNumber, .passPhoto, .passExpiry: false
         }
     }
 }
