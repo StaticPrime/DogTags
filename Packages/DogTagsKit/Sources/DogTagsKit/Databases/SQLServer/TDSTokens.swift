@@ -38,6 +38,8 @@ struct TDSDone: Hashable, Sendable {
 struct TDSServerMessage: Hashable, Sendable {
     var number: Int
     var isError: Bool
+    /// How bad it is, from 0 to 25: 15 when the server couldn't make sense of what was asked.
+    var severity = 16
     var text: String
 }
 
@@ -222,8 +224,8 @@ struct TDSTokenReader {
         var body = TDSReader(Array(try reader.slice(try reader.length16())))
         return try whole { () throws(TDSError) in
             let number = Int(try body.number(Int32.self))
-            try body.skip(2)
-            return TDSServerMessage(number: number, isError: isError, text: try body.longText())
+            try body.skip(1)
+            return TDSServerMessage(number: number, isError: isError, severity: Int(try body.byte()), text: try body.longText())
         }
     }
 

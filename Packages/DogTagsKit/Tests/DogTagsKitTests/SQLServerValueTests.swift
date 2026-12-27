@@ -170,7 +170,7 @@ struct SQLServerValueTests {
 
     private static let tokens: [TDSToken] = [
         .packetSize(8000), .signedIn(version: 0x7400_0004), .done(TDSDone(status: 0)), .route(host: "db2.example.com", port: 11_000, database: nil),
-        .message(TDSServerMessage(number: 5701, isError: false, text: "Changed.")), .transaction(1), .transaction(0), .other, .challenge([1, 2]), .other, .other, .other, .other,
+        .message(TDSServerMessage(number: 5701, isError: false, severity: 10, text: "Changed.")), .transaction(1), .transaction(0), .other, .challenge([1, 2]), .other, .other, .other, .other,
         .columns([TDSColumn(name: "Name", type: TDSType(.nVarChar, layout: .short, collation: TDSCollation(info: 0x00D0_0409, sortID: 0x34))),
                   TDSColumn(name: "Photo", type: TDSType(.varBinary, layout: .pieces)), TDSColumn(name: "Age", type: TDSType(.intN, layout: .byte))]),
         .row([TableCell("Ada"), .empty, TableCell("36", kind: .number)]), .row([TableCell("Bob"), .empty, .empty]),

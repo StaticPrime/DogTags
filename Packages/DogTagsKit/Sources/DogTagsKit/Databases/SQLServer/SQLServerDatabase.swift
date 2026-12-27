@@ -59,8 +59,11 @@ extension TDSConnection: DatabaseSession {
     func rows(of content: DatabaseContent, mostRows: Int?) async throws -> DatabaseRows {
         try await inTurn { connection in
             switch content {
-            case let .table(table): try await connection.rows(of: table, mostRows: mostRows)
-            case let .query(query): try await connection.rows(try DatabaseQueryCheck.check(query, for: .sqlServer), mostRows: mostRows)
+            case let .table(table): return try await connection.rows(of: table, mostRows: mostRows)
+            case let .query(query):
+                let checked = try DatabaseQueryCheck.check(query, for: .sqlServer)
+                try await connection.prepare(checked)
+                return try await connection.rows(checked, mostRows: mostRows)
             }
         }
     }
@@ -88,6 +91,36 @@ extension TDSConnection: DatabaseSession {
         var rows = try await rows("SELECT \(top)\(kept.joined(separator: ", ")) FROM \(name)", mostRows: mostRows)
         rows.skippedColumns = skipped + rows.skippedColumns
         return rows
+    }
+
+    /// Has the server look at what somebody typed, as if to go through its rows one by one, which it only does with one SELECT that stores nothing.
+    /// Nothing runs. It's the second lock here: there's no session that only reads, and a COMMIT among other statements would keep what they did
+    /// though the transaction is undone. Any other problem than that it's something else, or makes no sense, is left for when it's run: it may only
+    /// be in the way of going through rows, as FOR XML is.
+    func prepare(_ query: String) async throws {
+        do {
+            // The query is written in digits, as a line in quotes that ends with a backslash goes on in the next one.
+            try await run("""
+            DECLARE @query nvarchar(max) = CAST(0x\(Self.digits(TDSText.utf16(query))) AS nvarchar(max)), @cursor int, @columns int = 1, @scroll int = 4, @lock int = 1;
+            EXEC sys.sp_cursorprepare @cursor OUTPUT, NULL, @query, @columns, @scroll OUTPUT, @lock OUTPUT;
+            IF @cursor IS NOT NULL EXEC sys.sp_cursorunprepare @cursor;
+            """)
+        } catch let refusal as TDSRefusal {
+            // It's more than a SELECT, a procedure that does more, or one that isn't written in SQL.
+            if [16938, 16937, 2809].contains(refusal.message.number) { throw DatabaseError.notASelect }
+            if refusal.message.severity == 15 { throw refusal.error }
+        }
+    }
+
+    private static func digits(_ bytes: [UInt8]) -> String {
+        let digits = Array("0123456789ABCDEF".utf8)
+        var text: [UInt8] = []
+        text.reserveCapacity(bytes.count * 2)
+        for byte in bytes {
+            text.append(digits[Int(byte >> 4)])
+            text.append(digits[Int(byte & 15)])
+        }
+        return String(decoding: text, as: UTF8.self)
     }
 
     /// What `query` answers with, in a transaction that's undone however it ends.

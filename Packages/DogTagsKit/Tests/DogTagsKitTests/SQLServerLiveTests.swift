@@ -236,6 +236,24 @@ struct SQLServerLiveTests {
         await connection.close()
     }
 
+    /// Were there no check, the server alone would still take nothing but one SELECT.
+    @Test func theServerTakesOneSelectOnly() async throws {
+        try await Self.made.value
+        for (user, password) in [("sa", nil), ("dogtags_guest", "Read-0nly-Dog")] {
+            let connection = try await TDSConnector(address: try Self.address(user: user), password: password ?? Self.place?.password ?? "").open()
+            // It's there for everybody, or nothing would be looked at.
+            try await connection.run("DECLARE @cursor int, @a int = 1, @b int = 1, @c int = 1; EXEC sys.sp_cursorprepare @cursor OUTPUT, NULL, N'SELECT 1 AS a', @a, @b OUTPUT, @c OUTPUT; IF @cursor IS NULL RAISERROR ('No cursor.', 16, 1)")
+            for query in SQLServerQueryTests.fine { try await connection.prepare(try DatabaseQueryCheck.check(query, for: .sqlServer)) }
+            // This user isn't let near BULK INSERT anyway, and that comes first.
+            for statement in SQLServerQueryTests.statements where user == "sa" || !statement.hasPrefix("BULK") {
+                for end in [""] + SQLServerQueryTests.ends where !(end.isEmpty && statement == "SELECT 2") {
+                    await #expect(throws: DatabaseError.self, "\(end + statement)") { try await connection.prepare(end + statement) }
+                }
+            }
+            await connection.close()
+        }
+    }
+
     /// One that takes many packets arrives whole.
     @Test(arguments: [1_000, 5_000, 260_000]) func longQueries(count: Int) async throws {
         for security in [DatabaseSecurity.unchecked, .none] {
