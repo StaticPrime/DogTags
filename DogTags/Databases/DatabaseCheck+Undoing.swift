@@ -5,10 +5,48 @@ import DogTagsKit
 // What Undo, a second refresh and a window closed at an awkward moment leave behind.
 
 extension DatabaseCheck {
+    /// Refreshes from a table that has gone, and goes on from another one.
+    private static func goOn(from name: String, in bench: Bench) async -> Bool {
+        let before = databaseSheetModel, last = bench.controller.data.source?.refreshed
+        bench.window.dtRefreshLinkedFile(nil)
+        guard await answer("Connection…", in: bench) != nil, await wait(5, until: { databaseSheetModel !== before && isOnScreen("Connect", in: bench.sheet) }), let model = databaseSheetModel, let sheet = bench.sheet else { return false }
+        try? await Task.sleep(for: .milliseconds(150))
+        returnKey(in: sheet)
+        guard await wait(5, until: { model.step == .contents && model.working == nil }) else { return false }
+        model.select(model.shownItems.first { $0.name == name })
+        returnKey(in: sheet)
+        let isDone = await wait(8) { bench.controller.data.source?.refreshed != last && bench.sheet == nil }
+        await FieldsCheck.endEvent()
+        return isDone
+    }
+
     static func checkUndoing() async {
+        // Another table instead of one that has gone, which was a mistake.
+        let bench = Bench(), database = database(), staff = DatabaseContent.table(DatabaseTable(schema: "public", name: "staff"))
+        guard let source = await link(bench) else {
+            check("it links", false)
+            return await clear(bench)
+        }
+        await FieldsCheck.endEvent()
+        let rows = database.contents.rows["staff"]
+        database.change {
+            $0.rows["staff"] = nil
+            $0.rows["former"] = DatabaseRows("Full Name,Level,ID Number\nIvo Marek,7,E-001")
+            $0.tables.append(DatabaseTable(schema: "public", name: "former"))
+        }
+        check("another table can be gone on from", await goOn(from: "former", in: bench) && bench.controller.data.source?.fileName == "former in hr" && bench.names.contains("Ivo Marek"), bench.controller.data.source?.fileName ?? "")
+        bench.undo()
+        await FieldsCheck.endEvent()
+        check("Undo goes back to the one before", bench.controller.data.source == source && bench.names.contains("Ana Silva"), bench.controller.data.source?.fileName ?? "")
+        database.change { $0.rows["staff"] = rows }
+        check("and that's what is read again, and not the other", await refresh(bench) && database.log.asked.last == staff && bench.controller.data.source?.fileName == "staff in hr" && !bench.names.contains("Ivo Marek"),
+              "\(String(describing: database.log.asked.last)) \(bench.controller.data.source?.fileName ?? "")")
+        check("through the one connection", shared.connections.count == 1 && memory.count == 1 && shared.linkCount(of: shared.connections[0].id) == 1, "\(shared.connections.count) \(memory.count) \(shared.connections.first.map { shared.linkCount(of: $0.id) } ?? 0)")
+        await clear(bench)
+
         // A link that's undone.
         let again = Bench()
-        _ = database()
+        _ = self.database()
         guard await link(again) != nil else {
             check("it links", false)
             return await clear(again)

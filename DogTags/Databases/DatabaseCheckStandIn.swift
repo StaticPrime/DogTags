@@ -42,6 +42,7 @@ nonisolated final class StandInDatabase: Sendable {
     init(_ contents: Contents = Contents()) { state = Locked((contents, Log())) }
 
     var log: Log { state.withLock { $0.log } }
+    var contents: Contents { state.withLock { $0.contents } }
     func change(_ change: (inout Contents) -> Void) { state.withLock { change(&$0.contents) } }
     func forgetLog() { state.withLock { $0.log = Log(open: $0.log.open - $0.log.closed) } }
     /// How many connections are open now.

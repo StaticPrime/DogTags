@@ -170,7 +170,7 @@ extension DatabaseCheck {
         model.select(model.shownItems.first)
         let last = bench.controller.data.source?.refreshed
         returnKey(in: sheet)
-        check("and goes on from another", await refreshed(bench, since: last) && bench.controller.data.source?.fileName == "people in hr" && bench.controller.data.source?.id == source.id, bench.controller.data.source?.fileName ?? "")
+        check("and goes on from another", await refreshed(bench, since: last) && bench.controller.data.source?.fileName == "people in hr" && bench.controller.data.source?.id != source.id, bench.controller.data.source?.fileName ?? "")
         check("which is read from then on", await refresh(bench) && database.log.asked.last == .table(DatabaseTable(schema: "public", name: "people")))
         await clear(bench)
     }
