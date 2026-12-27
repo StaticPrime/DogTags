@@ -210,6 +210,17 @@ struct PostgresSignInTests {
         #expect(throws: DatabaseError.lost) { try early.answer(to: .lastStep("v=AAAA")) }
     }
 
+    /// Each proof may take millions of rounds, and one that hears many learns more about the password.
+    @Test func theProofIsGivenOnce() throws {
+        var signIn = PostgresSignIn(user: "ana", password: "secret", isEncrypted: false, certificate: nil)
+        let first = String(decoding: try #require(try signIn.answer(to: .steps(ways: ["SCRAM-SHA-256"]))), as: UTF8.self)
+        #expect(throws: DatabaseError.lost) { try signIn.answer(to: .steps(ways: ["SCRAM-SHA-256"])) }
+        let question = PostgresSignInRequest.nextStep("r=\(try #require(first.components(separatedBy: "r=").last))more,s=W22Z,i=4096")
+        #expect(try signIn.answer(to: question) != nil)
+        #expect(throws: DatabaseError.lost) { try signIn.answer(to: question) }
+        #expect(throws: DatabaseError.lost) { try signIn.answer(to: .steps(ways: ["SCRAM-SHA-256"])) }
+    }
+
     @Test func aMissingPasswordIsAskedFor() {
         for request in [PostgresSignInRequest.plainPassword, .md5(salt: [1, 2, 3, 4]), .steps(ways: ["SCRAM-SHA-256"])] {
             var signIn = PostgresSignIn(user: "ana", password: "", isEncrypted: true, certificate: nil)
