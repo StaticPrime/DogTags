@@ -6,7 +6,8 @@ extension DatabaseError: LocalizedError {
         case let .cantReach(why): "The server didn’t answer. Check its address and port, and that this Mac is on the right network.\(Self.said(why))"
         case .timedOut: "The server took too long to answer. Check its address and port, and try again."
         case let .signInRefused(why): "The server didn’t accept the user name and password.\(Self.said(why))"
-        case .notEncrypted: "The server doesn’t encrypt its connections. Ask whoever looks after it to turn encryption on, or choose not to encrypt."
+        // Somebody in between could say so as well, to have the rest sent in the open.
+        case .notEncrypted: "The server says that it doesn’t encrypt its connections. Ask whoever looks after it to turn encryption on. Without it, anybody on the network in between can read what’s sent, and may get hold of the password."
         case let .untrusted(why): "This Mac doesn’t trust the server’s certificate, so somebody else could be answering for it.\(Self.said(why))"
         case let .unsupported(what): what
         case let .noSuchDatabase(name): "There’s no database called “\(name.shortened(to: 60))” there, or this user can’t open it."
