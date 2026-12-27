@@ -66,6 +66,8 @@ plist() { /usr/libexec/PlistBuddy -c "Print :$2" "$1/Contents/Info.plist" 2>/dev
 entitled() { codesign -d --entitlements - --xml "$1" 2>/dev/null | plutil -extract "${2//./\\.}" raw -o - - 2>/dev/null; }
 check_extensions() {
     local extension key
+    # The app itself is signed again with what's read from it, and if that were nothing, it would have no sandbox.
+    [ "$(entitled "$APP" com.apple.security.app-sandbox)" = "true" ] || fail "the app isn't sandboxed, so it lost its entitlements"
     for extension in "${EXTENSIONS[@]}"; do
         [ -d "$extension" ] || fail "the app has no $(basename "$extension"), so Finder couldn't show badges"
         [ "$(entitled "$extension" com.apple.security.app-sandbox)" = "true" ] || fail "$(basename "$extension") isn't sandboxed, so macOS wouldn't run it"
@@ -74,7 +76,7 @@ check_extensions() {
             *) fail "$(basename "$extension")'s identifier doesn't start with the app's" ;;
         esac
         for key in CFBundleShortVersionString CFBundleVersion LSMinimumSystemVersion; do
-            [ "$(plist "$extension" $key)" = "$(plist "$APP" $key)" ] || fail "$(basename "$extension")'s $key isn't the app's"
+            [ -n "$(plist "$APP" $key)" ] && [ "$(plist "$extension" $key)" = "$(plist "$APP" $key)" ] || fail "$(basename "$extension")'s $key isn't the app's"
         done
     done
 }
