@@ -208,6 +208,28 @@ import Testing
         }
     }
 
+    /// Two PDFs drawn at the same time work out the same pattern together, and each still has it once.
+    @Test func pagesShareAPatternThatsDrawnTwiceAtOnce() async {
+        for round in 0..<12 {
+            var design = RenderProbe.design([P.layer(P.pattern(.copyMark) { $0.ink = .solid(RGBAColor(red: 0.01 * Double(round), green: 0.77, blue: 0.13)) })])
+            design.back = design.front
+            let shown = design
+            let sizes = await withTaskGroup(of: Int.self) { group in
+                for _ in 0..<4 { group.addTask { CardRenderer.pdfData(of: [.front, .back], in: shown, assets: AssetStore()).count } }
+                return await group.reduce(into: [Int]()) { $0.append($1) }
+            }
+            #expect((sizes.max() ?? 0) - (sizes.min() ?? 0) < 4_000, "\(sizes)")
+        }
+    }
+
+    @Test func theFirstOfTwoIsKept() {
+        let cache = RecentCache<Int, String>(countLimit: 2)
+        #expect(cache.keepFirst("first", for: 1) == "first")
+        #expect(cache.keepFirst("second", for: 1) == "first")
+        #expect(cache[1] == "first")
+        #expect(cache.count == 1 && cache.cost == 1)
+    }
+
     /// A PDF's patterns are the picture's, the strongest colors and the finest edges too.
     @Test(arguments: PatternKind.allCases) func pdfsLookLikePictures(_ kind: PatternKind) throws {
         // A copy mark's dots fall elsewhere on a page that has no dots of its own.

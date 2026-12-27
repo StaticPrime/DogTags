@@ -31,17 +31,30 @@ final class RecentCache<Key: Hashable, Value>: @unchecked Sendable {
 
     /// Keeps a value. One that costs more than there's room for is kept alone.
     func keep(_ value: Value, for key: Key, cost: Int = 1) {
+        lock.withLock { put(value, for: key, cost: cost) }
+    }
+
+    /// Keeps a value unless there's one already, from another thread that made it at the same time. Gives the one that's kept, so everyone
+    /// has the same.
+    func keepFirst(_ value: Value, for key: Key, cost: Int = 1) -> Value {
         lock.withLock {
-            uses += 1
-            if let old = entries.updateValue(Entry(value: value, cost: cost, lastUse: uses), forKey: key) { total -= old.cost }
-            total += cost
-            guard entries.count > countLimit || total > costLimit else { return }
-            // Down to three quarters, so it isn't gone through for every one that's added.
-            for (oldKey, entry) in entries.sorted(by: { $0.value.lastUse < $1.value.lastUse }) where oldKey != key {
-                guard entries.count > countLimit * 3 / 4 || total > costLimit / 4 * 3 else { break }
-                entries[oldKey] = nil
-                total -= entry.cost
-            }
+            if let first = entries[key]?.value { return first }
+            put(value, for: key, cost: cost)
+            return value
+        }
+    }
+
+    /// With the lock held.
+    private func put(_ value: Value, for key: Key, cost: Int) {
+        uses += 1
+        if let old = entries.updateValue(Entry(value: value, cost: cost, lastUse: uses), forKey: key) { total -= old.cost }
+        total += cost
+        guard entries.count > countLimit || total > costLimit else { return }
+        // Down to three quarters, so it isn't gone through for every one that's added.
+        for (oldKey, entry) in entries.sorted(by: { $0.value.lastUse < $1.value.lastUse }) where oldKey != key {
+            guard entries.count > countLimit * 3 / 4 || total > costLimit / 4 * 3 else { break }
+            entries[oldKey] = nil
+            total -= entry.cost
         }
     }
 

@@ -158,8 +158,8 @@ final class PatternCache: @unchecked Sendable {
               let context = layer.context else { return nil }
         context.translateBy(x: margin, y: margin)
         make(context)
-        layers.keep(SharedLayer(layer: layer), for: key, cost: cost)
-        return layer
+        // If two make it at once, the pages of both PDFs go on with the first: one that changed between two pages would be in the PDF twice.
+        return layers.keepFirst(SharedLayer(layer: layer), for: key, cost: cost).layer
     }
 
     private let lock = NSLock()
