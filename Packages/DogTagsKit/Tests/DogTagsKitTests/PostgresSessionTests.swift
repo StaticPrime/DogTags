@@ -545,6 +545,16 @@ import Testing
         server.stop()
     }
 
+    /// Somebody looks at the list of tables for a while before they choose one. Nothing was asked meanwhile, so the server wasn't silent.
+    @Test func aSessionThatWasLeftAloneStillAnswers() async throws {
+        let server = try await Self.answering { _ in Self.staff }
+        let session = try await Self.open(server, patience: 4)
+        try await Task.sleep(for: .seconds(4.5))
+        #expect(try await session.rows(of: .query("SELECT 1"), mostRows: nil).table.rows.count == 3)
+        #expect(server.noted.filter { $0 == "start" }.count == 1)
+        server.stop()
+    }
+
     @Test func questionsTakeTurns() async throws {
         let server = try await Self.answering { query in Line.Answer(columns: [("a", 25)], rows: [[query]]) }
         let session = try await Self.open(server)

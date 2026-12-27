@@ -377,13 +377,14 @@ private final class PostgresWatch: @unchecked Sendable {
     private var late = false
     private var task: Task<Void, Never>?
 
-    /// `ofSilence`: a server may take as long as it likes, as long as it says something now and then.
+    /// `ofSilence`: a server may take as long as it likes, as long as it says something now and then. What counts is the silence from here on: it had
+    /// nothing to say while it wasn't asked anything.
     init(_ stream: PostgresStream, seconds: Double, ofSilence: Bool = false) {
         let start = ProcessInfo.processInfo.systemUptime
         task = Task.detached { [weak self, weak stream] in
             while true {
                 guard let silence = stream?.silence else { return }
-                let rest = seconds - (ofSilence ? silence : ProcessInfo.processInfo.systemUptime - start)
+                let passed = ProcessInfo.processInfo.systemUptime - start, rest = seconds - (ofSilence ? min(silence, passed) : passed)
                 guard rest > 0 else { break }
                 guard (try? await Task.sleep(for: .seconds(rest))) != nil else { return }
             }
