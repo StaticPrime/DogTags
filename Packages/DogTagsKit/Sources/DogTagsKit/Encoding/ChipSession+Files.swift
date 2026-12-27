@@ -125,8 +125,8 @@ extension ChipSession {
         }
         if newKeys.contains(0), files.isEmpty, isOurs {
             guard keyCount >= plan.keys.count else { throw another }
-            try await open(plan, 0, with: ChipFilePlan.factoryKey, on: &card)
-            return Found(state: .new)
+            // It can also say so of a key that was changed. Then it's as any other that's there, and has to have the badge's.
+            if try await card.signIn(0, with: ChipFilePlan.factoryKey) { return Found(state: .new) }
         }
 
         var found = Found(state: .there(newKeys: []))

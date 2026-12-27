@@ -210,6 +210,15 @@ import Testing
         }
     }
 
+    /// An application somebody else made, with nothing in it yet and keys that say they're new and aren't: the badge's own are tried too.
+    @Test func anEmptyApplicationWithTheRightKeysIsFilled() async throws {
+        let keys: [Card.Key] = [Self.master, Self.writer, Self.reader].map { .init(Self.kept[$0]!, version: 0) }
+        let card = card(.ev3) { $0.applications[Self.here] = .init(keys: keys) }
+        #expect(await write(Self.recipe(Self.file("0000512")), to: card) == nil)
+        #expect(await words(on: card) == "0000512")
+        #expect(await card.desfire?.applications[Self.here]?.keys == keys)
+    }
+
     /// Keys of a door system's that say they're new and aren't: the card says so, and nothing's changed.
     @Test func keysThatOnlySayTheyreNewStay() async throws {
         for key in [Self.writer, Self.another] {
