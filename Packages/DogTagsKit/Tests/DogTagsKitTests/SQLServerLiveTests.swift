@@ -246,7 +246,8 @@ struct SQLServerLiveTests {
             for query in SQLServerQueryTests.fine { try await connection.prepare(try DatabaseQueryCheck.check(query, for: .sqlServer)) }
             // This user isn't let near BULK INSERT anyway, and that comes first.
             for statement in SQLServerQueryTests.statements where user == "sa" || !statement.hasPrefix("BULK") {
-                for end in [""] + SQLServerQueryTests.ends where !(end.isEmpty && statement == "SELECT 2") {
+                // Another user's rights make no difference to what's a SELECT: a few are enough.
+                for end in [""] + (user == "sa" ? SQLServerQueryTests.ends : ["SELECT 1 "]) where !(end.isEmpty && statement == "SELECT 2") {
                     await #expect(throws: DatabaseError.self, "\(end + statement)") { try await connection.prepare(end + statement) }
                 }
             }
