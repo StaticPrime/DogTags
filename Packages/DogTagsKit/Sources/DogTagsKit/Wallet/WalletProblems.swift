@@ -35,8 +35,8 @@ extension BadgeDesign {
     /// What's wrong with a record's Wallet pass, the worst first; none when the badge has no pass. They're apart from `problems(for:)`: a pass that can't be
     /// made doesn't keep a card from being printed, nor the other way round. With the badge's `assets`, a photo that isn't among them is found too.
     ///
-    /// An entry that's left off because it's empty is no problem, but for the main one: that's the name. What there's no room for is the same for
-    /// everybody, so it's in `WalletPass.layout`.
+    /// An entry that's left off because it's empty is no problem, but for the main one: that's the name. What there's no room for on a person's pass is
+    /// in the `layout` of theirs: an entry that's empty for one leaves its room to the others.
     public func passProblems(for record: BadgeRecord, context: ValueContext = ValueContext(), assets: AssetStore? = nil,
                              keyring: SigningKeyring = .shared) -> [RecordProblem] {
         guard let pass else { return [] }
