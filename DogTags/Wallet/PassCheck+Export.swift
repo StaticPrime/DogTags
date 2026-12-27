@@ -103,6 +103,7 @@ extension PassCheck {
         guard await wait(until: { has("Export…", in: window.attachedSheet) }), let sheet = window.attachedSheet else { return check("Export Wallet Passes asks first", false, said(in: window.attachedSheet)) }
         let words = words(in: sheet)
         check("Export Wallet Passes asks first", words.contains("No certificate chosen") && fresh.phase == .notAsked, words)
+        checkNames("Export Wallet Passes", in: sheet)
         check("and says that nobody's tried one on a phone", words.contains("Nobody has yet opened a pass from DogTags"), words)
         enter(sheet)
         try? await Task.sleep(for: .milliseconds(300))
@@ -202,7 +203,7 @@ extension PassCheck {
             desk.empty()
             let work = Task { await flow.export(people, of: run, as: .files) }
             _ = await wait { has("Show Record", in: window.attachedSheet) }
-            let sheet = window.attachedSheet, words = Self.words(in: sheet), buttons = ["Leave Them Out", "Leave It Out", "Export Anyway"].filter { has($0, in: sheet) }
+            let sheet = window.attachedSheet, words = await settledWords(in: sheet), buttons = ["Leave Them Out", "Leave It Out", "Export Anyway"].filter { has($0, in: sheet) }
             await press(button, in: sheet)
             await work.value
             return (words, buttons)
@@ -216,6 +217,7 @@ extension PassCheck {
         check("which it says", words.contains("Whoever can’t have a pass is left out either way."), words)
         (words, buttons) = await export([all[1]], pressing: "Cancel")
         check("a single one with a problem can go on, or not", buttons == ["Export Anyway"] && desk.asked.isEmpty && words.contains("This pass isn’t as it was meant."), "\(buttons) \(words)")
+        check("and nobody's said to be left out", words.contains("or export the pass as it is.") && !words.contains("left out") && !words.contains("There’s something wrong"), words)
         (words, buttons) = await export([all[2]], pressing: "Cancel")
         check("a single one that can't be made can't", buttons.isEmpty && words.contains("This pass can’t be made."), "\(buttons)")
         (words, buttons) = await export([all[0], all[1]], pressing: "Leave It Out")

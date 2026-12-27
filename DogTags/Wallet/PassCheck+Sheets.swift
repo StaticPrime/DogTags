@@ -10,6 +10,14 @@ extension PassCheck {
         return bench.window.window?.attachedSheet
     }
 
+    /// Whatever can be used in a sheet has a name for VoiceOver to say.
+    static func checkNames(_ name: String, in sheet: NSWindow?) {
+        let roles = ["AXButton", "AXPopUpButton", "AXMenuButton", "AXCheckBox", "AXRadioButton", "AXTextField", "AXColorWell"], used = ControlDriver.elements(in: sheet?.contentView).filter { roles.contains($0.role) }
+        // The parts of a scroll bar are macOS's own.
+        let nameless = used.filter { $0.name.isEmpty && !"\(Swift.type(of: $0.object))".contains("Scroller") }
+        check("everything in \(name) has a name", !used.isEmpty && nameless.isEmpty, "\(nameless.map { "\($0.role) \(Swift.type(of: $0.object))" }) of \(used.count)")
+    }
+
     static func escape(_ sheet: NSWindow) { FieldsCheck.press("\u{1B}", 53, in: sheet) }
     static func enter(_ sheet: NSWindow) { FieldsCheck.post("\r", 36, in: sheet) }
 
@@ -77,12 +85,15 @@ extension PassCheck {
         await FieldsCheck.endEvent()
         check("and with nothing changed changes nothing", bench.design == after)
         bench.window.dtEditPass(nil)
-        if let sheet = await opened(bench), let until = ControlDriver.control("Good until", in: sheet.contentView) {
-            check("a pass that runs out isn't said to be good forever", !Self.words(in: sheet).contains("good forever"))
-            _ = await ControlDriver.choose(["It Doesn’t Run Out"], from: until)
-            check("one that doesn't is", await wait(until: { Self.words(in: sheet).contains("Without a date, people’s passes are good forever.") }), Self.words(in: sheet))
+        if let sheet = await opened(bench) {
+            let forever = "Without a date, people’s passes are good forever."
+            check("a pass that doesn't run out is said to be good forever", await wait(until: { Self.words(in: sheet).contains(forever) }), Self.words(in: sheet))
+            var offered = await choose(["Expires"], from: "Good until", in: sheet)
+            check("one that does isn't", await wait(until: { !Self.words(in: sheet).contains(forever) }), "\(String(describing: offered))")
+            offered = await choose(["It Doesn’t Run Out"], from: "Good until", in: sheet)
+            check("and it can be again", await wait(until: { Self.words(in: sheet).contains(forever) }), "\(String(describing: offered))")
             escape(sheet)
-        } else { check("the day it runs out has a menu", false, ControlDriver.outline(of: window.attachedSheet?.contentView)) }
+        }
         _ = await wait { window.attachedSheet == nil }
 
         // A logo from a file, by the panel's stand-in.
@@ -90,13 +101,13 @@ extension PassCheck {
         try? NSBitmapImageRep(cgImage: SyntheticPerson.picture(width: 900, height: 300)).representation(using: .png, properties: [:])?.write(to: file)
         PassPanels.usual.logo = { _ in file }
         bench.window.dtEditPass(nil)
-        if let sheet = await opened(bench), let logo = ControlDriver.control("Logo: none", in: sheet.contentView) {
-            let offered = await ControlDriver.choose(["Choose File…"], from: logo)
+        if let sheet = await opened(bench) {
+            let offered = await choose(["Choose File…"], from: "Logo: none", in: sheet)
             check("the logo's menu has None and a file", offered?.contains("None") == true && offered?.contains("Choose File…") == true, "\(String(describing: offered))")
             check("the logo's shown", await wait(until: { has("Logo: chosen", in: sheet) }), ControlDriver.outline(of: sheet.contentView))
             check("the badge hasn't got it yet", bench.design == after)
             enter(sheet)
-        } else { check("the logo has a menu", false, ControlDriver.outline(of: window.attachedSheet?.contentView)) }
+        }
         _ = await wait { window.attachedSheet == nil }
         await FieldsCheck.endEvent()
         PassPanels.usual = usual
@@ -128,8 +139,7 @@ extension PassCheck {
             guard let sheet = await opened(bench) else { return check("the sheet opens in a small window", false) }
             check("the sheet's inside the smallest window", window.frame.insetBy(dx: -1, dy: -1).contains(sheet.frame), "\(sheet.frame) in \(window.frame)")
             check("with Done and Cancel in it", has("Done", in: sheet) && has("Cancel", in: sheet))
-            let nameless = ControlDriver.elements(in: sheet.contentView).filter { ["AXButton", "AXPopUpButton", "AXMenuButton", "AXCheckBox", "AXTextField", "AXColorWell"].contains($0.role) && $0.name.isEmpty }
-            check("everything in it has a name", nameless.isEmpty, "\(nameless.map { "\($0.role) \(Swift.type(of: $0.object))" })")
+            checkNames("the pass sheet", in: sheet)
             escape(sheet)
             _ = await wait { window.attachedSheet == nil }
         }
@@ -155,8 +165,13 @@ extension PassCheck {
         check("the Keychain isn't looked through before", store.readCount == 0)
         guard let sheet = await choose() else { return check("Choose a Certificate opens", false) }
         check("the certificates are listed", await wait(until: { Support.views(NSTableView.self, in: sheet.contentView).first?.numberOfRows == 2 }) && store.readCount == 1)
-        let words = words(in: sheet)
+        var words = ""
+        _ = await wait(5) {
+            words = Self.words(in: sheet)
+            return words.contains("Ran out on")
+        }
         check("with who they're for, and how long", words.contains("pass.org.example.badge") && words.contains("Riverside Community Center, team ABCDE12345") && words.contains("Good until") && words.contains("Ran out on"), words)
+        checkNames("Choose a Certificate", in: sheet)
         check("the only good one is chosen to begin with", await wait(until: { Support.views(NSTableView.self, in: sheet.contentView).first?.selectedRow == 0 }))
         Support.views(NSTableView.self, in: sheet.contentView).first?.selectRowIndexes([1], byExtendingSelection: false)
         check("one that has run out says so", await wait(until: { Self.words(in: sheet).contains("Get a new one from Apple") }), Self.words(in: sheet))
@@ -230,6 +245,7 @@ extension PassCheck {
             return sheet.attachedSheet
         }
         guard let adding = await add() else { return check("a file's password is asked for", false) }
+        checkNames("the sheet for a password", in: adding)
         check("a file's password is asked for, hidden", fields(in: adding).first is NSSecureTextField && asked == 1)
         await type("open says me", in: adding, field: 0)
         enter(adding)
