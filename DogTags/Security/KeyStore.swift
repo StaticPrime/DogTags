@@ -321,7 +321,7 @@ nonisolated struct KeychainCalls: Sendable {
         update: { query, changes in isAllowed() ? SecItemUpdate(query, changes) : errSecNotAvailable },
         delete: { query in isAllowed() ? SecItemDelete(query) : errSecNotAvailable })
 
-    private static func isAllowed() -> Bool {
+    static func isAllowed() -> Bool {
         guard KeyStores.isDebugLaunch else { return true }
         stopped.withLock { $0 += 1 }
         return false
