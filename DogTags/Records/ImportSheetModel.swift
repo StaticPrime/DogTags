@@ -2,15 +2,15 @@ import DogTagsKit
 import Foundation
 import Observation
 
-/// Data ▸ Import Records and Link to File, once the file is read: the choices being made, and what they'd do, worked out off
-/// the main thread after each change. Nothing in the badge changes until it's done.
+/// Data ▸ Import Records, Link to File and Link to Database, once the file or the database is read: the choices being made, and what
+/// they'd do, worked out off the main thread after each change. Nothing in the badge changes until it's done.
 @Observable
 final class ImportSheetModel {
     nonisolated enum Purpose: Equatable, Sendable {
         case importing
-        /// Remembering the file, to refresh from.
+        /// Remembering the file or the database, to refresh from.
         case linking
-        /// Refreshing from a linked file whose columns have changed.
+        /// Refreshing from a linked file or database whose columns have changed.
         case remapping(LinkedSource)
 
         /// Whether the file is one the badge goes on refreshing from. Rows must find their records then.
@@ -50,6 +50,15 @@ final class ImportSheetModel {
             tableIndex = file.tables.firstIndex { !$0.rows.isEmpty } ?? 0
         }
         look(hasHeader: nil)
+    }
+
+    /// Whether the first row may be headings or not. A database's always is.
+    var asksAboutHeader: Bool { file.database == nil }
+
+    /// What has to be put right first, in words; nil when nothing does.
+    var problem: String? {
+        guard file.database != nil, let plan, plan.rowCount == 0 else { return plan?.problem }
+        return "There’s nobody in it: it has no rows."
     }
 
     var title: String {
@@ -96,7 +105,7 @@ final class ImportSheetModel {
 
     /// Says whether the first row is headings, which makes the likeliest choices again.
     func setHasHeader(_ hasHeader: Bool) {
-        guard let plan, plan.hasHeader != hasHeader else { return }
+        guard asksAboutHeader, let plan, plan.hasHeader != hasHeader else { return }
         look(hasHeader: hasHeader)
     }
 
@@ -108,6 +117,7 @@ final class ImportSheetModel {
         plan = nil
         outcome = nil
         let table = file.tables.indices.contains(tableIndex) ? file.tables[tableIndex] : DataTable(), data = data, purpose = purpose
+        let hasHeader = asksAboutHeader ? hasHeader : true
         planning = Task { [weak self] in
             let plan = await Task.detached(priority: .userInitiated) {
                 if case let .remapping(source) = purpose, hasHeader == nil || hasHeader == source.options.hasHeader {
@@ -190,13 +200,15 @@ final class ImportSheetModel {
         guard purpose.isLink else { return outcome }
         let name = file.tables.count > 1 ? file.tables[tableIndex].name : nil
         if case var .remapping(source) = purpose {
+            source.fileName = file.fileName
+            source.database = file.database
             source.sheetName = name
             source.encoding = file.isEncodingChosen ? file.encoding : nil
             source.options = plan.options
             source.refreshed = date
             outcome.data.source = source
         } else {
-            outcome.data.source = LinkedSource(fileName: file.fileName, sheetName: name, encoding: file.isEncodingChosen ? file.encoding : nil, options: plan.options, refreshed: date)
+            outcome.data.source = LinkedSource(fileName: file.fileName, database: file.database, sheetName: name, encoding: file.isEncodingChosen ? file.encoding : nil, options: plan.options, refreshed: date)
         }
         return outcome
     }

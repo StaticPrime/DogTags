@@ -238,6 +238,10 @@ struct FieldDraftTests {
         var draft = FieldDraft(badge.design)
         #expect(draft.kindWarning(for: badge.first.id, to: .computed) == "3 records have a value for it, which will be deleted. "
             + "The link to “staff.csv” goes with it, because nothing else is read from the file.")
+        var linked = badge.design
+        linked.data.source?.fileName = "staff in hr"
+        linked.data.source?.database = .mySQL
+        #expect(FieldDraft(linked).kindWarning(for: badge.first.id, to: .computed)?.hasSuffix("The link to “staff in hr” goes with it, because nothing else is read from the database.") == true)
         #expect(draft.kindWarning(for: badge.photo.id, to: .text) == "1 record has a picture for it, which will be deleted.")
         draft.setKind(.computed, of: badge.first.id)
         // Said once.

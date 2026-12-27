@@ -703,7 +703,7 @@ enum RecordsCheck {
 
         // Something slow, stopped.
         let slow = Task { () -> Bool in
-            do { return try await bench.window.recordsWork("Reading…") { Thread.sleep(forTimeInterval: 3) } != () } catch { return error is CancellationError }
+            do { return try await bench.window.recordsWork("Reading…") { _ = usleep(3_000_000) } != () } catch { return error is CancellationError }
         }
         check("slow work says so", await wait(3) { bench.sheet != nil })
         try? await Task.sleep(for: .milliseconds(150))
