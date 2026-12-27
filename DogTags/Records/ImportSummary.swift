@@ -24,9 +24,11 @@ enum ImportSummary {
     }
 
     /// What to say afterwards when something was left out or needs a look; nil when nothing was.
-    static func afterwards(_ result: ImportResult) -> (message: String, detail: String)? {
-        guard result.skipped > 0 || !result.warnings.isEmpty else { return nil }
+    /// `leftOut` names a database's columns that hold no text, when that hasn't been said before.
+    static func afterwards(_ result: ImportResult, leftOut: [String] = []) -> (message: String, detail: String)? {
+        guard result.skipped > 0 || !result.warnings.isEmpty || !leftOut.isEmpty else { return nil }
         var lines: [String] = []
+        if let left = DatabaseNames.note(leftOut: leftOut) { lines.append(left) }
         if result.skipped > 0 { lines.append("\(count(result.skipped, "row")) with nothing in \(result.skipped == 1 ? "it was" : "them were") left out.") }
         if !result.warnings.isEmpty {
             // The rest stay readable in an alert.
@@ -35,7 +37,7 @@ enum ImportSummary {
             if result.warnings.count > shown.count, let last = result.warnings.last {
                 lines.append(last.hasPrefix("and ") ? "And more like these." : "And \(result.warnings.count - shown.count) more like these.")
             }
-            if result.warnings.contains(where: { $0.contains("isn’t a") }) { lines.append("These values were kept as they are in the file.") }
+            if result.warnings.contains(where: { $0.contains("isn’t a") }) { lines.append("These values were kept just as they are.") }
         }
         return ("\(outcome(result)).", lines.joined(separator: "\n"))
     }

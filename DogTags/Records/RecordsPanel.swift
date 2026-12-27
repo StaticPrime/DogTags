@@ -2,7 +2,7 @@ import AppKit
 import DogTagsKit
 import SwiftUI
 
-/// The badge's records in the sidebar: a search field, the list, the file they're linked to if there is one, and Add and Delete.
+/// The badge's records in the sidebar: a search field, the list, the file or database they're linked to if there is one, and Add and Delete.
 struct RecordsPanel: View {
     let controller: DesignController
     @State private var model: RecordsListModel
@@ -31,7 +31,7 @@ struct RecordsPanel: View {
                 }
             if let source = controller.data.source {
                 Divider()
-                LinkedFileStrip(controller: controller, source: source)
+                LinkedRecordsStrip(controller: controller, source: source)
             }
             Divider()
             bottomBar(shown: rows.count, total: total, canDelete: !selected.isEmpty)
@@ -99,8 +99,8 @@ private struct RecordsEmptyView: View {
     }
 }
 
-/// The file the records are linked to, when it was last read, and Refresh.
-private struct LinkedFileStrip: View {
+/// The file or database the records are linked to, when it was last read, and Refresh.
+private struct LinkedRecordsStrip: View {
     let controller: DesignController
     let source: LinkedSource
 
@@ -118,15 +118,15 @@ private struct LinkedFileStrip: View {
                 Image(systemName: "arrow.clockwise").frame(width: 20, height: 20).contentShape(Rectangle())
             }
             .buttonStyle(.borderless)
-            .help("Read the file again (⌥⌘R)")
-            .accessibilityLabel("Refresh from Linked File")
+            .help(source.database == nil ? "Read the file again (⌥⌘R)" : "Read the database again (⌥⌘R)")
+            .accessibilityLabel("Refresh Records")
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 6)
         .contentShape(Rectangle())
         .contextMenu {
-            Button("Refresh from Linked File") { controller.badgeWindow?.dtRefreshLinkedFile(nil) }
-            Button("Unlink File") { controller.badgeWindow?.dtUnlinkFile(nil) }
+            Button("Refresh Records") { controller.badgeWindow?.dtRefreshLinkedFile(nil) }
+            Button("Unlink Records") { controller.badgeWindow?.dtUnlinkFile(nil) }
         }
     }
 }
@@ -134,13 +134,16 @@ private struct LinkedFileStrip: View {
 /// The standard search field. Down Arrow goes on to the list.
 struct RecordSearchField: NSViewRepresentable {
     @Binding var text: String
+    var label = "Search Records"
+    /// Takes the keyboard whenever this changes to something else than 0.
+    var turn = 0
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
     func makeNSView(context: Context) -> NSSearchField {
         let field = NSSearchField()
         field.placeholderString = "Search"
-        field.setAccessibilityLabel("Search Records")
+        field.setAccessibilityLabel(label)
         field.delegate = context.coordinator
         field.setContentHuggingPriority(.defaultHigh, for: .vertical)
         return field
@@ -149,10 +152,14 @@ struct RecordSearchField: NSViewRepresentable {
     func updateNSView(_ field: NSSearchField, context: Context) {
         context.coordinator.text = $text
         if field.stringValue != text { field.stringValue = text }
+        guard context.coordinator.turn != turn else { return }
+        context.coordinator.turn = turn
+        if turn != 0 { field.takeKeyboardOnceShown() }
     }
 
     final class Coordinator: NSObject, NSSearchFieldDelegate {
         var text: Binding<String>?
+        var turn = 0
 
         func controlTextDidChange(_ notification: Notification) {
             guard let field = notification.object as? NSSearchField else { return }

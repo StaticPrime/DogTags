@@ -95,7 +95,7 @@ final class SmartCardSheetModel {
     /// What there is to know about the field chosen.
     var numberNote: String? {
         guard case let .field(id) = numberPlace, let field = data.field(id: id), let source = data.source, source.options.columns.contains(where: { $0.field == id }) else { return nil }
-        return "“\(field.name)” is filled in from \(source.fileName) too. Updating from that file writes over the numbers read from cards."
+        return "“\(field.name)” is filled in from \(source.fileName) too. Refreshing the records writes over the numbers read from cards."
     }
 
     // MARK: Messages

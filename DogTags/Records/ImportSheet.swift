@@ -1,7 +1,7 @@
 import DogTagsKit
 import SwiftUI
 
-/// Where each column of a file goes: a row for each with a few of its values, how rows find their records, and what importing
+/// Where each column of a file or a database goes: a row for each with a few of its values, how rows find their records, and what importing
 /// will do.
 struct ImportSheet: View {
     let model: ImportSheetModel
@@ -39,7 +39,7 @@ struct ImportSheet: View {
     private var explanation: String {
         switch model.purpose {
         case .importing: "Choose the field each column goes into."
-        case .linking: "Choose the field each column goes into. The file is read again only when you choose Refresh."
+        case .linking: "Choose the field each column goes into. The \(model.file.database == nil ? "file" : "database") is read again only when you choose Refresh Records."
         case .remapping: "Check the field each column goes into, then refresh."
         }
     }
@@ -64,8 +64,11 @@ struct ImportSheet: View {
                 .help("How the file’s letters are stored. Choose another if names look wrong.")
                 .accessibilityLabel("Text Encoding")
             }
-            Toggle("First row is headings", isOn: Binding(get: { model.plan?.hasHeader ?? true }, set: { model.setHasHeader($0) }))
-                .disabled(model.plan == nil)
+            if model.asksAboutHeader {
+                Toggle("First row is headings", isOn: Binding(get: { model.plan?.hasHeader ?? true }, set: { model.setHasHeader($0) }))
+                    .disabled(model.plan == nil)
+            }
+            if let left = DatabaseNames.note(leftOut: model.file.skippedColumns) { FieldNote(left).lineLimit(2).help(left) }
             Spacer(minLength: 0)
             if let plan = model.plan { Text(ImportSummary.count(plan.rowCount, "row")).foregroundStyle(.secondary).monospacedDigit() }
         }
@@ -113,7 +116,7 @@ struct ImportSheet: View {
                         Text("Find each row’s record by:")
                         keyPicker(plan, key)
                     }
-                    Toggle("Delete records that aren’t in the file", isOn: removes)
+                    Toggle("Delete records that aren’t in the \(model.file.database == nil ? "file" : "database")", isOn: removes)
                 }
                 // Under the choice they're part of.
                 .padding(.leading, model.purpose.isLink ? 0 : 20)
@@ -136,7 +139,7 @@ struct ImportSheet: View {
 
     @ViewBuilder private var status: some View {
         VStack(alignment: .leading, spacing: 3) {
-            if let problem = model.plan?.problem {
+            if let problem = model.problem {
                 Text(problem)
             } else if let result = model.outcome?.result {
                 Text(ImportSummary.forecast(result))

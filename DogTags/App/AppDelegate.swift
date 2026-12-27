@@ -34,6 +34,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         #if DEBUG
         DebugLaunchOptions.runIfRequested()
         RecordsCheck.runIfRequested()
+        DatabaseCheck.runIfRequested()
         DoctorCheck.runIfRequested()
         DevicesCheck.runIfRequested()
         DirectCheck.runIfRequested()

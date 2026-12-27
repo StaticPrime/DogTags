@@ -2,10 +2,15 @@ import AppKit
 import DogTagsKit
 import SwiftUI
 
-/// A spreadsheet or text file that's been read, to import from.
+/// A spreadsheet, text file or database that's been read, to import from.
 nonisolated struct ReadTable: Sendable {
+    /// What it's called: a file's name, or for a database what was read and where: "staff in hr".
     var fileName: String
     var tables: [DataTable]
+    /// The kind of database it came from; nil for a file. Its columns' names are always its first row.
+    var database: DatabaseKind?
+    /// A database's columns that were left out, for holding pictures or other data that isn't text.
+    var skippedColumns: [String] = []
     /// A text file's bytes, to read again another way; nil for a spreadsheet, which says how its text is stored.
     private(set) var text: Data?
     /// How a text file's characters were taken to be stored.
@@ -84,13 +89,20 @@ nonisolated enum RecordsProblem: LocalizedError, Equatable {
     }
 }
 
+extension ReadTable {
+    /// What was read from a database.
+    init(_ answer: DatabaseAnswer) {
+        self.init(fileName: answer.name, tables: [answer.rows.table], database: answer.kind, skippedColumns: answer.rows.skippedColumns)
+    }
+}
+
 extension BadgeWindowController {
     /// Does slow work off the main thread. If it takes more than a moment, a sheet says what's going on, with Cancel, which stops
     /// the waiting at once: `CancellationError`.
-    func recordsWork<Value: Sendable>(_ message: String, _ work: @escaping @Sendable () throws -> Value) async throws -> Value {
+    func recordsWork<Value: Sendable>(_ message: String, _ work: @escaping @Sendable () async throws -> Value) async throws -> Value {
         let (results, answer) = AsyncStream.makeStream(of: Result<Value, any Error>.self)
         let task = Task.detached(priority: .userInitiated) {
-            answer.yield(Result { try work() })
+            do { answer.yield(.success(try await work())) } catch { answer.yield(.failure(error)) }
             answer.finish()
         }
         let waiting = Task { [weak self] in

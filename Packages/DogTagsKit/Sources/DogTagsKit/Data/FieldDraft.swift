@@ -279,12 +279,12 @@ public struct FieldDraft: Sendable {
         return "\(Wording.count(count, "record has", "records have")) \(what) for it, which will be deleted."
     }
 
-    /// What goes with the linked file's column for the field.
+    /// What goes with the linked file's or database's column for the field.
     private func lostLink(for id: FieldID) -> String? {
         guard let source = design.data.source, source.options.columns.contains(where: { $0.field == id }) || source.matchedField == id else { return nil }
         guard design.removingField(id).data.source == nil else { return "It’s no longer read from “\(source.fileName)”." }
         return "The link to “\(source.fileName)” goes with it, because "
-            + (source.matchedField == id ? "its rows are matched by this field." : "nothing else is read from the file.")
+            + (source.matchedField == id ? "its rows are matched by this field." : "nothing else is read from the \(source.database == nil ? "file" : "database").")
     }
 
     /// How many records have a value that doesn't fit the kind the field is now: "soon" for a date.
