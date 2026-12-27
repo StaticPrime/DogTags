@@ -192,7 +192,7 @@ struct SmartCardSheet: View {
                 Button("Add File") { model.addFile() }.disabled(model.files.count >= SmartCardSheetModel.mostFiles)
                 if model.mixesFiles { FieldNote(ChipError.filesAndOthers.localizedDescription, isProblem: true) }
                 if !model.files.isEmpty {
-                    FieldNote("Keep all of these keys written down somewhere safe. Without the one that changes an application, nobody can ever change it or take it off a card. DogTags can’t get a lost key back, and neither can anybody else.")
+                    FieldNote("Keep all of these keys written down somewhere safe. Without the one that changes an application, nobody can ever change it, and only whoever has the card’s own key can take it off. DogTags can’t get a lost key back, and neither can anybody else.")
                     FieldNote(ChipWords.untriedFiles)
                 }
             }
