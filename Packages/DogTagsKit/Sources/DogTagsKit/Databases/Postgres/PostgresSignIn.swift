@@ -68,7 +68,8 @@ struct PostgresSignIn {
     }
 
     private static let unknown = DatabaseError.unsupported("The server wants a way of signing in that DogTags doesn’t have. It has to let this user in with a password.")
-    private static let unproven = DatabaseError.untrusted("It couldn’t show that it knows the password.")
+    /// It isn't about its certificate: there may not be one.
+    private static let unproven = DatabaseError.unsupported("The server couldn’t show that it knows the password, so somebody else could be answering for it.")
 
     static func md5(user: String, password: String, salt: [UInt8]) -> String {
         func hash(_ bytes: [UInt8]) -> String { Insecure.MD5.hash(data: bytes).map { String(format: "%02x", $0) }.joined() }

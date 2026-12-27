@@ -118,7 +118,9 @@ import Testing
             _ = try await line.first()
             try await Self.prove(line, server, ways: ["SCRAM-SHA-256"], password: "secret", saysProof: false)
         }
-        #expect(Self.isUntrusted(await Self.problem { try await Self.open(server) }))
+        guard case let .unsupported(words) = await Self.problem({ try await Self.open(server) }) else { Issue.record("let in"); return }
+        // There's no certificate here to speak of.
+        #expect(words.contains("password") && !words.contains("certificate"))
         server.stop()
     }
 
