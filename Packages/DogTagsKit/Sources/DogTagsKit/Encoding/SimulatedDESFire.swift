@@ -49,7 +49,7 @@ public struct SimulatedDESFire: Sendable {
     public struct Application: Hashable, Sendable {
         /// What may be done without its own key, and what never again, as its bits have it.
         public var settings: UInt8
-        /// 0x80 for AES keys.
+        /// 0x80 for AES keys, and 0x20 along with it for files that have names of another kind too.
         public var cipher: UInt8
         public var keys: [Key]
         public var files: [Int: File]
@@ -459,7 +459,7 @@ public struct SimulatedDESFire: Sendable {
         }
         let application = try application()
         guard application.keys.indices.contains(number) else { throw No(status: 0x40) }
-        guard application.cipher == 0x80, mostRefusals.map({ application.refusals[number, default: 0] < $0 }) ?? true else { throw No(status: 0xAE) }
+        guard application.cipher & 0xC0 == 0x80, mostRefusals.map({ application.refusals[number, default: 0] < $0 }) ?? true else { throw No(status: 0xAE) }
         return [UInt8](application.keys[number].bytes)
     }
 

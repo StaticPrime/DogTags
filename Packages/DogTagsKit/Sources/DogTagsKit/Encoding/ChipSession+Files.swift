@@ -80,6 +80,9 @@ extension ChipSession {
     private static let isOpenBit: UInt8 = 4
     private static let aes: UInt8 = 0x80
     private static let encrypted: UInt8 = 3
+    /// The rights every file is made with besides those to read and to write it: nobody has both in one, and only the application's own key
+    /// changes them.
+    private static let fileRights: UInt8 = 0xF0
     private static let anybody: UInt8 = 14
     /// The longest file that's looked at.
     private static let longestFile = 16_384
@@ -113,12 +116,14 @@ extension ChipSession {
         let settings = try await ask(.settings)
         guard settings.count == 2, settings[1] & 0xC0 == Self.aes else { throw another }
         let keyCount = Int(settings[1] & 0x0F), files = Set(try await ask(.files).map(Int.init))
+        /// Whether it's set up as DogTags does it. Files can have names of another kind too, which it knows nothing of.
+        let isOurs = settings[0] == Self.applicationSettings && settings[1] & 0xF0 == Self.aes
         var newKeys = Set<Int>()
         for number in plan.keys.indices where number < keyCount {
             guard let version = try await ask(.keyVersion, [UInt8(number)]).first else { throw another }
             if version == 0 { newKeys.insert(number) }
         }
-        if newKeys.contains(0), files.isEmpty, settings[0] == Self.applicationSettings {
+        if newKeys.contains(0), files.isEmpty, isOurs {
             guard keyCount >= plan.keys.count else { throw another }
             try await open(plan, 0, with: ChipFilePlan.factoryKey, on: &card)
             return Found(state: .new)
@@ -126,7 +131,7 @@ extension ChipSession {
 
         var found = Found(state: .there(newKeys: []))
         for entry in plan.entries where files.contains(entry.file) {
-            found.files[entry.file] = try await look(at: entry, of: plan, settings: try await ask(.fileSettings, [UInt8(entry.file)]), keyCount: keyCount, on: &card)
+            found.files[entry.file] = try await look(at: entry, of: plan, settings: try await ask(.fileSettings, [UInt8(entry.file)]), keyCount: keyCount, isOurs: isOurs, on: &card)
         }
         let toMake = plan.entries.filter(found.isToMake)
         guard !toMake.isEmpty else { return found }
@@ -136,12 +141,12 @@ extension ChipSession {
         guard missing.allSatisfy({ $0 < keyCount }), missing.isDisjoint(with: newKeys) || settings[0] >> 4 == 0 else { throw another }
         for number in missing.subtracting(newKeys).sorted() { try await open(plan, number, on: &card) }
         // One that's set up as DogTags does may have been left before it had all its keys, those of files with nothing in them for this person too.
-        found.state = .there(newKeys: (settings[0] == Self.applicationSettings ? newKeys : newKeys.intersection(missing)).subtracting([0]))
+        found.state = .there(newKeys: (isOurs ? newKeys : newKeys.intersection(missing)).subtracting([0]))
         return found
     }
 
     /// Finds out how a file is, what's in it, and that its keys read and write it.
-    private func look(at entry: ChipFilePlan.Entry, of plan: ChipFilePlan, settings: [UInt8], keyCount: Int, on card: inout DESFireCard) async throws -> FoundFile {
+    private func look(at entry: ChipFilePlan.Entry, of plan: ChipFilePlan, settings: [UInt8], keyCount: Int, isOurs: Bool, on card: inout DESFireCard) async throws -> FoundFile {
         let another = ChipError.otherFile(application: plan.application, file: entry.file)
         guard settings.count >= 7, settings[0] == 0, settings[1] == Self.encrypted else { throw another }
         let read = settings[3] >> 4, write = settings[3] & 0xF, both = settings[2] >> 4, size = Int(settings[4]) | Int(settings[5]) << 8 | Int(settings[6]) << 16
@@ -155,8 +160,8 @@ extension ChipSession {
         var file = FoundFile(size: size, writer: try holder(of: write), reader: entry.reader == nil ? nil : try holder(of: read))
         if let number = file.reader, let key = entry.reader { try await open(plan, number, with: plan.keys[key], as: .read, on: &card) } else { _ = try await card.select(plan.application) }
         file.wordsEnd = Self.wordsEnd(in: try await card.read(0..<size, of: entry.file, isOpen: file.reader == nil))
-        // A shorter one is made again, and only when it's just as DogTags makes them.
-        guard size >= entry.bytes.count || (file.wordsEnd != nil && file.writer == entry.writer && file.reader == entry.reader) else {
+        // A shorter one is made again, and only when it's just as DogTags makes them: another's would lose the rights it had.
+        guard size >= entry.bytes.count || (isOurs && settings[2] == Self.fileRights && file.wordsEnd != nil && file.writer == entry.writer && file.reader == entry.reader) else {
             throw ChipError.fileTooLong(file: entry.file, count: entry.bytes.count, most: size)
         }
         try await open(plan, file.writer, with: plan.keys[entry.writer], as: .write, on: &card)
@@ -237,9 +242,8 @@ extension ChipSession {
     /// Makes a file, after taking away the one that's too short.
     private func make(_ entry: ChipFilePlan.Entry, isAgain: Bool, on card: inout DESFireCard) async throws {
         if isAgain { _ = try await card.ask(.deleteFile, [UInt8(entry.file)]) }
-        // Nobody has both rights in one, and only the application's own key changes them.
         let reader = entry.reader.map(UInt8.init) ?? Self.anybody
-        let settings = [UInt8(entry.file), Self.encrypted, 0xF0, reader << 4 | UInt8(entry.writer)] + DESFireCard.three(ChipFile.size(for: entry.bytes.count))
+        let settings = [UInt8(entry.file), Self.encrypted, Self.fileRights, reader << 4 | UInt8(entry.writer)] + DESFireCard.three(ChipFile.size(for: entry.bytes.count))
         try await make { try await card.ask(.makeFile, settings) }
     }
 

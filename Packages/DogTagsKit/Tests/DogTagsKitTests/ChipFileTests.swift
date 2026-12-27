@@ -192,6 +192,24 @@ import Testing
         #expect(await mixed.desfire?.contents(ofFile: 1, in: Self.here, with: Self.kept[Self.reader]) == Data("7".utf8) + Data(count: 15) + Data(repeating: 0xEE, count: 33))
     }
 
+    /// A file is only made again when it's just as DogTags makes them: another's would lose the rights it had, for good.
+    @Test func anothersShortFileIsntMadeAgain() async throws {
+        let keys: [Card.Key] = [Self.master, Self.writer, Self.reader, Self.another].map { .init(Self.kept[$0]!) }, old = Data("0000417".utf8) + Data(count: 25)
+        let theirs: [(String, UInt8, UInt8, Card.File)] = [
+            ("a key that does both", 0x0B, 0x80, .init(read: 2, write: 1, readAndWrite: 3, bytes: old)), ("another key that changes its rights", 0x0B, 0x80, .init(read: 2, write: 1, change: 3, bytes: old)),
+            ("rights that never change", 0x0B, 0x80, .init(read: 2, write: 1, change: 15, bytes: old)), ("an application of other settings", 0x09 | 0x02 | 0x04, 0x80, .init(read: 2, write: 1, bytes: old)),
+            ("files that have names too", 0x0B, 0xA0, .init(read: 2, write: 1, bytes: old))
+        ]
+        for (name, settings, cipher, file) in theirs {
+            let card = card { $0.applications[Self.here] = .init(settings: settings, cipher: cipher, keys: keys, files: [1: file]) }, before = await card.memory
+            #expect(await write(Self.recipe(Self.file(String(repeating: "7", count: 40))), to: card) == .fileTooLong(file: 1, count: 40, most: 32), "\(name)")
+            #expect(await card.memory == before, "\(name)")
+            // What fits is written, and the file stays as it was.
+            #expect(await write(Self.recipe(Self.file("0000512")), to: card) == nil, "\(name)")
+            #expect(await words(on: card) == "0000512", "\(name)")
+        }
+    }
+
     /// Keys of a door system's that say they're new and aren't: the card says so, and nothing's changed.
     @Test func keysThatOnlySayTheyreNewStay() async throws {
         for key in [Self.writer, Self.another] {
