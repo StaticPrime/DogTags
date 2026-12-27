@@ -208,18 +208,16 @@ import Testing
         }
     }
 
-    /// Two PDFs drawn at the same time work out the same pattern together, and each still has it once.
-    @Test func pagesShareAPatternThatsDrawnTwiceAtOnce() async {
-        for round in 0..<12 {
-            var design = RenderProbe.design([P.layer(P.pattern(.copyMark) { $0.ink = .solid(RGBAColor(red: 0.01 * Double(round), green: 0.77, blue: 0.13)) })])
-            design.back = design.front
-            let shown = design
-            let sizes = await withTaskGroup(of: Int.self) { group in
-                for _ in 0..<4 { group.addTask { CardRenderer.pdfData(of: [.front, .back], in: shown, assets: AssetStore()).count } }
-                return await group.reduce(into: [Int]()) { $0.append($1) }
-            }
-            #expect((sizes.max() ?? 0) - (sizes.min() ?? 0) < 4_000, "\(sizes)")
-        }
+    /// Two PDFs drawn at the same time can both work out a pattern. Here one is done while the other is still at it: both go on with that one.
+    /// In a cache of its own, since what other tests draw has to stay in the shared one.
+    @Test func aPatternDrawnTwiceAtOnceIsKeptOnce() throws {
+        let cache = PatternCache(), pattern = P.pattern(.fineLines), size = CGSize(width: 20, height: 20)
+        let shape = try #require(PatternShape(pattern, size: size))
+        let key = PatternCache.LayerKey(source: PatternFigure.Source(pattern, shape: shape, dots: nil), ink: pattern.ink, light: .room)
+        var quicker: CGLayer?
+        let slower = cache.layer(key, cost: 1, size: size) { _ in quicker = cache.layer(key, cost: 1, size: size) { _ in } }
+        #expect(quicker != nil && slower === quicker)
+        #expect(cache.layer(key, cost: 1, size: size) { _ in Issue.record("made again") } === quicker)
     }
 
     @Test func theFirstOfTwoIsKept() {
