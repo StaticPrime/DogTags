@@ -357,7 +357,17 @@ extension DatabaseCheck {
         await shared.settle()
         check("Undo goes back to that", bench.controller.data.source?.id == source.id && shared.connection(connection.id) != nil && shared.link(source.id)?.connection == connection.id)
         check("and refreshes from it", await refresh(bench) && database.log.targets.last == .server(address))
-        for bench in [copy, other] { await clear(bench) }
+
+        // The last badge that used a connection lets go of it while another's columns are chosen.
+        await FieldsCheck.endEvent()
+        let next = Bench()
+        let isLinked = await link(next) { _ in bench.window.dtUnlinkFile(nil) } != nil
+        await FieldsCheck.endEvent()
+        await shared.settle()
+        check("a badge that's being linked keeps its connection when another is unlinked", isLinked && bench.controller.data.source == nil && shared.connection(connection.id)?.password == .kept && (try? memory.password(for: connection.id)) == "s3cret", "\(isLinked) \(shared.connections.count) \(memory.count)")
+        check("and refreshes without asking", await refresh(next) && next.sheet == nil, words(in: next.sheet))
+        if let sheet = next.sheet { next.window.window?.endSheet(sheet) }
+        for bench in [next, copy, other] { await clear(bench) }
         await clear(bench)
     }
 

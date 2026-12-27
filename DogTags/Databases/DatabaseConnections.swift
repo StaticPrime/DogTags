@@ -289,6 +289,8 @@ final class DatabaseConnections {
         links[id] = link
         removed[id] = nil
         write(link, for: id, in: Self.linksKey)
+        // Another badge can have been the last to use it, and have let go of it while this one's columns were chosen.
+        if let gone = removed.values.first(where: { $0.connection?.id == link.connection }) { bringBack(gone) }
         watchForUndo()
         // One that was replaced, when nothing else uses it.
         if let old, old != link.connection, linkCount(of: old) == 0, let connection = connection(old) { take(connection) }
@@ -312,6 +314,11 @@ final class DatabaseConnections {
         guard links[id] == nil, let gone = removed.removeValue(forKey: id) else { return }
         links[id] = gone.link
         write(gone.link, for: id, in: Self.linksKey)
+        bringBack(gone)
+    }
+
+    /// Puts back the connection that went with a link, and its password.
+    private func bringBack(_ gone: Removed) {
         guard let connection = gone.connection, self.connection(connection.id) == nil else { return }
         put(connection)
         guard let password = gone.password else { return }
