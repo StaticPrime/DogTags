@@ -91,6 +91,12 @@ final class RenderImageCache: @unchecked Sendable {
         images.totalCostLimit = 384 * 1024 * 1024
     }
 
+    func removeAll() {
+        sources.removeAllObjects()
+        images.removeAllObjects()
+        tonedLock.withLock { tonedCopies.removeAll() }
+    }
+
     /// What `asset` is; unreadable when it's missing from `assets` or isn't a picture.
     func source(_ asset: AssetID, in assets: AssetStore) -> RenderPictureSource {
         let key = asset.rawValue as NSString
@@ -178,8 +184,9 @@ enum RenderImages {
     /// the part of the picture its crop keeps, filling, fitting or stretched to the frame, cut to its mask. A picture
     /// that's missing or can't be read draws a placeholder instead. Bitmaps are drawn from copies sized for the
     /// destination: its pixels when `screenSized`, otherwise a print resolution, and PDFs stay vectors unless
-    /// `screenSized` or toned by the picture's look.
-    static func draw(_ image: ImageContent, size: CGSize, assets: AssetStore, screenSized: Bool, in context: CGContext) {
+    /// `screenSized` or toned by the picture's look. No bitmap is larger than `largest` pixels on its long edge.
+    static func draw(_ image: ImageContent, size: CGSize, assets: AssetStore, screenSized: Bool, largest: Int = RenderImageCache.largestBitmap,
+                     in context: CGContext) {
         let frame = CGRect(origin: .zero, size: size)
         guard size.width > 0, size.height > 0 else { return }
         let source = RenderImageCache.shared.source(image.asset, in: assets)
@@ -199,7 +206,7 @@ enum RenderImages {
             drawPage(page, displayedSize: source.size, in: placed.full, context: context, flipped: true)
             return
         }
-        let longEdge = bitmapSize(for: placed.full, source: source, screenSized: screenSized, context: context)
+        let longEdge = bitmapSize(for: placed.full, source: source, screenSized: screenSized, limit: largest, context: context)
         let bitmap = if let toning {
             RenderImageCache.shared.bitmap(image.asset, source: source, longEdge: longEdge, toning: toning)
         } else {
@@ -275,7 +282,7 @@ enum RenderImages {
 
     /// The long edge, in pixels, of the bitmap to draw a picture from when it covers `full` (in the context's units):
     /// enough for the destination's pixels, or the print resolution, in steps so nearby sizes share a bitmap.
-    private static func bitmapSize(for full: CGRect, source: RenderPictureSource, screenSized: Bool, context: CGContext) -> Int {
+    private static func bitmapSize(for full: CGRect, source: RenderPictureSource, screenSized: Bool, limit: Int, context: CGContext) -> Int {
         let longEdge = max(full.width, full.height)
         let needed: Double
         if screenSized {
@@ -284,8 +291,8 @@ enum RenderImages {
         } else {
             needed = longEdge / Units.millimetersPerInch * printResolution
         }
-        let own = source.isPDF ? RenderImageCache.largestBitmap : Int(max(source.size.width, source.size.height).rounded())
-        let largest = min(max(own, 1), RenderImageCache.largestBitmap)
+        let own = source.isPDF ? limit : Int(max(source.size.width, source.size.height).rounded())
+        let largest = min(max(own, 1), limit)
         guard needed.isFinite, needed > 0 else { return min(largest, 64) }
         // Steps of a half power of two from 32 pixels: at most 41% more than needed. Kept to the largest before it's made
         // a whole number: a picture far larger than any card (from a damaged file) needs more than a whole number holds.

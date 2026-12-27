@@ -316,7 +316,7 @@ private extension KeyedDecodingContainer {
     }
 }
 
-private extension JSONDecoder {
+extension JSONDecoder {
     /// Reads dates as badge files write them.
     static var badge: JSONDecoder {
         let decoder = JSONDecoder()
@@ -325,7 +325,7 @@ private extension JSONDecoder {
     }
 }
 
-private extension BadgeDesign {
+extension BadgeDesign {
     /// Points the picture layers, and the pass, using the ids in `renamed` at their new ids.
     mutating func renameAssets(_ renamed: [AssetID: AssetID]) {
         for side in sides {

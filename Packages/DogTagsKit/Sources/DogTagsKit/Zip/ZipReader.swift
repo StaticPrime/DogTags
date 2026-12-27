@@ -95,7 +95,13 @@ final class ZipReader {
         return try read(entry)
     }
 
-    func read(_ entry: ZipEntry) throws -> Data {
+    func read(_ entry: ZipEntry) throws -> Data { try contents(of: entry, copies: true) }
+
+    /// The same without a copy of a file that's stored as it is: it stays where it is in the archive. A large picture in an archive that's
+    /// mapped from the disk then takes no memory of its own.
+    func readInPlace(_ entry: ZipEntry) throws -> Data { try contents(of: entry, copies: false) }
+
+    private func contents(of entry: ZipEntry, copies: Bool) throws -> Data {
         guard !entry.isEncrypted, entry.method == 0 || entry.method == 8 else { throw ZipError.unsupported }
         guard limits.allows(method: entry.method, compressedSize: entry.compressedSize, uncompressedSize: entry.uncompressedSize),
               entry.uncompressedSize <= remainingSize else { throw ZipError.tooLarge }
@@ -111,7 +117,7 @@ final class ZipReader {
             let payload = UnsafeRawBufferPointer(rebasing: bytes[start..<(start + entry.compressedSize)])
             if entry.method == 0 {
                 guard entry.compressedSize == entry.uncompressedSize else { throw ZipError.damaged }
-                return Data(payload)
+                return copies ? Data(payload) : data[(data.startIndex + start)..<(data.startIndex + start + entry.compressedSize)]
             }
             return try ZipDeflate.decompress(payload, expectedSize: entry.uncompressedSize)
         }
@@ -153,6 +159,7 @@ final class ZipReader {
         }
         guard entryCount <= limits.entryCount else { throw ZipError.tooLarge }
         guard directoryOffset <= end, directorySize <= end - directoryOffset else { throw ZipError.damaged }
+        guard end - directoryOffset <= limits.directorySize else { throw ZipError.tooLarge }
 
         var entries: [ZipEntry] = []
         entries.reserveCapacity(entryCount)
@@ -185,8 +192,8 @@ final class ZipReader {
     /// reports the damage.
     private static func localHeaders(in bytes: UnsafeRawBufferPointer, limits: ZipLimits) -> [ZipEntry] {
         var entries: [ZipEntry] = []
-        var offset = 0
-        while entries.count < limits.entryCount, offset <= bytes.count - 30, bytes.zipUInt32(at: offset) == ZipSignature.localHeader {
+        var offset = 0, names = 0
+        while entries.count < limits.entryCount, names <= limits.directorySize, offset <= bytes.count - 30, bytes.zipUInt32(at: offset) == ZipSignature.localHeader {
             let flags = bytes.zipUInt16(at: offset + 6)
             let compressedSize = bytes.zipUInt32(at: offset + 18)
             let uncompressedSize = bytes.zipUInt32(at: offset + 22)
@@ -198,6 +205,7 @@ final class ZipReader {
             entries.append(ZipEntry(path: name(in: bytes, at: nameStart, length: nameLength), method: bytes.zipUInt16(at: offset + 8),
                                     flags: flags, crc32: bytes.zipUInt32(at: offset + 14), compressedSize: Int(compressedSize),
                                     uncompressedSize: Int(uncompressedSize), localHeaderOffset: offset))
+            names += nameLength
             offset = nameStart + nameLength + extraLength + Int(compressedSize)
         }
         return entries

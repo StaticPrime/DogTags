@@ -141,6 +141,8 @@ enum RenderLooks {
     /// Fades kept while they're drawn, a megabyte at the most for each: resizing a picture passes through many.
     private static let fades = RecentCache<FadeKey, CGImage>(costLimit: 8 * 1024 * 1024, countLimit: 64)
 
+    static func forgetFades() { fades.removeAll() }
+
     /// White where the picture is whole and black where there's nothing of it.
     private static func fade(_ key: FadeKey) -> CGImage? {
         if let known = fades[key] { return known }

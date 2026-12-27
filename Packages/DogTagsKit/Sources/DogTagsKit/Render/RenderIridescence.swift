@@ -155,6 +155,13 @@ final class IridescenceCache: @unchecked Sendable {
     var byteCount: Int { lock.withLock { images.reduce(0) { $0 + $1.image.bytesPerRow * $1.image.height } } }
     var count: Int { lock.withLock { images.count } }
 
+    func removeAll() {
+        lock.withLock {
+            images.removeAll()
+            lines.removeAll()
+        }
+    }
+
     func image(_ raster: IridescenceRaster) -> CGImage? {
         let key = Key(raster)
         let known = lock.withLock { () -> CGImage? in

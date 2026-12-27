@@ -54,7 +54,7 @@ enum RenderLayers {
 
     /// Draws a layer in a context set up in card millimeters (y down): as it looks, or what of it the pass's panel prints.
     static func draw(_ layer: Layer, pass: RenderPass) {
-        guard isDrawn(layer, pass: pass) else { return }
+        guard isDrawn(layer, pass: pass), pass.options.care?.isOver != true else { return }
         var layer = layer, pass = pass
         let own = pass.channel.inside(layer)
         if layer.group != nil {
@@ -147,7 +147,7 @@ enum RenderLayers {
         case let .text(text):
             RenderText.draw(text, size: size, in: context)
         case let .image(image):
-            RenderImages.draw(image, size: size, assets: pass.assets, screenSized: pass.options.screenSizedPictures, in: context)
+            RenderImages.draw(image, size: size, assets: pass.assets, screenSized: pass.options.screenSizedPictures, largest: pass.options.largestPicture, in: context)
         case let .barcode(barcode):
             RenderBarcodes.draw(barcode, size: size, pass: pass, in: context)
         case let .placeholder(placeholder):
@@ -180,6 +180,7 @@ enum RenderLayers {
 
     /// Where a layer's paint can reach on the card, as an upright rectangle; nil when it paints nothing.
     static func paintBounds(of layer: Layer, pass: RenderPass) -> CGRect? {
+        if pass.options.care?.isOver == true { return nil }
         if case let .group(group) = layer.content {
             let bounds = group.layers.filter { isDrawn($0, pass: pass) }.compactMap { paintBounds(of: $0, pass: pass) }
             return bounds.isEmpty ? nil : bounds.reduce(CGRect.null) { $0.union($1) }

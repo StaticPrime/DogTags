@@ -349,7 +349,7 @@ enum RenderInk {
     private static func draw(_ image: ImageContent, as part: RenderPart, size: CGSize, pass: RenderPass) {
         let context = pass.context, frame = CGRect(origin: .zero, size: size)
         func drawPicture(in context: CGContext) {
-            RenderImages.draw(image, size: size, assets: pass.assets, screenSized: pass.options.screenSizedPictures, in: context)
+            RenderImages.draw(image, size: size, assets: pass.assets, screenSized: pass.options.screenSizedPictures, largest: pass.options.largestPicture, in: context)
         }
         switch part {
         case .asItLooks, .ink(isHard: false):
@@ -371,7 +371,7 @@ enum RenderInk {
             func picture(_ image: ImageContent, isKept: (CGContext) -> Bool) -> CGImage? {
                 guard let picture = bitmap(of: device, like: context) else { return nil }
                 picture.setShouldAntialias(false)
-                RenderImages.draw(image, size: size, assets: pass.assets, screenSized: pass.options.screenSizedPictures, in: picture)
+                RenderImages.draw(image, size: size, assets: pass.assets, screenSized: pass.options.screenSizedPictures, largest: pass.options.largestPicture, in: picture)
                 return isKept(picture) ? picture.makeImage() : nil
             }
             var made: CGImage?

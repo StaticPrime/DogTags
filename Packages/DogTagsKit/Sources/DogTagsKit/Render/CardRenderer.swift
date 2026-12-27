@@ -33,6 +33,10 @@ public struct RenderOptions: Sendable {
     public var light: RenderLight
     /// The keys signed barcodes are made with.
     public var keyring: SigningKeyring
+    /// Ends the drawing when it takes too long or too much, for pictures nobody can stop; nil draws all of it.
+    var care: RenderCare?
+    /// The longest edge of the bitmaps pictures are drawn from, in pixels.
+    var largestPicture = RenderImageCache.largestBitmap
 
     public init(drawsBackground: Bool = true, clipsToCard: Bool = true, bleed: Double = 0, omittedLayers: Set<LayerID> = [],
                 includesPreviewOnly: Bool = true, includesLeftOut: Bool = true, drawsResinAsBlack: Bool = false,

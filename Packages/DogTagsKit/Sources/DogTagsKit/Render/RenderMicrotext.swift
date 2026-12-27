@@ -6,6 +6,8 @@ enum RenderMicrotext {
     /// Layouts kept while they're drawn: at most about a million letters.
     private static let layouts = RecentCache<LayoutKey, MicrotextLayout>(costLimit: 1_000_000, countLimit: 256)
 
+    static func forgetLayouts() { layouts.removeAll() }
+
     private struct LayoutKey: Hashable {
         /// Whatever its color.
         var microtext: MicrotextContent
