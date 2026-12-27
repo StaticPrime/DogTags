@@ -77,6 +77,18 @@ struct SQLServerValueTests {
         #expect(try Self.cell(type, "0400000000000000 02000000 3DD8 02000000 36DC 00000000").text == "🐶")
     }
 
+    /// A text of half a million letters, each sent by itself, takes no longer than the letters do.
+    @Test func manyPiecesAreJoinedQuickly() throws {
+        let count = 500_000, letter = TDSWords.bytes("02000000 4100")
+        let row = [0xD1] + TDSWords.bytes("FEFFFFFFFFFFFFFF") + [[UInt8]](repeating: letter, count: count).joined() + [0, 0, 0, 0]
+        var reader = TDSTokenReader()
+        reader.add(TDSPacket(type: 4, isLast: true, payload: TDSWords.columns([("A", TDSWords.bytes("E7 FFFF 0904D00034"))]) + row))
+        _ = try reader.next()
+        var token: TDSToken?
+        #expect(try WorkTimer.seconds { token = try reader.next() } < 3)
+        #expect(token == .row([TableCell(String(repeating: "A", count: count))]))
+    }
+
     @Test(arguments: ["2604", "6D08", "6E08", "6A050502", "6F08", "28", "2907", "2A07", "2B07", "2410", "6801", "62 401F0000"])
     func nothingIsEmpty(type: String) throws {
         #expect(try Self.cell(type, type.hasPrefix("62") ? "00000000" : "00") == .empty)
