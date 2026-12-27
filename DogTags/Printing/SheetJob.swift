@@ -48,9 +48,11 @@ nonisolated struct SheetJob: Sendable {
     /// Writes the pages to a PDF file at their real size. Throws when it's canceled or can't be written.
     @concurrent func writePDF(to url: URL, progress: WorkProgress) async throws {
         guard let pdf = PDFPages(url: url) else { throw ExportProblem.cannotWrite }
+        var options = RenderOptions.print
+        options.document = RenderDocument()
         for page in pages {
             try Task.checkCancellation()
-            pdf.addPage(size: layout.template.paperSize) { draw(page, in: $0) }
+            pdf.addPage(size: layout.template.paperSize) { draw(page, in: $0, options: options) }
             progress.add()
         }
         guard pdf.finish() else { throw ExportProblem.cannotWrite }

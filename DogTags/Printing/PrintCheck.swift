@@ -37,7 +37,7 @@ enum PrintCheck {
         setvbuf(stdout, nil, _IOLBF, 0)
         PrintBench.begin()
         let only = UserDefaults.standard.string(forKey: "DTPrintCheckOnly")?.components(separatedBy: ",")
-        let sections: [(String, () async -> Void)] = [("choices", checkChoices), ("facts", checkFacts), ("printing", checkPrinting), ("many", checkMany),
+        let sections: [(String, () async -> Void)] = [("choices", checkChoices), ("facts", checkFacts), ("printing", checkPrinting), ("many", checkMany), ("patterns", checkFinePatterns),
                                                       ("problems", checkProblems), ("sheets", checkSheets), ("alignment", checkAlignment),
                                                       ("measured", checkMeasuredSheets), ("history", checkHistory), ("export", checkExport), ("trouble", checkTrouble),
                                                       ("cards", checkCards), ("signed", checkSignedCodes)]
@@ -224,6 +224,47 @@ enum PrintCheck {
         check("the design alone prints with its fields' names", PrintRehearsal.allows(fronts) && fronts.run() && PrintedPDF()?.text(1).contains("{Full Name}") == true)
         if let view = fronts.view as? BadgePrintView { PrintRecorder.note(fronts, of: view, in: document) }
         check("and is nobody's badge, so it isn't noted", document.history.jobs.count == count)
+    }
+
+    /// The finest patterns are megabytes of lines, and more of them than DogTags keeps between two drawings would be in a file again on every page.
+    private static func checkFinePatterns() async {
+        func design(people: Int) -> BadgeDesign {
+            var design = PrintBench.design(people: people)
+            design.front.layers = ["COPY", "VOID", "STOP", "FAKE"].map {
+                Layer(name: $0, content: .pattern(PatternContent(kind: .copyMark, lineWidth: 0.1, spacing: 0.2, string: $0)), placement: Placement(x: 2, y: 2, width: 80, height: 50))
+            }
+            design.back = nil
+            return design
+        }
+        /// How large a file is for one page's people, and for two pages'.
+        func sizes(_ people: Int, _ write: (BadgeRun, URL) async -> Bool) async -> [Int] {
+            var sizes: [Int] = []
+            for pages in 1...2 {
+                let file = PrintBench.folder.appendingPathComponent("Patterns \(pages).pdf")
+                guard await write(BadgeRun(design: design(people: people * pages), assets: AssetStore()), file), let printed = PrintedPDF(file), printed.count == pages,
+                      let bytes = try? Data(contentsOf: file).count else { return [] }
+                sizes.append(bytes)
+                try? FileManager.default.removeItem(at: file)
+            }
+            return sizes
+        }
+        func areShared(_ sizes: [Int]) -> Bool { sizes.count == 2 && sizes[0] > 500_000 && Double(sizes[1]) < Double(sizes[0]) * 1.1 }
+        let exported = await sizes(1) { run, file in
+            (try? await BadgeExporter(run: run, choice: .all, sides: [.front], format: .pdf(includesBleed: false), baseName: "Badge").writePDF(to: file, progress: WorkProgress(total: 2))) != nil
+        }
+        check("a PDF of badges has their patterns once", areShared(exported), "\(exported)")
+        let sheet = SheetTemplate.standard[0]
+        let laid = await sizes(sheet.columns * sheet.rows) { run, file in
+            let job = SheetJob(run: run, choice: .all, copies: 0, layout: SheetLayout(template: sheet, cardSize: run.design.size), sides: [.front], includesBleed: false)
+            return (try? await job.writePDF(to: file, progress: WorkProgress(total: 2))) != nil
+        }
+        check("so has one of sheets", areShared(laid), "\(laid)")
+        let printed = await sizes(1) { run, file in
+            let operation = BadgeDocument(design: run.design).makeBadgePrintOperation(run)
+            guard PrintRehearsal.allows(operation), operation.run() else { return false }
+            return (try? FileManager.default.copyItem(at: PrintBench.file, to: file)) != nil
+        }
+        check("and so has a print", areShared(printed), "\(printed)")
     }
 
     /// Thousands of people cost nothing until their pages are drawn.

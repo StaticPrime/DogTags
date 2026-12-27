@@ -31,7 +31,7 @@ enum RenderPatterns {
                 context.endTransparencyLayer()
             }
             let key = PatternCache.LayerKey(source: figure.source, ink: pattern.ink, light: options.light)
-            if let layer = PatternCache.shared.layer(key, cost: figure.cost, size: frame.size, make: whole) {
+            if let layer = PatternCache.shared.layer(key, cost: figure.cost, size: frame.size, for: options.document, make: whole) {
                 context.draw(layer, at: CGPoint(x: -PatternCache.layerMargin, y: -PatternCache.layerMargin))
             } else {
                 whole(in: context)

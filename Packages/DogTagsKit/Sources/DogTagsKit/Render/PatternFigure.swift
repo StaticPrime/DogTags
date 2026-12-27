@@ -116,6 +116,18 @@ final class PatternFigure: @unchecked Sendable {
     }
 }
 
+/// What the pages of one PDF, or of one print, share: the lines of patterns, of which a page can have megabytes. All of its pages are drawn with
+/// the same one in their options.
+///
+/// What's kept for the whole program can go between two pages, when a badge has more of the finest patterns than there's room for, or something else
+/// is drawn meanwhile. The next page would then have a copy of its own.
+public final class RenderDocument: Sendable {
+    /// Room for a dozen of the finest patterns. Those with people's own words in them come and go.
+    let layers = RecentCache<PatternCache.LayerKey, PatternCache.SharedLayer>(costLimit: 2_400_000, countLimit: 64)
+
+    public init() {}
+}
+
 /// Patterns already worked out, and how they look at the size they're drawn, so the canvas can draw the card again on every mouse move.
 /// Safe to use from any thread.
 final class PatternCache: @unchecked Sendable {
@@ -144,13 +156,20 @@ final class PatternCache: @unchecked Sendable {
     private let layers = RecentCache<LayerKey, SharedLayer>(costLimit: 600_000, countLimit: 32)
 
     /// A layer is only drawn into once, before anyone else has it.
-    private struct SharedLayer: @unchecked Sendable {
+    struct SharedLayer: @unchecked Sendable {
         let layer: CGLayer
     }
 
     /// A pattern's lines, `size` in millimeters, to draw in any number of PDFs' pages; each PDF keeps them once. Nil when they can't be kept.
-    func layer(_ key: LayerKey, cost: Int, size: CGSize, make: (CGContext) -> Void) -> CGLayer? {
-        if let known = layers[key] { return known.layer }
+    ///
+    /// - Parameter document: The one whose page it's for. It has the same layer on every page, though it isn't kept here any more.
+    func layer(_ key: LayerKey, cost: Int, size: CGSize, for document: RenderDocument? = nil, make: (CGContext) -> Void) -> CGLayer? {
+        if let known = document?.layers[key] { return known.layer }
+        guard let shared = layers[key] ?? made(key, cost: cost, size: size, make: make) else { return nil }
+        return (document?.layers.keepFirst(shared, for: key, cost: cost) ?? shared).layer
+    }
+
+    private func made(_ key: LayerKey, cost: Int, size: CGSize, make: (CGContext) -> Void) -> SharedLayer? {
         let margin = Self.layerMargin
         // One that's made for a PDF keeps lines as lines.
         guard let consumer = CGDataConsumer(data: NSMutableData()), let document = CGContext(consumer: consumer, mediaBox: nil, nil),
@@ -159,7 +178,7 @@ final class PatternCache: @unchecked Sendable {
         context.translateBy(x: margin, y: margin)
         make(context)
         // If two make it at once, the pages of both PDFs go on with the first: one that changed between two pages would be in the PDF twice.
-        return layers.keepFirst(SharedLayer(layer: layer), for: key, cost: cost).layer
+        return layers.keepFirst(SharedLayer(layer: layer), for: key, cost: cost)
     }
 
     private let lock = NSLock()

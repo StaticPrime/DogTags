@@ -86,6 +86,7 @@ nonisolated struct BadgeExporter: Sendable {
     private var options: RenderOptions {
         var options = RenderOptions.print
         if case .pdf(true) = format { options.bleed = run.design.margins.bleed }
+        options.document = RenderDocument()
         return options
     }
 

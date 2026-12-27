@@ -80,6 +80,7 @@ class PaperPrintView: NSView {
 /// Sheets of badges.
 final class SheetPrintView: PaperPrintView, BadgePrinting {
     let job: SheetJob
+    private let document = RenderDocument()
 
     init(job: SheetJob) {
         self.job = job
@@ -92,6 +93,7 @@ final class SheetPrintView: PaperPrintView, BadgePrinting {
         guard job.pages.indices.contains(number - 1) else { return }
         var options = RenderOptions.print
         options.dotsPerInch = dotsPerInch
+        options.document = document
         job.draw(job.pages[number - 1], in: context, options: options, calibration: calibration)
     }
 

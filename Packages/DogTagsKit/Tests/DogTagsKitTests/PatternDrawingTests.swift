@@ -208,6 +208,16 @@ import Testing
         }
     }
 
+    /// More of the finest patterns than are kept for the whole program: each page would push out what the next one needs.
+    @Test func pagesShareMorePatternsThanAreKept() {
+        let words = ["COPY", "VOID", "STOP", "FAKE"].map { word in P.layer(P.pattern(.copyMark) { ($0.string, $0.spacing, $0.lineWidth) = (word, 0.2, 0.1) }) }
+        var design = RenderProbe.design(words)
+        let one = CardRenderer.pdfData(of: [.front], in: design, assets: AssetStore()).count
+        design.back = design.front
+        let two = CardRenderer.pdfData(of: [.front, .back], in: design, assets: AssetStore()).count
+        #expect(two - one < 4_000, "\(one) bytes, and \(two) with two pages")
+    }
+
     /// Two PDFs drawn at the same time can both work out a pattern. Here one is done while the other is still at it: both go on with that one.
     /// In a cache of its own, since what other tests draw has to stay in the shared one.
     @Test func aPatternDrawnTwiceAtOnceIsKeptOnce() throws {

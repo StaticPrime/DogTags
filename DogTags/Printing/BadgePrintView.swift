@@ -79,6 +79,8 @@ final class BadgePrintView: NSView, BadgePrinting {
     var isOnItsWay = false
     /// Whether the page is the whole of a paper without borders.
     private var fillsPaper = false
+    /// What its pages share, for as long as it prints.
+    private let document = RenderDocument()
     private var drawn = DrawnPages()
     /// The page last asked for.
     private var page = 1
@@ -207,6 +209,7 @@ final class BadgePrintView: NSView, BadgePrinting {
         options.bleed = bleed
         options.dotsPerInch = dotsPerInch
         options.drawsResinAsBlack = true
+        options.document = document
         if let place {
             // There was no room for the picture. A page that's a little less sharp is better than a blank card.
             let size = place.page.raster.pointSize, origin = place.page.raster.origin

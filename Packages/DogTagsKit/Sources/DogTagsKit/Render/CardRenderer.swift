@@ -33,6 +33,8 @@ public struct RenderOptions: Sendable {
     public var light: RenderLight
     /// The keys signed barcodes are made with.
     public var keyring: SigningKeyring
+    /// What this page shares with the others of the PDF or the print it's in; nil for a page or a picture by itself.
+    public var document: RenderDocument?
     /// Ends the drawing when it takes too long or too much, for pictures nobody can stop; nil draws all of it.
     var care: RenderCare?
     /// The longest edge of the bitmaps pictures are drawn from, in pixels.
@@ -178,6 +180,7 @@ public enum CardRenderer {
         // A file is what's printed, not what's seen in some light.
         var options = options
         options.light = .room
+        options.document = options.document ?? RenderDocument()
         let points = Units.pointsPerMillimeter
         var media = CGRect(x: 0, y: 0, width: (size.width + bleed * 2) * points, height: (size.height + bleed * 2) * points)
         let trim = CGRect(x: bleed * points, y: bleed * points, width: size.width * points, height: size.height * points)
