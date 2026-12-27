@@ -192,7 +192,7 @@ extension PassCheck {
             await press("How to Get One…", in: sheet)
             _ = await wait { sheet.attachedSheet != nil }
             let help = Self.words(in: sheet.attachedSheet)
-            check("it says how to get one, in Apple's order", ["Apple charges for it every year", "Pass Type ID", "Certificate Assistant", ".p12", "usually good for a year", "Apple may have changed"].allSatisfy(help.contains), help)
+            check("it says how to get one, in Apple's order", ["Apple charges for it every year", "Pass Type ID", "Certificate Assistant", ".p12", "usually good for a year", "DogTags can’t tell that one has been", "Apple may have changed"].allSatisfy(help.contains), help)
             if let help = sheet.attachedSheet { escape(help) }
             check("Escape closes that and no more", await wait(until: { sheet.attachedSheet == nil }) && window.attachedSheet === sheet)
             escape(sheet)
