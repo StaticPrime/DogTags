@@ -251,7 +251,9 @@ struct SQLServerConnectionTests {
         let browser = try await ScriptedBrowser("ServerName;DB1;InstanceName;HR;IsClustered;No;Version;16.0.1000.6;tcp;\(server.port);;")
         await TDSBrowser.$port.withValue(browser.port) {
             var address = server.address(host: "127.0.0.1\\hr", port: 1433)
-            #expect(await Self.error { await (try await SQLServerDatabase.open(address, password: "", timeout: Self.patience)).close() } == nil)
+            await TDSBrowser.$patience.withValue(Self.patience) {
+                #expect(await Self.error { await (try await SQLServerDatabase.open(address, password: "", timeout: Self.patience)).close() } == nil)
+            }
             address.host = "127.0.0.1\\payroll"
             guard case let .cantReach(why) = await Self.error({ _ = try await SQLServerDatabase.open(address, password: "", timeout: Self.patience) }) else {
                 Issue.record("there’s no such instance")
@@ -260,6 +262,15 @@ struct SQLServerConnectionTests {
             #expect(why.contains("payroll"))
         }
         #expect(server.seen.logins.count == 1 && browser.questions.first == [4, 0x68, 0x72, 0])
+    }
+
+    /// The answer may take longer than it takes to ask again, or the name may have another address, where nobody answers.
+    @Test(arguments: [("127.0.0.1", 1.5), ("localhost", 0)]) func anInstanceIsntMissed(host: String, delay: Double) async throws {
+        let browser = try await ScriptedBrowser("ServerName;DB1;InstanceName;HR;IsClustered;No;Version;16.0.1000.6;tcp;50123;;", delay: delay)
+        try await TDSBrowser.$port.withValue(browser.port) {
+            let port = try await TDSBrowser.$patience.withValue(Self.patience) { try await TDSBrowser.port(of: "hr", on: host) }
+            #expect(port == 50123)
+        }
     }
 
     // MARK: Asking
@@ -425,7 +436,8 @@ private final class ScriptedBrowser: @unchecked Sendable {
 
     var questions: [[UInt8]] { lock.withLock { asked } }
 
-    init(_ answer: String) async throws {
+    /// Every answer takes `delay` seconds.
+    init(_ answer: String, delay: Double = 0) async throws {
         let parameters = NWParameters.udp
         parameters.requiredLocalEndpoint = .hostPort(host: .ipv4(.loopback), port: .any)
         listener = try NWListener(using: parameters)
@@ -436,7 +448,7 @@ private final class ScriptedBrowser: @unchecked Sendable {
             connection.start(queue: queue)
             connection.receiveMessage { data, _, _, _ in
                 holder.browser?.note([UInt8](data ?? Data()))
-                connection.send(content: Data(datagram), completion: .idempotent)
+                queue.asyncAfter(deadline: .now() + delay) { connection.send(content: Data(datagram), completion: .idempotent) }
             }
         }
         listener.stateUpdateHandler = { [listener] state in
