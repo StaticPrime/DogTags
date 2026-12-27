@@ -10,6 +10,7 @@ struct ChipEncoding {
     private let keys: OpenSectorKeys
     private let readers: ChipReaders
     private let refused: RefusedKeys
+    private let unnumbered = UnnumberedCards()
 
     /// - Parameter design: The badge as it is now, with a `chip` that isn't empty.
     ///
@@ -41,6 +42,7 @@ struct ChipEncoding {
     ///   - record: Whose card it is; nil for a badge that's the same for everybody.
     ///   - patience: How long to wait for the card to be there. A printer takes some seconds to bring it.
     ///   - isAnother: Whether somebody says that a card which doesn't tell which one it is isn't the one that refused a key before.
+    ///   - takesOver: Whether somebody says that such a card may be written though it has what was written for somebody else.
     ///   - approve: Told what the card is before anything's written to it. What it throws leaves the card as it was.
     ///
     /// A card that has refused one of the keys isn't given it again, however often it's put down.
@@ -49,7 +51,7 @@ struct ChipEncoding {
     /// isn't changed: `DesignController.keepChipNumber` puts the number in it, as an undo step.
     ///
     /// Canceled before the first byte's written, it stops there. After that it finishes the card, which takes a second or so.
-    func encode(_ record: BadgeRecord?, on reader: ChipReaders.Reader, within patience: Duration = .seconds(10), isAnother: Bool = false,
+    func encode(_ record: BadgeRecord?, on reader: ChipReaders.Reader, within patience: Duration = .seconds(10), isAnother: Bool = false, takesOver: Bool = false,
                 approve: (ChipReading, String?) throws -> Void = { _, _ in }) async throws -> Card {
         // What's wrong whichever card it is doesn't need one.
         if let trouble = people.trouble(for: record) { throw ChipEncodingError.words(trouble) }
@@ -70,13 +72,16 @@ struct ChipEncoding {
             try approve(card.reading, card.number)
             guard recipe.writes else { return card }
             try Task.checkCancellation()
+            // Going by what's on it, for one that has nothing else to be known by.
+            let looksAtWords: @Sendable ([UUID: Data]) throws -> Void = card.reading.number == nil && !takesOver ? unnumbered.approval(of: recipe, for: card.record?.id) : { @Sendable _ in }
             do {
                 // A task of its own isn't canceled with the one that waits for it, so no card's left half written by a window that closes.
-                try await Task { [keys] in try await session.write(recipe, key: keys.bytes) }.value
+                try await Task { [keys] in try await session.write(recipe, key: keys.bytes, approve: looksAtWords) }.value
             } catch let error as ChipError {
                 refused.note(error, by: card.reading.number, writing: recipe, with: keys)
                 throw error
             }
+            if card.reading.number == nil { unnumbered.note(recipe, of: card.record?.id) }
             return card
         }
     }
@@ -89,6 +94,8 @@ nonisolated enum ChipEncodingError: Error, Hashable, Sendable {
     case words(ChipError)
     /// A card that gives another number each time refused a key before, and this can be the same one.
     case mayHaveRefused(ChipError)
+    /// A card that gives another number each time has what was written for this person before.
+    case holdsAnothers(RecordID)
 }
 
 extension DesignController {

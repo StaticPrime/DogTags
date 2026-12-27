@@ -99,6 +99,8 @@ extension ChipRecipe {
 /// What goes in one application of a person's card, with the keys themselves.
 struct ChipFilePlan: Sendable {
     struct Entry: Sendable {
+        /// The recipe's file it's from.
+        var id: UUID
         var file: Int
         var bytes: [UInt8]
         /// The number of the key it's written with, and of the one it's read with; nil when anybody may read it.
@@ -125,7 +127,7 @@ struct ChipFilePlan: Sendable {
             return [UInt8](kept)
         }
         entries = application.files.filter { !$0.words.isEmpty }.map { file in
-            Entry(file: file.file, bytes: Array(file.words.utf8), writer: application.number(of: file.writeKey) ?? 0, reader: file.readKey.flatMap(application.number(of:)))
+            Entry(id: file.id, file: file.file, bytes: Array(file.words.utf8), writer: application.number(of: file.writeKey) ?? 0, reader: file.readKey.flatMap(application.number(of:)))
         }
     }
 

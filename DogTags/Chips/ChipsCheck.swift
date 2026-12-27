@@ -26,7 +26,7 @@ enum ChipsCheck {
                 if checks {
                     await counter.run([("readers", checkReaders), ("opening", checkOpening), ("keys", checkKeys), ("keychain", checkKeychain), ("words", checkWords), ("recipe", checkRecipe),
                                        ("sheet", checkSheet), ("sectors", checkSectors), ("step", checkStep), ("batch", checkBatch), ("mistakes", checkMistakes), ("same", checkSameCard), ("care", checkCare),
-                                       ("filekeys", checkFileKeys), ("files", checkFiles), ("filesheet", checkFileSheet), ("filebatch", checkFileBatch), ("refused", checkRefusedCards),
+                                       ("filekeys", checkFileKeys), ("files", checkFiles), ("filesheet", checkFileSheet), ("filebatch", checkFileBatch), ("refused", checkRefusedCards), ("unnumbered", checkUnnumberedCards),
                                        ("unplugged", checkUnplugged), ("missing", checkMissingKeys), ("nobody", checkNobody), ("stopping", checkStopping), ("many", checkMany), ("untouched", checkUntouched)],
                                       only: defaults.string(forKey: "DTChipsOnly"))
                 }
@@ -275,7 +275,7 @@ enum ChipsCheck {
                                    ChipError.keysDiffer(application: 1), ChipError.tooManyKeys(application: 1), ChipError.needsDESFire(.ntag213), ChipError.wrongFileKey(application: 1, .write), ChipError.otherApplication(1),
                                    ChipError.otherFile(application: 1, file: 0), ChipError.noRoom(needed: 64, left: 32), ChipError.isFull, ChipError.isClosed, ChipError.needsNumber, ChipError.isWaiting,
                                    ChipEncodingError.mayHaveRefused(.wrongFileKey(application: 1, .write)), ChipReaderError.inUse, ChipReaderError.noReader, ChipEncodingError.noNumber, ChipEncodingError.words(.badLink("It’s empty.")), SectorKeyProblem(KeyStoreError.locked),
-                                   CardIsTaken(name: "Bo Chen", isJustDone: true), CardIsTaken(name: "Bo Chen", isJustDone: false), CardIsTaken(name: nil, isJustDone: true), CocoaError(.fileNoSuchFile)]
+                                   CardIsTaken(name: "Bo Chen", isJustDone: true), CardIsTaken(name: "Bo Chen", isJustDone: false), CardIsTaken(name: nil, isJustDone: true), CardIsTaken(name: "Bo Chen", isJustDone: true, isByWords: true), CocoaError(.fileNoSuchFile)]
         var said = Set<String>()
         for error in errors {
             let problem = EncodeWords.problem(error, for: "Ana Silva"), nobody = EncodeWords.problem(error, for: nil)

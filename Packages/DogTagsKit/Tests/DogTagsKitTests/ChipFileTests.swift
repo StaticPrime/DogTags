@@ -162,6 +162,38 @@ import Testing
     }
 
     /// Another file can be added later, with the keys the application has. Its keys can't be more than it was made with.
+    /// What's asked before a card's written, as an error that leaves the card as it was.
+    private struct Told: Error, Equatable { var words: [UUID: Data] }
+
+    @Test func whatIsThereIsToldBeforeAnythingIsWritten() async throws {
+        func told(_ recipe: ChipRecipe, _ card: SimulatedChip) async -> Told? {
+            do { try await ChipSession(card).write(recipe, key: Self.key) { throw Told(words: $0) } } catch { return error as? Told }
+            return nil
+        }
+        // One that gives another number each time can be known by nothing else.
+        let card = SimulatedChip(Card(number: S.number, givesRandomNumbers: true)), ana = Self.recipe(Self.file("E-001"), Self.file("Ana Silva", 2, reader: nil))
+        var before = await card.memory
+        #expect(await told(ana, card) == Told(words: [:]))
+        #expect(await card.memory == before)
+        try await ChipSession(card).write(ana, key: Self.key)
+        before = await card.memory
+        let bo = Self.recipe(Self.file("E-002, and more"), Self.file("Bo Chen", 2, reader: nil), Self.file("New", 3)), ids = bo.files.map(\.id)
+        #expect(await told(bo, card) == Told(words: [ids[0]: Data("E-001".utf8), ids[1]: Data("Ana Silva".utf8)]))
+        #expect(await card.memory == before)
+        // Asked and let go on, it's written as ever.
+        try await ChipSession(card).write(bo, key: Self.key) { _ in }
+        #expect(await words(on: card) == "E-002, and more")
+        // What isn't words is told as it is, and what goes on to the end whole.
+        let odd = self.card { $0.applications[Self.here] = Self.doors(file: .init(read: 3, write: 4, bytes: Data([0xFF, 0xFE, 0, 7]) + Data(count: 28))) }
+        let full = self.card { $0.applications[Self.here] = Self.doors(file: .init(read: 3, write: 4, bytes: Data(repeating: 0x41, count: 32))) }
+        let recipe = Self.recipe(Self.file("7"))
+        #expect(await told(recipe, odd) == Told(words: [recipe.files[0].id: Data([0xFF, 0xFE])]))
+        #expect(await told(recipe, full) == Told(words: [recipe.files[0].id: Data(repeating: 0x41, count: 32)]))
+        // A card that's refused isn't asked about.
+        let stranger = self.card { $0.applications[Self.here] = Self.doors(file: .init(read: 1, write: 1, bytes: Data(count: 32))) }
+        #expect(await told(recipe, stranger) == nil)
+    }
+
     @Test func filesAreAddedLater() async throws {
         let card = card(), first = Self.file("Ana")
         #expect(await write(Self.recipe(first), to: card) == nil)

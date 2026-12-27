@@ -357,6 +357,70 @@ extension ChipsCheck {
         check("as is another like it", await next.says("This may be the card whose key was wrong.") && next.model.way == .isAnother, next.words)
         await next.pressReturn()
         check("which is written once somebody says that it is one", all(await next.isAt(0, .done), await other.words(inFile: 1, of: doors, with: readKey.bytes) == "E-001"), next.state)
+        // Both questions about one card, one after the other.
+        next.desk.takeAway()
+        _ = await next.isAt(1, .waiting)
+        next.desk.put(other)
+        _ = await next.says("This may be the card whose key was wrong.")
+        await next.pressReturn()
+        check("and then asked about again, for what's on it", all(await next.says("what was written for Ana Silva."), await other.words(inFile: 1, of: doors, with: readKey.bytes) == "E-001"), next.state)
+        await next.pressReturn()
+        check("two answers are enough", all(await next.isAt(1, .done), await other.words(inFile: 1, of: doors, with: readKey.bytes) == "E-002", await other.refusedKeys() == 0), next.state)
+        for key in keys.keys { try? await keys.delete(key.id) }
+    }
+
+    /// Cards that give another number each time can only be known by what's on them.
+    static func checkUnnumberedCards() async {
+        let keys = SectorKeys.shared
+        var design = await fileBench(keys)
+        design.chip?.numberField = nil
+        // A key no card like these has refused yet: it would be asked about first.
+        if let other = try? await keys.add(wrongKey, named: "Doors: Other") { design.chip?.files[0].writeKey = .kept(other.id, name: other.name) }
+        guard let sitting = await Sitting(design), await sitting.start() else { return check("a batch begins", false) }
+        defer { sitting.end() }
+        func hidden(_ last: UInt8) -> CheckCard { CheckCard(SimulatedDESFire(.ev2, number: Data([4, 0xCD, 0, 0, 0, 0, last]), givesRandomNumbers: true)) }
+        func words(_ card: CheckCard) async -> String? { await card.words(inFile: 1, of: doors, with: readKey.bytes) }
+        let desk = sitting.desk, first = hidden(1), second = hidden(2)
+        check("a card that gives other numbers is written", await sitting.encode(first, for: 0), sitting.state)
+        _ = await sitting.isAt(1, .waiting)
+        desk.put(first)
+        check("put down again for the next person, it's asked about", await sitting.says("This card has what was written for Ana Silva.") && sitting.model.way == .giveCard, sitting.state)
+        check("and nothing's written over", all(await words(first) == "E-001", sitting.outcomes[1] == nil))
+        desk.takeAway()
+        check("another one like it isn't asked about", all(await sitting.encode(second, for: 1), await words(second) == "E-002"), sitting.state)
+        _ = await sitting.isAt(2, .waiting)
+        desk.put(second)
+        check("each is known by whose it is", await sitting.says("what was written for Bo Chen."), sitting.state)
+        desk.takeAway()
+        desk.put(first)
+        check("whichever comes back", await sitting.says("what was written for Ana Silva."), sitting.state)
+        await sitting.pressReturn()
+        check("it can be used anyway", all(await sitting.isAt(2, .done), await words(first) == "E-003"), sitting.state)
+        check("whose it was isn't done any more", sitting.outcomes == [.givenAway(to: "Cleo Marsh"), .done, .done, nil], sitting.state)
+        desk.takeAway()
+        // The last one over again, on the same card.
+        _ = await sitting.isAt(3, .waiting)
+        await sitting.pressLeft()
+        _ = await sitting.isAt(2, .waiting)
+        check("the same person's card can be done over", all(await sitting.encode(first, for: 2), await words(first) == "E-003"), sitting.state)
+        // Button and card have to be about the same one.
+        _ = await sitting.isAt(3, .waiting)
+        desk.put(second)
+        _ = await sitting.says("what was written for Bo Chen.")
+        desk.takeAway()
+        desk.put(first)
+        check("what's said of one isn't taken for another", all(await sitting.says("what was written for Cleo Marsh."), await words(second) == "E-002", await words(first) == "E-003"), sitting.state)
+        check("nothing on a card is ever read out", !["E-001", "E-002", "E-003"].contains { words in sitting.spoken.contains { $0.contains(words) } })
+        sitting.model.stop()
+        _ = await wait { sitting.model.phase == .finished }
+
+        // Where it's the same for everybody nothing's lost, so nothing's asked.
+        design.chip?.files[0].words = "Riverside"
+        desk.takeAway()
+        let same = hidden(3), reader = ChipReaders.Reader(name: "Desk Reader")
+        desk.put(same)
+        let encoding = try? await ChipEncoding(design), trouble = await caught { for record in design.data.records.prefix(2) { _ = try await encoding?.encode(record, on: reader) } }
+        check("the same words go over themselves", all(encoding != nil, trouble == nil, await words(same) == "Riverside"), "\(String(describing: trouble))")
         for key in keys.keys { try? await keys.delete(key.id) }
     }
 }

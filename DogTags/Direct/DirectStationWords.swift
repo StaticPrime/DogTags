@@ -20,6 +20,8 @@ enum StationProblem: LocalizedError, Equatable {
     case cardLeft
     /// The card was written in this print already.
     case sameCard
+    /// It gives another number each time, and has what was written for somebody else in this print.
+    case writtenBefore
     case inUse
     case noNumber
     case chip(ChipError)
@@ -31,7 +33,7 @@ enum StationProblem: LocalizedError, Equatable {
     /// Whether the next card would be no better.
     var stopsEverybody: Bool {
         switch self {
-        case .silent, .noStation, .noReader, .alreadyThere, .unreached, .noCard, .otherReader, .anotherCard, .cardLeft, .sameCard, .inUse: true
+        case .silent, .noStation, .noReader, .alreadyThere, .unreached, .noCard, .otherReader, .anotherCard, .cardLeft, .sameCard, .writtenBefore, .inUse: true
         case .chip(.missingKey): true
         case let .chip(error): error.isAboutRecipe
         case .unreadable, .noNumber, .somebodyElses, .stripe, .notInBadge: false
@@ -42,7 +44,7 @@ enum StationProblem: LocalizedError, Equatable {
     var hadCard: Bool {
         switch self {
         case .silent, .noStation, .noReader, .alreadyThere, .unreached, .noCard, .otherReader: false
-        case .unreadable, .anotherCard, .cardLeft, .sameCard, .inUse, .noNumber, .chip, .somebodyElses, .stripe, .notInBadge: true
+        case .unreadable, .anotherCard, .cardLeft, .sameCard, .writtenBefore, .inUse, .noNumber, .chip, .somebodyElses, .stripe, .notInBadge: true
         }
     }
 
@@ -65,6 +67,7 @@ enum StationProblem: LocalizedError, Equatable {
         case .anotherCard: "Another card was on the reader before the first was done. Check that it’s the reader in the printer."
         case .cardLeft: "The card was gone from the reader before it could print. Check that it’s the reader in the printer."
         case .sameCard: "A card that was done came back to the reader. Check that it’s the reader in the printer."
+        case .writtenBefore: "The card has what was written for somebody else in this print, so it may be one that was done. Check that it’s the reader in the printer, and that the cards are new."
         case .inUse: "Another app is using the card. Quit it, and print again."
         case .noNumber: "The chip has no number of its own: it gives another one each time it’s read. Use other cards."
         case .chip(.cardGone): "The reader lost the card before it was done."

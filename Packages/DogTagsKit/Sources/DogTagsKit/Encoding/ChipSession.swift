@@ -28,7 +28,12 @@ public struct ChipSession: Sendable {
     /// written. `key` gives the bytes of a key by its id, 6 for a sector and 16 for a file; nil when it isn't there.
     ///
     /// Messages, sectors and files with nothing in them are left as they are on the card. Cancelling stops it before it writes, and not after.
-    public func write(_ recipe: ChipRecipe, key: @Sendable (UUID) -> Data?) async throws {
+    public func write(_ recipe: ChipRecipe, key: @Sendable (UUID) -> Data?) async throws { try await write(recipe, key: key) { _ in } }
+
+    /// The same, asking `approve` once everything's been checked and before anything's written, with what the recipe's files hold now, by their
+    /// ids: the bytes before the first zero, for each that's on the card. What it throws leaves the card as it was. A card that doesn't say
+    /// which one it is can be known by them. Only a MIFARE DESFire card has files, so for others it isn't asked.
+    public func write(_ recipe: ChipRecipe, key: @Sendable (UUID) -> Data?, approve: @Sendable ([UUID: Data]) throws -> Void) async throws {
         let plan = try ChipPlan(recipe, key: key)
         guard !plan.isEmpty else { return }
         switch ChipGreeting(channel.greeting) {
@@ -46,7 +51,7 @@ public struct ChipSession: Sendable {
             let card = try await programCard()
             guard !plan.files.isEmpty else { throw ChipError.wrongKind(card.kind) }
             guard card.kind == .desfire else { throw ChipError.needsDESFire(card.kind) }
-            try await write(plan.files, to: card)
+            try await write(plan.files, to: card, approve: approve)
         }
     }
 

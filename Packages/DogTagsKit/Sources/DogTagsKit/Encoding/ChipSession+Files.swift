@@ -63,6 +63,8 @@ extension ChipSession {
         var reader: Int?
         /// How far words from before go; nil when what's in it isn't only words.
         var wordsEnd: Int?
+        /// What's in it before the first zero, whatever it is.
+        var start: [UInt8] = []
     }
 
     private struct Found {
@@ -91,7 +93,7 @@ extension ChipSession {
     ///
     /// A card can be taken away after any command and put back: an application's own key is changed first, then its others, then its files are
     /// made, so what's there always says what's still to be done. Nothing is ever undone, and no key that was refused is tried again.
-    func write(_ plans: [ChipFilePlan], to card: ProgramCard) async throws {
+    func write(_ plans: [ChipFilePlan], to card: ProgramCard, approve: ([UUID: Data]) throws -> Void) async throws {
         var plans = plans
         if plans.contains(where: \.hasOwnKeys) {
             // A door can only work the keys out from the number it's given too.
@@ -102,6 +104,7 @@ extension ChipSession {
         for plan in plans { found.append(try await look(for: plan, on: &talk)) }
         try await checkRoom(for: zip(plans, found).map { ($0, $1) }, on: card, &talk)
         try Task.checkCancellation()
+        try approve(Dictionary(zip(plans, found).flatMap { plan, found in plan.entries.compactMap { entry in found.files[entry.file].map { (entry.id, Data($0.start)) } } }) { first, _ in first })
         for (plan, found) in zip(plans, found) { try await write(plan, over: found, on: &talk) }
     }
 
@@ -159,7 +162,8 @@ extension ChipSession {
         guard (entry.reader == nil) == (read == Self.anybody) else { throw another }
         var file = FoundFile(size: size, writer: try holder(of: write), reader: entry.reader == nil ? nil : try holder(of: read))
         if let number = file.reader, let key = entry.reader { try await open(plan, number, with: plan.keys[key], as: .read, on: &card) } else { _ = try await card.select(plan.application) }
-        file.wordsEnd = Self.wordsEnd(in: try await card.read(0..<size, of: entry.file, isOpen: file.reader == nil))
+        let bytes = try await card.read(0..<size, of: entry.file, isOpen: file.reader == nil)
+        (file.wordsEnd, file.start) = (Self.wordsEnd(in: bytes), Array(bytes.prefix { $0 != 0 }))
         // A shorter one is made again, and only when it's just as DogTags makes them: another's would lose the rights it had.
         guard size >= entry.bytes.count || (isOurs && settings[2] == Self.fileRights && file.wordsEnd != nil && file.writer == entry.writer && file.reader == entry.reader) else {
             throw ChipError.fileTooLong(file: entry.file, count: entry.bytes.count, most: size)

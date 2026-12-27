@@ -90,6 +90,8 @@ struct CardIsTaken: Error, Equatable {
     var name: String?
     /// Whether it was done in this batch, rather than known by the number in their record.
     var isJustDone: Bool
+    /// Whether that's only known by what's written on it, since it gives another number each time.
+    var isByWords = false
 }
 
 enum EncodeWords {
@@ -99,6 +101,10 @@ enum EncodeWords {
     static func problem(_ error: any Error, for name: String?) -> EncodeProblem {
         let whose = name.map { "\($0)’s" } ?? "the"
         switch error {
+        case let error as CardIsTaken where error.isByWords:
+            let owner = error.name ?? "somebody else"
+            return EncodeProblem(title: "This card has what was written for \(owner).",
+                                 detail: "It gives another number each time it’s read, so it can be the one that’s done already. Take it away, and put \(whose) card on the reader.", way: .giveCard)
         case let error as CardIsTaken where error.isJustDone:
             guard let owner = error.name else { return EncodeProblem(title: "This card is done already.", detail: "Take it away, and put another on the reader.", way: .giveCard) }
             return EncodeProblem(title: "This is \(owner)’s card, which is done.", detail: "Take it away, and put \(whose) card on the reader.", way: .giveCard)

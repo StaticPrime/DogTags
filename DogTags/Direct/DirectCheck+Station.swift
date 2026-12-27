@@ -246,6 +246,16 @@ extension DirectCheck {
         check("files: the numbers are kept", bench.numbers == [ChipNumberFormat.decimal.text(for: numbers[0]), "", ChipNumberFormat.decimal.text(for: numbers[2])])
         check("files: nothing's left behind", isClean(bench))
         bench.close()
+
+        // One that gives another number each time comes back. It's known by what's on it.
+        var plain = chipBadge(people: 3, on: [], front: false, keeps: false)
+        plain.chip?.messages = []
+        plain.chip?.files = design.chip?.files ?? []
+        let hidden = CheckCard(SimulatedDESFire(.ev2, number: Data([0x04, 0xDF, 0, 0, 0, 0, 9]), givesRandomNumbers: true)), again = ChipBench(plain, cards: [hidden, hidden])
+        check("files: a card that comes back stops it", await all(again.start(), again.print(), again.says("written for somebody else in this print")), again.words)
+        check("files: and it's over", await all(again.press("OK"), again.isOver()))
+        check("files: it's still the first person's", await hidden.words(inFile: 1, of: ChipsCheck.doors, with: ChipsCheck.readKey.bytes) == "Card 0001" && again.printer.came.map { $0.job == nil } == [false, true], "\(again.printer.came.map { $0.job == nil })")
+        again.close()
         for key in keys.keys { try? await keys.delete(key.id) }
     }
 

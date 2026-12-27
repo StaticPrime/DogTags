@@ -306,6 +306,7 @@ final class DirectStation {
                 switch error {
                 case .noNumber: throw StationProblem.noNumber
                 case let .words(trouble), let .mayHaveRefused(trouble): throw StationProblem.chip(trouble)
+                case .holdsAnothers: throw StationProblem.writtenBefore
                 }
             }
         }
