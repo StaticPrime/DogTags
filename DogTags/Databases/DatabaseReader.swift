@@ -161,6 +161,11 @@ nonisolated final class DatabaseReader: Sendable {
         var isClosed = false
     }
 
+    /// It let somebody in, but what was asked of it since took too long: nothing's wrong with its address.
+    struct Slow: Error, LocalizedError, Hashable {
+        var errorDescription: String? { "The server took too long to answer. It may be busy: try again in a while, or read less, such as with a query that picks out fewer rows." }
+    }
+
     private let state: Locked<State>
     private let place: DatabasePlace
     private let password: String
@@ -178,10 +183,14 @@ nonisolated final class DatabaseReader: Sendable {
         return (DatabaseReader(opened.session, place: opened.place, password: password), opened.place)
     }
 
-    func tables() async throws -> [DatabaseTable] { try await ask(within: 60) { try await $0.tables() } }
+    func tables() async throws -> [DatabaseTable] { try await answer(within: 60) { try await $0.tables() } }
 
     func rows(of content: DatabaseContent, mostRows: Int? = nil, within seconds: Double? = nil) async throws -> DatabaseRows {
-        try await ask(within: seconds) { try await $0.rows(of: content, mostRows: mostRows) }
+        try await answer(within: seconds) { try await $0.rows(of: content, mostRows: mostRows) }
+    }
+
+    private func answer<Answer: Sendable>(within seconds: Double?, _ question: @escaping @Sendable (any DatabaseSession) async throws -> Answer) async throws -> Answer {
+        do { return try await ask(within: seconds, question) } catch DatabaseError.timedOut { throw Slow() }
     }
 
     private func ask<Answer: Sendable>(within seconds: Double?, _ question: @escaping @Sendable (any DatabaseSession) async throws -> Answer) async throws -> Answer {

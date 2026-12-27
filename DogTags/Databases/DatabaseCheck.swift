@@ -481,7 +481,7 @@ enum DatabaseCheck {
         let timed = await caught { _ = try await patient.rows(of: staff, within: 0.2) }
         hung.change { $0.reading = .answers }
         let afresh = try? await patient.rows(of: staff)
-        check("a server that's stuck is left, and asked afresh", timed as? DatabaseError == .timedOut && afresh != nil && hung.log.targets.count == 2)
+        check("a server that's stuck is left, and asked afresh", timed is DatabaseReader.Slow && afresh != nil && hung.log.targets.count == 2)
         patient.close()
         DatabaseDoor.standIn.withLock { $0 = nil }
     }
