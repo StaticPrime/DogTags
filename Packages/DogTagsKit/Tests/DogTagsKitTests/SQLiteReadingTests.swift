@@ -208,6 +208,24 @@ import Testing
         #expect(await Self.problem { try await hurried.rows(of: forever, mostRows: nil) } == SQLiteStop.late)
     }
 
+    /// Whoever cancels hears that, and never that the file was lost, however quickly SQLite stops.
+    @Test func cancelingIsAlwaysSaidToBeThat() async throws {
+        let folder = try SQLiteTestFolder(), file = try folder.make("a.db", "CREATE VIEW forever AS WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM n) SELECT x FROM n WHERE x < 0;")
+        let session = try await SQLiteSession.open(file)
+        await withTaskGroup(of: Void.self) { group in
+            for _ in 0..<64 {
+                group.addTask {
+                    for _ in 0..<100 {
+                        let reading = Task { try await session.rows(of: .table(DatabaseTable(name: "forever")), mostRows: 10) }
+                        try? await Task.sleep(for: .microseconds(Int.random(in: 0..<3_000)))
+                        reading.cancel()
+                        await #expect(throws: CancellationError.self) { try await reading.value }
+                    }
+                }
+            }
+        }
+    }
+
     /// SQLite only hears that it's to stop in between the steps of a query, and one step can take hours: looking for a long text in another.
     @Test func oneLongStepIsntWaitedFor() async throws {
         let folder = try SQLiteTestFolder(), file = try folder.make("a.db", "CREATE VIEW slow AS SELECT instr(printf('%.*c', 10000000, 'a'), printf('%.*c', 30000, 'a') || 'b') AS x;")

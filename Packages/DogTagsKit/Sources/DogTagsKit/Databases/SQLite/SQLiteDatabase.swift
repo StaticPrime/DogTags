@@ -95,9 +95,9 @@ final class SQLiteSession: DatabaseSession, @unchecked Sendable {
                 thread.start()
             }
         } onCancel: {
-            stop.pull()
-            // The disk may take its time. Nobody has to wait for it.
+            // The disk may take its time. Nobody has to wait for it, nor hear that it was stopped.
             outcome.finish(.failure(CancellationError()))
+            stop.pull()
         }
     }
 }
