@@ -104,13 +104,10 @@ extension MySQLColumn {
         guard let text else { return .empty }
         switch kind {
         case .text, .zeroFilled: return TableCell(text)
-        case .number: return .number(text)
+        // A fraction has its shortest digits, all of them.
+        case .number, .float, .double: return .number(text)
         // `tinyint(1)` holds more than yes and no: anything else is the number it is.
         case .truth: return text == "0" ? .truth(false) : text == "1" ? .truth(true) : .number(text)
-        case .float, .double:
-            // Its shortest digits, without a power of ten where that can be helped.
-            guard let value = Double(text), value.isFinite else { return TableCell(text) }
-            return .number(TableNumber.text(value))
         case .moment: return Self.moment(text)
         case .time: return TableCell(Self.time(text))
         case .year: return text.allSatisfy { $0 == "0" } ? .empty : .number(text)
