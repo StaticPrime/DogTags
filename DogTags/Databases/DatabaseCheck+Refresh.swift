@@ -296,7 +296,8 @@ extension DatabaseCheck {
         }
         await FieldsCheck.endEvent()
         let connection = shared.connections[0], count = bench.records.count
-        await press("Unlink Records", in: bench.window.window)
+        check("Unlink is offered", bench.window.validateMenuItem(item(#selector(BadgeCommands.dtUnlinkFile(_:)))))
+        bench.window.dtUnlinkFile(nil)
         check("Unlink keeps the records", await wait(3) { bench.controller.data.source == nil } && bench.records.count == count && bench.document.undoManager?.undoActionName == "Unlink Records", bench.document.undoManager?.undoActionName ?? "")
         await shared.settle()
         check("the link, the connection and the password are let go of", shared.connections.isEmpty && memory.count == 0 && shared.linkCount(of: connection.id) == 0)
