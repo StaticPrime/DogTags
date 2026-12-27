@@ -424,7 +424,7 @@ extension ChipsCheck {
         for key in keys.keys { try? await keys.delete(key.id) }
     }
 
-    /// The same cards where less is known of them, as with people who have fewer files than others.
+    /// The same cards where less is known of them: people with fewer files than others, and a second go for the rest.
     static func checkCardsByWords() async {
         let keys = SectorKeys.shared, room = DataField(name: "Room")
         var design = await fileBench(keys)
@@ -452,6 +452,23 @@ extension ChipsCheck {
             check("and has what it had", await words(first) == "E-001", sitting.state)
             sitting.end()
         } else { check("a batch with two files begins", false) }
+
+        // Stopped after the first, and gone on with.
+        if let sitting = await Sitting(design), await sitting.start() {
+            let first = hidden(2), desk = sitting.desk
+            _ = await sitting.encode(first, for: 0)
+            _ = await sitting.isAt(1, .waiting)
+            sitting.model.stop()
+            _ = await wait { sitting.model.phase == .finished }
+            let said = sitting.spoken.count
+            await sitting.model.doTheRest()
+            _ = await wait { sitting.spoken.count > said && sitting.model.stage == .waiting }
+            desk.put(first)
+            let isKnown = await sitting.says("This card has what was written for Ana Silva.")
+            check("a card's known in a second go too", isKnown, sitting.state)
+            check("and has what it had, with whoever it's for done", all(await words(first) == "E-001", sitting.outcomes[0] == .done), sitting.state)
+            sitting.end()
+        } else { check("a batch that's stopped begins", false) }
         for key in keys.keys { try? await keys.delete(key.id) }
     }
 }

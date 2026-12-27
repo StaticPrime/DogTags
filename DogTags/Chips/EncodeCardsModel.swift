@@ -100,6 +100,8 @@ final class EncodeCardsModel {
     @ObservationIgnored private var shown: (stage: Stage, person: Int)?
     /// Whose card each number is that's been read here. Kept only as long as this is open.
     @ObservationIgnored private var owners: [Data: Int] = [:]
+    /// The same for cards that have no number of their own.
+    @ObservationIgnored private var unnumbered = UnnumberedCards()
     /// Whose record has each number, as the badge writes them.
     @ObservationIgnored private var numbers: [String: RecordID] = [:]
 
@@ -198,6 +200,7 @@ final class EncodeCardsModel {
         work?.cancel()
         looking?.cancel()
         owners = [:]
+        unnumbered = UnnumberedCards()
         numbers = [:]
         guard isWatching else { return }
         isWatching = false
@@ -214,6 +217,7 @@ final class EncodeCardsModel {
         people = isForNobody ? (0..<copies).map { Person(id: $0, record: nil, name: nil) }
             : records.enumerated().map { Person(id: $0, record: $1, name: CodeAnswer.shown(names[$1.id] ?? "")) }
         owners = [:]
+        unnumbered = UnnumberedCards()
         if let field = numberField { numbers = Dictionary(data.records.filter { !$0[field.id].isEmpty }.map { ($0[field.id].uppercased(), $0.id) }) { first, _ in first } }
         await go()
     }
@@ -237,7 +241,7 @@ final class EncodeCardsModel {
         last = nil
         let encoding: ChipEncoding
         do {
-            encoding = try await ChipEncoding(run.design, context: run.context, keys: keys, readers: readers)
+            encoding = try await ChipEncoding(run.design, context: run.context, keys: keys, readers: readers, unnumbered: unnumbered)
         } catch {
             let problem = EncodeWords.problem(error, for: nil)
             startProblem = "\(problem.title) \(problem.detail)"

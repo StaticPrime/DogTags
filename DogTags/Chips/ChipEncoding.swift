@@ -10,13 +10,17 @@ struct ChipEncoding {
     private let keys: OpenSectorKeys
     private let readers: ChipReaders
     private let refused: RefusedKeys
-    private let unnumbered = UnnumberedCards()
+    private let unnumbered: UnnumberedCards
 
-    /// - Parameter design: The badge as it is now, with a `chip` that isn't empty.
+    /// - Parameters:
+    ///   - design: The badge as it is now, with a `chip` that isn't empty.
+    ///   - unnumbered: What was written before to cards that don't say which one they are, when this goes on with the same people.
     ///
     /// Throws `ChipError.missingKey` with the name of a key that isn't on this Mac, or a `SectorKeyProblem` when the Keychain says no.
-    init(_ design: BadgeDesign, context: ValueContext = ValueContext(), keys: SectorKeys = .shared, readers: ChipReaders = .shared, refused: RefusedKeys = .shared) async throws {
+    init(_ design: BadgeDesign, context: ValueContext = ValueContext(), keys: SectorKeys = .shared, readers: ChipReaders = .shared, refused: RefusedKeys = .shared,
+         unnumbered: UnnumberedCards = UnnumberedCards()) async throws {
         people = ChipPeople(design, context: context)
+        self.unnumbered = unnumbered
         self.readers = readers
         self.refused = refused
         self.keys = try await keys.open(for: people.recipe)
