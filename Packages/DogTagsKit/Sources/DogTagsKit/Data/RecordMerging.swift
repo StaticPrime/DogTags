@@ -1,7 +1,7 @@
 import Foundation
 
 extension BadgeDesign {
-    /// The badge for one person. Tokens in text, barcodes, the magnetic stripe and the smart card become the record's values,
+    /// The badge for one person. Tokens in text, barcodes, the magnetic stripe, the smart card and the Wallet pass become the record's values,
     /// placeholders become the record's pictures (one with no picture stays a placeholder), and layers whose rule says so are
     /// hidden. Layers keep their ids, places and order, and the result keeps the fields but no records. Everything that draws a
     /// badge draws this.
@@ -17,11 +17,13 @@ extension BadgeDesign {
         design.back?.layers = back?.layers.map(merger.merged) ?? []
         design.stripe = stripe.map(merger.merged)
         design.chip = chip.map(merger.merged)
+        design.pass = pass.map(merger.merged)
         return design
     }
 
     /// The fields the design uses, in the fields' order: in its layers' tokens, barcodes, placeholders and rules, on the
-    /// magnetic stripe and the smart card, for the smart card's number, and through computed fields.
+    /// magnetic stripe, the smart card and the Wallet pass, for the smart card's number and the pass's photo and last day, and through
+    /// computed fields.
     public var usedFields: [DataField] {
         let index = FieldIndex.index(for: data.fields)
         var used = Set<Int>()
@@ -30,6 +32,10 @@ extension BadgeDesign {
         if let chip {
             use(in: chip.allWords)
             if let number = chip.numberField.flatMap(index.index(of:)) { used.insert(number) }
+        }
+        if let pass {
+            use(in: pass.allWords)
+            used.formUnion(pass.chosenFields.compactMap(index.index(of:)))
         }
         for layer in front.allLayers + (back?.allLayers ?? []) {
             use(in: layer.content.words ?? "")
@@ -41,7 +47,7 @@ extension BadgeDesign {
     }
 
     /// The design with a field renamed everywhere it's named: the field itself, and tokens in text, barcodes, the magnetic
-    /// stripe, the smart card and computed fields. Unchanged when the name is taken or can't be a field's.
+    /// stripe, the smart card, the Wallet pass and computed fields. Unchanged when the name is taken or can't be a field's.
     public func renamingField(_ id: FieldID, to name: String) -> BadgeDesign {
         let name = name.trimmed
         guard let place = data.fields.firstIndex(where: { $0.id == id }), FieldTokens.isValidName(name) else { return self }
@@ -63,11 +69,12 @@ extension BadgeDesign {
             design.stripe = stripe
         }
         design.chip?.editEachWords { FieldTokens.renaming(old, to: name, in: $0) }
+        design.pass?.editEachWords { FieldTokens.renaming(old, to: name, in: $0) }
         return design
     }
 
-    /// The design with a field taken away, its values and pictures with it. Placeholders, rules and the smart card's number let
-    /// go of it; tokens naming it stay as they were typed. A date counted from it stays empty until it's given another field,
+    /// The design with a field taken away, its values and pictures with it. Placeholders, rules, the smart card's number and the
+    /// Wallet pass's photo and last day let go of it; tokens naming it stay as they were typed. A date counted from it stays empty until it's given another field,
     /// rather than being counted from the day of printing.
     ///
     /// A linked file's column for it is no longer read. When rows find their records by the field, or no other column is
@@ -95,6 +102,7 @@ extension BadgeDesign {
             layer.rule = rule.isEmpty ? nil : rule
         }
         design.stopKeepingChipNumber(in: id)
+        design.pass?.letGo(of: id)
         return design
     }
 
@@ -123,10 +131,10 @@ extension BadgeDesign {
     }
 }
 
-/// Merges layers, the magnetic stripe and the smart card with one record.
+/// Merges layers, the magnetic stripe, the smart card and the Wallet pass with one record.
 struct RecordMerger {
     let record: BadgeRecord
-    /// The values as text shows them, and as barcodes, the stripe and the smart card hold them.
+    /// The values as text shows them, and as barcodes, the stripe, the smart card and a pass's code hold them.
     let text: RecordReader
     let code: RecordReader
 

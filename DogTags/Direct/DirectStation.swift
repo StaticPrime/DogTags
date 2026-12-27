@@ -388,8 +388,9 @@ extension BadgeDesign {
     nonisolated var printsChipNumber: Bool {
         guard let field = chipNumberField else { return false }
         var design = self
-        // What's on the chip itself is written while the card's at the reader.
+        // What's on the chip itself is written while the card's at the reader, and a Wallet pass is no part of the card.
         design.chip = nil
+        design.pass = nil
         return design.usedFields.contains { $0.id == field.id }
     }
 }
