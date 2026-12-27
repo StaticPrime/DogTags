@@ -40,7 +40,7 @@ extension WalletPass {
         }
         // A ghost image is a smaller copy of the photo.
         pass.photoField = photos.max { $0.area < $1.area }?.layer.placeholder?.field
-        pass.code = layers.lazy.compactMap(\.layer.barcode).first { !$0.value.trimmed.isEmpty }.map(code)
+        pass.code = layers.lazy.compactMap(\.layer.barcode).filter { !$0.value.trimmed.isEmpty }.compactMap(code).first
         pass.logo = logo(from: layers, card: design.size)
         (pass.background, pass.ink, pass.labelInk) = colors(of: design, layers: layers)
         return pass
@@ -61,13 +61,16 @@ extension WalletPass {
         }
     }
 
-    /// The badge's own code, as the kind nearest to it that Wallet draws. One that's signed stays signed.
-    private static func code(_ barcode: BarcodeContent) -> WalletCode {
-        let kind: WalletCode.Kind = switch barcode.symbology {
-        case .qr, .dataMatrix: .qr
-        case .aztec: .aztec
-        case .pdf417: .pdf417
-        case .code128, .code39, .code93, .codabar, .interleaved2of5, .ean13, .ean8, .upcA, .upcE: .code128
+    /// The badge's own code, as the kind nearest to it that Wallet draws. One that's signed stays signed. Nil for the codes on products: their last
+    /// digit is worked out when it isn't typed, so another kind with the same words could scan as something else than the card.
+    private static func code(_ barcode: BarcodeContent) -> WalletCode? {
+        let kind: WalletCode.Kind
+        switch barcode.symbology {
+        case .qr, .dataMatrix: kind = .qr
+        case .aztec: kind = .aztec
+        case .pdf417: kind = .pdf417
+        case .code128, .code39, .code93, .codabar, .interleaved2of5: kind = .code128
+        case .ean13, .ean8, .upcA, .upcE: return nil
         }
         return WalletCode(kind: kind, words: barcode.value, showsWords: barcode.showsText && barcode.symbology.canShowText, signing: barcode.signing)
     }
