@@ -71,11 +71,13 @@ struct PreviewFile {
     }
 
     /// Whether some JSON has no more values, and goes no deeper, than a design needs. Each value takes far longer to make sense of than to
-    /// pass over here, so a file full of them could keep Finder waiting.
+    /// pass over here, so a file full of them could keep Finder waiting. Only what's written a byte to a letter can be gone through like this,
+    /// as DogTags writes it. In JSON of two or four bytes to a letter there's always a zero, and in no other.
     static func isModest(_ json: Data) -> Bool {
         json.withUnsafeBytes { bytes in
             var values = 0, depth = 0, isInString = false, isEscaped = false
             for byte in bytes {
+                if byte == 0 { return false }
                 if isInString {
                     if isEscaped {
                         isEscaped = false

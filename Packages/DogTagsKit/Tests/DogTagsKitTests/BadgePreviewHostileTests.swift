@@ -79,6 +79,18 @@ struct BadgePreviewHostileTests {
         }
     }
 
+    /// JSON can be written with two or four bytes to a letter, and then a letter in a string can hold the byte of a quote. Counted byte by byte,
+    /// everything after it would be in a string, and none of it a value.
+    @Test func aDesignInOtherLettersIsNotTakenApart() throws {
+        let hidden = "{\"formatVersion\":6,\"a\":\"\u{2200}\",\"front\":{\"layers\":[\(String(repeating: "0,", count: PreviewLimits.designValues * 2))0]}}"
+        for encoding in [String.Encoding.utf16LittleEndian, .utf16BigEndian, .utf16, .utf32LittleEndian, .utf32BigEndian] {
+            let json = try #require(hidden.data(using: encoding))
+            #expect(json.count <= PreviewLimits.designSize)
+            #expect(!PreviewFile.isModest(json))
+            #expect(PreviewFile(try FormatTestFile.archive([("badge.json", json)])) == nil)
+        }
+    }
+
     @Test func namesOfNothingButSlashesTakeNoTime() throws {
         let long = String(repeating: "/", count: 65_000)
         #expect(ZipReader.normalized(long + "a/b") == "a/b" && ZipReader.normalized(long).isEmpty && ZipReader.normalized("\\\\a\\b") == "a/b")
