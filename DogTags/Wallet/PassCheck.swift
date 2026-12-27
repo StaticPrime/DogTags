@@ -55,7 +55,30 @@ enum PassCheck {
     static func wait(_ seconds: Double = 30, until condition: () -> Bool) async -> Bool { await FieldsCheck.wait(seconds, until: condition) }
     static func caught(_ work: () async throws -> Void) async -> (any Error)? { await ChipsCheck.caught(work) }
     static func fields(in sheet: NSWindow?) -> [NSTextField] { ChipsCheck.fields(in: sheet) }
-    static func words(in sheet: NSWindow?) -> String { ControlDriver.words(in: sheet?.contentView) }
+    /// Everything that's read out in a sheet. A list gives its rows by themselves.
+    static func words(in sheet: NSWindow?) -> String {
+        let rows = Support.views(NSTableView.self, in: sheet?.contentView).flatMap { list in (0..<list.numberOfRows).compactMap { list.rowView(atRow: $0, makeIfNecessary: false) } }
+        return ([sheet?.contentView] + rows.flatMap(\.subviews)).map { ControlDriver.words(in: $0) }.joined(separator: "\n")
+    }
+    /// The same, once it's the same twice: a list's rows come a moment after it.
+    static func settledWords(in sheet: NSWindow?) async -> String {
+        var before = ""
+        for _ in 0..<50 {
+            let words = words(in: sheet)
+            if words == before, !words.isEmpty { break }
+            before = words
+            try? await Task.sleep(for: .milliseconds(150))
+        }
+        return before
+    }
+    /// Chooses from the menu with this name, as `ControlDriver` does. Just after a change, a menu takes a moment to open again.
+    static func choose(_ path: [String], from menu: String, in sheet: NSWindow?) async -> [String]? {
+        for _ in 0..<10 {
+            if let control = ControlDriver.control(menu, in: sheet?.contentView), let offered = await ControlDriver.choose(path, from: control) { return offered }
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+        return nil
+    }
     static func has(_ control: String, in sheet: NSWindow?) -> Bool { ControlDriver.control(control, in: sheet?.contentView) != nil }
     @discardableResult static func press(_ name: String, in window: NSWindow?) async -> Bool { await ChipsCheck.press(name, in: window) }
     @discardableResult static func type(_ text: String, in sheet: NSWindow, field: Int) async -> Bool { await ChipsCheck.type(text, in: sheet, field: field) }
@@ -328,9 +351,9 @@ enum PassCheck {
         let new = WalletPassSheetModel(design: plain, shown: nil, assets: assets())
         check("a badge with no pass starts from what's on the card", new.original == nil && new.pass.organization == "Riverside Community Center" && new.entries.first?.words == "{Full Name}" && new.pass.code?.words == "{ID Number}", "\(new.pass)")
         check("for the first person, by name", new.personName == "Ana Silva" && new.shownPass.entries.first?.words == "Ana Silva" && new.actionName == "Set Up Wallet Pass")
-        let model = WalletPassSheetModel(design: design(), shown: design().data.records[1], assets: assets())
+        let design = design(), model = WalletPassSheetModel(design: design, shown: design.data.records[1], assets: assets())
         check("one that has a pass keeps it", model.pass == model.original && model.result == model.original && model.actionName == "Change Wallet Pass")
-        let design = design(), bo = WalletPassSheetModel(design: design, shown: design.data.records[1], assets: assets())
+        let bo = WalletPassSheetModel(design: design, shown: design.data.records[1], assets: assets())
         check("the person on the card is who it's for", bo.personName == "Bo Chen" && bo.face.lines[.main]?.first?.words == "Bo Chen" && bo.photoKey == nil && bo.photoNote?.contains("has no photo") == true, bo.photoNote ?? "nil")
 
         model.pass.organization = String(repeating: "a", count: 100_000)

@@ -220,6 +220,6 @@ struct PassExportFlow {
 
 extension UTType {
     /// A pass for Apple Wallet, and Apple's file with several.
-    static let dogTagsWalletPass = UTType(WalletPassFile.typeIdentifier) ?? UTType(filenameExtension: WalletPassFile.fileExtension) ?? .data
-    static let dogTagsWalletPasses = UTType(WalletPassBundle.typeIdentifier) ?? UTType(filenameExtension: WalletPassBundle.fileExtension) ?? .data
+    static let dogTagsWalletPass = UTType(WalletPassFile.typeIdentifier) ?? UTType(filenameExtension: WalletPassFile.fileExtension, conformingTo: .data) ?? .data
+    static let dogTagsWalletPasses = UTType(WalletPassBundle.typeIdentifier) ?? UTType(filenameExtension: WalletPassBundle.fileExtension, conformingTo: .data) ?? .data
 }

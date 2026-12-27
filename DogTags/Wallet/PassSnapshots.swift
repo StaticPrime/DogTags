@@ -141,9 +141,9 @@ enum PassSnapshots {
             signers[0].fail(WalletPassError.refused)
             Task { await flow.export([all[0]], of: run, as: .files) }
         case .problems:
-            let people = PassPeople(run), some = [["Cy Diaz", "Garden", "", "2028-06-30"], ["Di Evans", "Garden", "E-004", "2028-06-30"]], more = PassPeople(BadgeRun(design: PassCheck.design(some + some), assets: AssetStore()))
+            let people = PassPeople(run), some = PassCheck.design([["Cy Diaz", "Garden", "", "2028-06-30"], ["Di Evans", "Garden", "E-004", "2020-06-30"], ["Ed Moss", "Kitchen", "E-005", ""]]), more = PassPeople(BadgeRun(design: some, assets: AssetStore()))
             let first = (try? await people.troubles(of: all, progress: WorkProgress(total: 3))) ?? []
-            let second = (try? await more.troubles(of: PassCheck.design(some + some).data.records, progress: WorkProgress(total: 4))) ?? []
+            let second = (try? await more.troubles(of: some.data.records, progress: WorkProgress(total: 3))) ?? []
             Task { _ = await PassProblemsSheet.ask(on: window, people: first + second, total: 120) }
         case .oneProblem: Task { await flow.export([all[1]], of: run, as: .files) }
         case .stopped: Task { await PassExportFlow.stopped(WalletPassError.refused, written: 12, of: 240, in: URL(fileURLWithPath: "/Passes")).beginSheetModal(for: window) }

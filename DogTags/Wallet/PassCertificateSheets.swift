@@ -255,7 +255,7 @@ struct AddCertificateSheet: View {
                 Text("Type the password that was given to the file when it was saved.").fixedSize(horizontal: false, vertical: true)
                 HStack(alignment: .firstTextBaseline) {
                     Text("Password:").accessibilityHidden(true)
-                    SecureField("Password", text: $model.password).labelsHidden().textFieldStyle(.roundedBorder).focused($isTyping).disabled(model.isBusy)
+                    SecureField("Password", text: $model.password).labelsHidden().accessibilityLabel("Password").textFieldStyle(.roundedBorder).focused($isTyping).disabled(model.isBusy)
                 }
             }
             if let problem = model.problem { PhotoProblemText(message: problem) }
@@ -334,11 +334,12 @@ struct CertificateHelpSheet: View {
             HStack {
                 Spacer()
                 Button("OK", action: close).keyboardShortcut(.defaultAction)
+                    // Escape closes it too.
+                    .background { Button("OK", action: close).keyboardShortcut(.cancelAction).focusable(false).opacity(0).accessibilityHidden(true) }
             }
             .padding(EdgeInsets(top: 12, leading: 20, bottom: 20, trailing: 20))
         }
         .frame(width: 520, height: height)
-        .onExitCommand(perform: close)
     }
 
     /// `start` is what it's about, in bold.

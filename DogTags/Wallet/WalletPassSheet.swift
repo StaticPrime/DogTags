@@ -76,18 +76,18 @@ struct WalletPassSheet: View {
             Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 8, verticalSpacing: 8) {
                 row("From:") {
                     VStack(alignment: .leading, spacing: 4) {
-                        TextField("From", text: $model.pass.organization, prompt: Text("Your organization’s name")).labelsHidden().focused($isNaming)
+                        TextField("From", text: $model.pass.organization, prompt: Text("Your organization’s name")).labelsHidden().accessibilityLabel("From").focused($isNaming)
                             .help("Who gives the pass out. A phone shows it with the pass, and on its lock screen.")
                         // The card doesn't always say, and nobody would know that it's wanted.
                         if model.pass.organization.isBlank { FieldNote("Type your organization’s name. No pass can be made without it.", isProblem: true) }
                     }
                 }
                 row("What it is:") {
-                    TextField("What it is", text: $model.pass.summary, prompt: Text("Staff badge")).labelsHidden()
+                    TextField("What it is", text: $model.pass.summary, prompt: Text("Staff badge")).labelsHidden().accessibilityLabel("What it is")
                         .help("In a few words, which a phone reads out to somebody who can’t see it")
                 }
                 row("Title:") {
-                    TextField("Title", text: $model.pass.title, prompt: Text("Beside the logo")).labelsHidden()
+                    TextField("Title", text: $model.pass.title, prompt: Text("Beside the logo")).labelsHidden().accessibilityLabel("Title")
                 }
                 row("Logo:") { logo }
                 row("Photo:") {
@@ -288,7 +288,7 @@ private struct PassLineRow: View {
                 .labelsHidden()
                 .frame(width: 116)
                 TextField("What \(name) is called", text: Binding(get: { model.entry(id)?.label ?? "" }, set: { new in model.change(id) { $0.label = new } }), prompt: Text("In small letters"))
-                    .labelsHidden().textFieldStyle(.roundedBorder).frame(minWidth: 80)
+                    .labelsHidden().accessibilityLabel("What \(name) is called").textFieldStyle(.roundedBorder).frame(minWidth: 80)
                 Menu {
                     Button("Move Up") { model.move(id, by: -1) }.disabled(!model.canMove(id, by: -1))
                     Button("Move Down") { model.move(id, by: 1) }.disabled(!model.canMove(id, by: 1))

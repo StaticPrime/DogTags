@@ -67,7 +67,7 @@ extension WalletPassError: LocalizedError {
 /// The `.pkpass` files Apple Wallet opens.
 public enum WalletPassFile {
     public static let fileExtension = "pkpass"
-    public static let typeIdentifier = "com.apple.pkpass"
+    public static let typeIdentifier = "com.apple.pkpass-data"
 
     /// One person's pass, signed. The same person, badge and day make the same pass, all but the signature, and Wallet puts it in the place of the
     /// one with the same record and pass type that it had.
@@ -264,7 +264,7 @@ extension RGBAColor {
 /// Several passes in one file (`.pkpasses`), which an iPhone adds all at once: for one person's, or to hand out from one phone.
 public enum WalletPassBundle {
     public static let fileExtension = "pkpasses"
-    public static let typeIdentifier = "com.apple.pkpasses"
+    public static let typeIdentifier = "com.apple.pkpasses-data"
     /// The most Apple says go in one, by their number and by the size of them all in bytes.
     public static let mostPasses = 10
     public static let mostBytes = 150_000_000

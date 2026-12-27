@@ -3,6 +3,7 @@ import CryptoKit
 import Foundation
 import ImageIO
 import Testing
+import UniformTypeIdentifiers
 @testable import DogTagsKit
 
 /// The files passes are.
@@ -26,6 +27,14 @@ struct WalletPassFileTests {
         guard let file, let source = CGImageSourceCreateWithData(file as CFData, nil), CGImageSourceGetType(source) as String? == "public.png",
               let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else { return [] }
         return [image.width, image.height]
+    }
+
+    /// macOS has two types for a pass: a folder that's one before it's packed, and the file.
+    @Test(arguments: [(WalletPassFile.typeIdentifier, WalletPassFile.fileExtension), (WalletPassBundle.typeIdentifier, WalletPassBundle.fileExtension)])
+    func macOSKnowsTheFilesAsFiles(identifier: String, fileExtension: String) throws {
+        let type = try #require(UTType(identifier))
+        #expect(type.preferredFilenameExtension == fileExtension)
+        #expect(type.conforms(to: .data) && !type.conforms(to: .directory))
     }
 
     // MARK: The whole of one

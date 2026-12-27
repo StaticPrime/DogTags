@@ -167,6 +167,7 @@ struct PassProblemsSheet: View {
     private var advice: String {
         if possible == 0 { return "Show a record to put it right." }
         if report.impossible == report.troubled { return "Show a record to put it right, or export the others’ passes." }
+        if report.impossible == 0 { return "Show a record to put it right, or export \(report.count == 1 ? "the pass as it is" : "the passes as they are")." }
         return "Show a record to put it right. Whoever can’t have a pass is left out either way."
     }
 
@@ -177,16 +178,11 @@ struct PassProblemsSheet: View {
                 Text(advice).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             List(selection: $selection) {
-                ForEach(groups, id: \.title) { group in
-                    Section(groups.count > 1 ? group.title : "") {
-                        ForEach(group.people) { person in
-                            VStack(alignment: .leading, spacing: 2) {
-                                ForEach(person.messages, id: \.self) { Text($0).fixedSize(horizontal: false, vertical: true) }
-                            }
-                            .padding(.vertical, 2)
-                            .accessibilityElement(children: .combine)
-                        }
-                    }
+                // With one kind of trouble, the heading above has said which.
+                if groups.count > 1 {
+                    ForEach(groups, id: \.title) { group in Section(group.title) { rows(group.people) } }
+                } else {
+                    rows(groups.first?.people ?? [])
                 }
             }
             .listStyle(.bordered(alternatesRowBackgrounds: true))
@@ -204,6 +200,16 @@ struct PassProblemsSheet: View {
         }
         .padding(20)
         .frame(width: 500)
+    }
+
+    private func rows(_ people: [PersonProblems]) -> some View {
+        ForEach(people) { person in
+            VStack(alignment: .leading, spacing: 2) {
+                ForEach(person.messages, id: \.self) { Text($0).fixedSize(horizontal: false, vertical: true) }
+            }
+            .padding(.vertical, 2)
+            .accessibilityElement(children: .combine)
+        }
     }
 
     private func passes(_ count: Int) -> String { count == 1 ? "the 1 pass" : "the \(count.formatted()) passes" }
