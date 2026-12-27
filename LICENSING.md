@@ -31,6 +31,9 @@ and Sjaak Smetsers, who put it in the public domain.
 
 SQLite files are read with the copy of SQLite that comes with macOS. DogTags doesn't include it.
 
+How MIFARE DESFire cards are spoken to was learned from libfreefare and the Proxmark3 client, and nothing in them was copied. One test
+compares what DogTags says to a card with commands that libfreefare made.
+
 ## PuggleSoft's own
 
 These parts come from DogTags' sibling apps. PuggleSoft wrote them, and they're released under the same license as the
