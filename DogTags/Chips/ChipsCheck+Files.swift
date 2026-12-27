@@ -423,5 +423,36 @@ extension ChipsCheck {
         check("the same words go over themselves", all(encoding != nil, trouble == nil, await words(same) == "Riverside"), "\(String(describing: trouble))")
         for key in keys.keys { try? await keys.delete(key.id) }
     }
+
+    /// The same cards where less is known of them, as with people who have fewer files than others.
+    static func checkCardsByWords() async {
+        let keys = SectorKeys.shared, room = DataField(name: "Room")
+        var design = await fileBench(keys)
+        design.chip?.numberField = nil
+        if let other = try? await keys.add(wrongKey, named: "Doors: Other") { design.chip?.files[0].writeKey = .kept(other.id, name: other.name) }
+        func hidden(_ last: UInt8) -> CheckCard { CheckCard(SimulatedDESFire(.ev2, number: Data([4, 0xCE, 0, 0, 0, 0, last]), givesRandomNumbers: true)) }
+        func words(_ card: CheckCard, _ file: Int = 1) async -> String? { await card.words(inFile: file, of: doors, with: readKey.bytes) }
+
+        // Only the first has a room, so nobody else's card has the second file looked at.
+        var roomy = design
+        roomy.data.fields.append(room)
+        roomy.data.records[0][room.id] = "Room 4"
+        if var second = roomy.chip?.files[0] {
+            (second.id, second.file, second.words) = (UUID(), 2, "{Room}")
+            roomy.chip?.files.append(second)
+        }
+        if let sitting = await Sitting(roomy), await sitting.start() {
+            let first = hidden(1)
+            check("a card with two files is written", all(await sitting.encode(first, for: 0), await words(first) == "E-001", await words(first, 2) == "Room 4"), sitting.state)
+            _ = await sitting.says("is empty")
+            await sitting.pressReturn()
+            _ = await sitting.isAt(1, .waiting)
+            sitting.desk.put(first)
+            check("it's known when the next person has only one of them", await sitting.says("This card has what was written for Ana Silva."), sitting.state)
+            check("and has what it had", await words(first) == "E-001", sitting.state)
+            sitting.end()
+        } else { check("a batch with two files begins", false) }
+        for key in keys.keys { try? await keys.delete(key.id) }
+    }
 }
 #endif

@@ -18,7 +18,12 @@ final class UnnumberedCards {
         return { held in
             // Nothing's lost where the same goes over it.
             guard words.contains(where: { held[$0.key, default: Data()] != $0.value }) else { return }
-            if let owner = others.first(where: { $0.value.allSatisfy { held[$0.key] == $0.value } }) { throw ChipEncodingError.holdsAnothers(owner.key) }
+            // Somebody can have more files than this person, and those weren't looked at.
+            let owner = others.first { _, theirs in
+                let seen = theirs.filter { words[$0.key] != nil }
+                return !seen.isEmpty && seen.allSatisfy { held[$0.key] == $0.value }
+            }
+            if let owner { throw ChipEncodingError.holdsAnothers(owner.key) }
         }
     }
 
