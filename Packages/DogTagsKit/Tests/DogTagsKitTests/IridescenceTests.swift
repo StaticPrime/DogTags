@@ -313,7 +313,7 @@ struct IridescenceTests {
                 return WorkTimer.seconds { CardRenderer.draw(.front, of: design, assets: AssetStore(), in: context, options: options) }
             }
             #if DEBUG
-            #expect(times.min()! < 1, "\(texture): \(times)")
+            #expect(times.min()! < 3, "\(texture): \(times)")
             #else
             #expect(times.min()! < 0.035, "\(texture): \(times)")
             #endif

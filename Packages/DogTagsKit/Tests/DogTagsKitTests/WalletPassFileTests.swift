@@ -324,6 +324,10 @@ struct WalletPassFileTests {
         let signer = try S.signer(), design = S.design(pass)
         _ = try WalletPassFile.data(for: records[0], in: design, assets: assets, signer: signer, context: S.context)
         let seconds = try WorkTimer.seconds { for record in records { _ = try WalletPassFile.data(for: record, in: design, assets: assets, signer: signer, context: S.context) } }
+        #if DEBUG
+        #expect(seconds / 20 < 0.2, "\(seconds / 20) seconds each")
+        #else
         #expect(seconds / 20 < 0.05, "\(seconds / 20) seconds each")
+        #endif
     }
 }

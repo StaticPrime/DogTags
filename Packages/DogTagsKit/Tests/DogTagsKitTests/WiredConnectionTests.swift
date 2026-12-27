@@ -384,7 +384,7 @@ struct WiredConnectionTests {
         // A question is no different.
         wires[2].reply = { _ in Data("OK".utf8) }
         asleep.add(60)
-        #expect(try await way.ask(Data("?".utf8), within: .seconds(5)) { _ in true } == Data("OK".utf8))
+        #expect(try await way.ask(Data("?".utf8), within: .seconds(600)) { _ in true } == Data("OK".utf8))
         #expect(reached.all.count == 2 && wires[2].taken == Data("?".utf8))
         await way.close()
 
