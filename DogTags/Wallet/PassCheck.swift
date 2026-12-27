@@ -397,6 +397,16 @@ enum PassCheck {
         check("there's an end to them", model.pass.entries.count == WalletPassSheetModel.mostEntries)
         check("empty ones aren't kept", model.result.entries.count == count + 2)
 
+        // A line that's empty for one person leaves its room to another, and theirs has none for it.
+        let roomy = WalletPassSheetModel(design: withoutPhotos([["Ana Silva", "", "E-001", "2028-06-30"], ["Bo Chen", "Kitchen", "E-002", "2028-06-30"]]) { pass, _ in
+            pass.entries += [WalletEntry(place: .bottom, label: "Site", words: "North"), WalletEntry(place: .bottom, label: "Floor", words: "Second")]
+        }, shown: nil, assets: assets())
+        await roomy.check()
+        let floor = roomy.pass.entries.last!
+        check("a line that others have no room for says so", roomy.shownPass.layout.left.isEmpty && roomy.problems(of: floor).first?.contains("no room for this on Bo Chen’s pass") == true, "\(roomy.problems(of: floor))")
+        roomy.change(floor.id) { $0.place = .back }
+        check("until it's put where there's room", roomy.problems(of: roomy.entry(floor.id)!).isEmpty)
+
         // The code.
         model.codeKind = nil
         check("the code can go", model.pass.code == nil && model.codeProblems.isEmpty && !model.offersSigning)

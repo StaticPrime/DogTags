@@ -39,6 +39,19 @@ nonisolated struct PassPeople: Sendable {
         return found
     }
 
+    /// The lines that there's no room for on somebody's pass, each with the first of them. A line that's empty for one person leaves its room to
+    /// the others, so it isn't the same for everybody. It's for work off the main thread.
+    @concurrent func firstWithoutRoom(of records: [BadgeRecord]) async throws -> [UUID: BadgeRecord] {
+        // There's never less room than with every line filled in.
+        guard let pass = design.pass, !pass.layout.left.isEmpty else { return [:] }
+        var found: [UUID: BadgeRecord] = [:]
+        for record in records {
+            try Task.checkCancellation()
+            for line in autoreleasepool(invoking: { self.pass(for: record).layout.left }) where found[line.id] == nil { found[line.id] = record }
+        }
+        return found
+    }
+
     /// The first of them whose code scanners may misread, for its kind. It's for work off the main thread.
     @concurrent func firstMisread(of records: [BadgeRecord]) async throws -> BadgeRecord? {
         guard let kind = design.pass?.code?.kind, kind == .aztec || kind == .pdf417 else { return nil }
