@@ -326,11 +326,12 @@ private extension JSONDecoder {
 }
 
 private extension BadgeDesign {
-    /// Points the picture layers using the ids in `renamed` at their new ids.
+    /// Points the picture layers, and the pass, using the ids in `renamed` at their new ids.
     mutating func renameAssets(_ renamed: [AssetID: AssetID]) {
         for side in sides {
             self[side].layers = self[side].layers.map { $0.renamingAssets(renamed) }
         }
+        if let logo = pass?.logo { pass?.logo = renamed[logo] ?? logo }
         for index in data.records.indices {
             for (field, picture) in data.records[index].pictures {
                 var picture = picture

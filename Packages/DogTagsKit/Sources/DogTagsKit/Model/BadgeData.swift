@@ -119,12 +119,14 @@ public struct RecordPicture: Hashable, Sendable {
     }
 }
 
-/// A spreadsheet or text file the records are refreshed from. The badge keeps only the file's name; how to reach the file
-/// is kept on this Mac, under `id`, so a badge sent to someone else says nothing about where the file was.
+/// A spreadsheet, text file or database the records are refreshed from. The badge keeps only its name; how to reach it (where the file is, or
+/// the database's address, who signs in and what's read) is kept on this Mac, under `id`, so a badge sent to someone else says nothing about it.
 public struct LinkedSource: Hashable, Sendable {
     public var id: UUID
-    /// "Staff.xlsx".
+    /// "Staff.xlsx", or for a database what's read and where: "staff in hr".
     public var fileName: String
+    /// The kind of database it is; nil for a file.
+    public var database: DatabaseKind?
     /// The sheet the records come from, in a file with more than one.
     public var sheetName: String?
     /// How a text file's characters are stored, when someone chose it; nil to work it out each time.
@@ -133,10 +135,11 @@ public struct LinkedSource: Hashable, Sendable {
     public var options: ImportOptions
     public var refreshed: Date?
 
-    public init(id: UUID = UUID(), fileName: String, sheetName: String? = nil, encoding: TableEncoding? = nil, options: ImportOptions,
-                refreshed: Date? = nil) {
+    public init(id: UUID = UUID(), fileName: String, database: DatabaseKind? = nil, sheetName: String? = nil, encoding: TableEncoding? = nil,
+                options: ImportOptions, refreshed: Date? = nil) {
         self.id = id
         self.fileName = fileName
+        self.database = database
         self.sheetName = sheetName
         self.encoding = encoding
         self.options = options
@@ -211,12 +214,12 @@ extension RecordPicture: Codable {
 }
 
 extension LinkedSource: Codable {
-    private enum CodingKeys: String, CodingKey { case id, fileName, sheetName, encoding, options, refreshed }
+    private enum CodingKeys: String, CodingKey { case id, fileName, database, sheetName, encoding, options, refreshed }
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         self.init(id: container.decode(.id, or: UUID()), fileName: try container.decode(String.self, forKey: .fileName),
-                  sheetName: container.decode(.sheetName, or: nil), encoding: container.decode(.encoding, or: nil),
+                  database: container.decode(.database, or: nil), sheetName: container.decode(.sheetName, or: nil), encoding: container.decode(.encoding, or: nil),
                   options: try container.decode(ImportOptions.self, forKey: .options), refreshed: container.decode(.refreshed, or: nil))
     }
 }

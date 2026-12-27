@@ -40,7 +40,7 @@ public actor SimulatedChip: ChipChannel {
         case .ntag215: .ntag215
         case .ntag216: .ntag216
         case .ultralight: .ultralight
-        case .classic1K, .classic4K, .other: nil
+        case .classic1K, .classic4K, .desfire, .other: nil
         }
         self.init(kind, chip: chip, number: number, reader: reader)
     }

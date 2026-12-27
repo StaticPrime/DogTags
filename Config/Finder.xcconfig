@@ -1,0 +1,7 @@
+// Signing for the two Finder extensions (Thumbnails.appex and Preview.appex) in debug builds: the same as the app's (see Debug.xcconfig), with
+// entitlements of their own. They're sandboxed, and only read the file Finder hands them.
+
+#include "Debug.xcconfig"
+
+CODE_SIGN_ENTITLEMENTS = Finder/Finder.entitlements
+PROVISIONING_PROFILE_SPECIFIER =

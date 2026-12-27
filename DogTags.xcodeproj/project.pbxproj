@@ -11,6 +11,10 @@
 		DA0000000000000000000022 /* PuggleUpdate in Frameworks */ = {isa = PBXBuildFile; productRef = DA0000000000000000000021 /* PuggleUpdate */; };
 		DA0000000000000000000024 /* PuggleUpdate in Frameworks */ = {isa = PBXBuildFile; productRef = DA0000000000000000000023 /* PuggleUpdate */; };
 		DA0000000000000000000026 /* UpdateInstaller.xpc in Embed XPC Services */ = {isa = PBXBuildFile; fileRef = DA0000000000000000000017 /* UpdateInstaller.xpc */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		DA000000000000000000003B /* DogTagsKit in Frameworks */ = {isa = PBXBuildFile; productRef = DA000000000000000000003A /* DogTagsKit */; };
+		DA000000000000000000003C /* Thumbnails.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = DA0000000000000000000030 /* Thumbnails.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		DA000000000000000000005B /* DogTagsKit in Frameworks */ = {isa = PBXBuildFile; productRef = DA000000000000000000005A /* DogTagsKit */; };
+		DA000000000000000000005C /* Preview.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = DA0000000000000000000050 /* Preview.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -20,6 +24,20 @@
 			proxyType = 1;
 			remoteGlobalIDString = DA000000000000000000001A;
 			remoteInfo = UpdateInstaller;
+		};
+		DA000000000000000000003D /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = DA0000000000000000000001 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = DA0000000000000000000033;
+			remoteInfo = Thumbnails;
+		};
+		DA000000000000000000005D /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = DA0000000000000000000001 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = DA0000000000000000000053;
+			remoteInfo = Preview;
 		};
 /* End PBXContainerItemProxy section */
 
@@ -35,6 +53,18 @@
 			name = "Embed XPC Services";
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		DA0000000000000000000070 /* Embed Foundation Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				DA000000000000000000003C /* Thumbnails.appex in Embed Foundation Extensions */,
+				DA000000000000000000005C /* Preview.appex in Embed Foundation Extensions */,
+			);
+			name = "Embed Foundation Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
@@ -42,6 +72,9 @@
 		DA0000000000000000000015 /* Debug.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Debug.xcconfig; sourceTree = "<group>"; };
 		DA0000000000000000000017 /* UpdateInstaller.xpc */ = {isa = PBXFileReference; explicitFileType = "wrapper.xpc-service"; includeInIndex = 0; path = UpdateInstaller.xpc; sourceTree = BUILT_PRODUCTS_DIR; };
 		DA0000000000000000000029 /* UpdateInstaller.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = UpdateInstaller.xcconfig; sourceTree = "<group>"; };
+		DA0000000000000000000030 /* Thumbnails.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = Thumbnails.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		DA0000000000000000000050 /* Preview.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = Preview.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		DA0000000000000000000071 /* Finder.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Finder.xcconfig; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
@@ -58,6 +91,20 @@
 				Info.plist,
 			);
 			target = DA000000000000000000001A /* UpdateInstaller */;
+		};
+		DA0000000000000000000032 /* Exceptions for "Thumbnails" folder in "Thumbnails" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Info.plist,
+			);
+			target = DA0000000000000000000033 /* Thumbnails */;
+		};
+		DA0000000000000000000052 /* Exceptions for "Preview" folder in "Preview" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Info.plist,
+			);
+			target = DA0000000000000000000053 /* Preview */;
 		};
 /* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
 
@@ -76,6 +123,24 @@
 				DA0000000000000000000019 /* Exceptions for "UpdateInstaller" folder in "UpdateInstaller" target */,
 			);
 			path = UpdateInstaller;
+			sourceTree = "<group>";
+		};
+		DA0000000000000000000031 /* Thumbnails */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				DA0000000000000000000032 /* Exceptions for "Thumbnails" folder in "Thumbnails" target */,
+			);
+			name = Thumbnails;
+			path = Finder/Thumbnails;
+			sourceTree = "<group>";
+		};
+		DA0000000000000000000051 /* Preview */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				DA0000000000000000000052 /* Exceptions for "Preview" folder in "Preview" target */,
+			);
+			name = Preview;
+			path = Finder/Preview;
 			sourceTree = "<group>";
 		};
 /* End PBXFileSystemSynchronizedRootGroup section */
@@ -98,6 +163,22 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		DA0000000000000000000035 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				DA000000000000000000003B /* DogTagsKit in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		DA0000000000000000000055 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				DA000000000000000000005B /* DogTagsKit in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -106,6 +187,8 @@
 			children = (
 				DA0000000000000000000005 /* DogTags */,
 				DA0000000000000000000018 /* UpdateInstaller */,
+				DA0000000000000000000031 /* Thumbnails */,
+				DA0000000000000000000051 /* Preview */,
 				DA0000000000000000000014 /* Config */,
 				DA0000000000000000000003 /* Products */,
 			);
@@ -116,6 +199,8 @@
 			children = (
 				DA0000000000000000000004 /* DogTags.app */,
 				DA0000000000000000000017 /* UpdateInstaller.xpc */,
+				DA0000000000000000000030 /* Thumbnails.appex */,
+				DA0000000000000000000050 /* Preview.appex */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -125,6 +210,7 @@
 			children = (
 				DA0000000000000000000015 /* Debug.xcconfig */,
 				DA0000000000000000000029 /* UpdateInstaller.xcconfig */,
+				DA0000000000000000000071 /* Finder.xcconfig */,
 			);
 			path = Config;
 			sourceTree = "<group>";
@@ -140,11 +226,14 @@
 				DA0000000000000000000009 /* Frameworks */,
 				DA000000000000000000000A /* Resources */,
 				DA0000000000000000000025 /* Embed XPC Services */,
+				DA0000000000000000000070 /* Embed Foundation Extensions */,
 			);
 			buildRules = (
 			);
 			dependencies = (
 				DA0000000000000000000028 /* PBXTargetDependency */,
+				DA000000000000000000003E /* PBXTargetDependency */,
+				DA000000000000000000005E /* PBXTargetDependency */,
 			);
 			fileSystemSynchronizedGroups = (
 				DA0000000000000000000005 /* DogTags */,
@@ -181,6 +270,52 @@
 			productReference = DA0000000000000000000017 /* UpdateInstaller.xpc */;
 			productType = "com.apple.product-type.xpc-service";
 		};
+		DA0000000000000000000033 /* Thumbnails */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = DA0000000000000000000037 /* Build configuration list for PBXNativeTarget "Thumbnails" */;
+			buildPhases = (
+				DA0000000000000000000034 /* Sources */,
+				DA0000000000000000000035 /* Frameworks */,
+				DA0000000000000000000036 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				DA0000000000000000000031 /* Thumbnails */,
+			);
+			name = Thumbnails;
+			packageProductDependencies = (
+				DA000000000000000000003A /* DogTagsKit */,
+			);
+			productName = Thumbnails;
+			productReference = DA0000000000000000000030 /* Thumbnails.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
+		DA0000000000000000000053 /* Preview */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = DA0000000000000000000057 /* Build configuration list for PBXNativeTarget "Preview" */;
+			buildPhases = (
+				DA0000000000000000000054 /* Sources */,
+				DA0000000000000000000055 /* Frameworks */,
+				DA0000000000000000000056 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				DA0000000000000000000051 /* Preview */,
+			);
+			name = Preview;
+			packageProductDependencies = (
+				DA000000000000000000005A /* DogTagsKit */,
+			);
+			productName = Preview;
+			productReference = DA0000000000000000000050 /* Preview.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -195,6 +330,12 @@
 						CreatedOnToolsVersion = 27.2;
 					};
 					DA000000000000000000001A = {
+						CreatedOnToolsVersion = 27.2;
+					};
+					DA0000000000000000000033 = {
+						CreatedOnToolsVersion = 27.2;
+					};
+					DA0000000000000000000053 = {
 						CreatedOnToolsVersion = 27.2;
 					};
 				};
@@ -218,6 +359,8 @@
 			targets = (
 				DA0000000000000000000007 /* DogTags */,
 				DA000000000000000000001A /* UpdateInstaller */,
+				DA0000000000000000000033 /* Thumbnails */,
+				DA0000000000000000000053 /* Preview */,
 			);
 		};
 /* End PBXProject section */
@@ -231,6 +374,20 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		DA000000000000000000001D /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		DA0000000000000000000036 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		DA0000000000000000000056 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -254,6 +411,20 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		DA0000000000000000000034 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		DA0000000000000000000054 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
@@ -261,6 +432,16 @@
 			isa = PBXTargetDependency;
 			target = DA000000000000000000001A /* UpdateInstaller */;
 			targetProxy = DA0000000000000000000027 /* PBXContainerItemProxy */;
+		};
+		DA000000000000000000003E /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = DA0000000000000000000033 /* Thumbnails */;
+			targetProxy = DA000000000000000000003D /* PBXContainerItemProxy */;
+		};
+		DA000000000000000000005E /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = DA0000000000000000000053 /* Preview */;
+			targetProxy = DA000000000000000000005D /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
@@ -404,6 +585,102 @@
 			};
 			name = Release;
 		};
+		DA0000000000000000000038 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = DA0000000000000000000071 /* Finder.xcconfig */;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CURRENT_PROJECT_VERSION = 1;
+				ENABLE_HARDENED_RUNTIME = YES;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = Finder/Thumbnails/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+					"@executable_path/../../../../Frameworks",
+				);
+				MARKETING_VERSION = 1.0.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.pugglesoft.DogTags.Thumbnails;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_VERSION = 6.0;
+			};
+			name = Debug;
+		};
+		DA0000000000000000000039 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = Finder/Finder.entitlements;
+				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				ENABLE_HARDENED_RUNTIME = YES;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = Finder/Thumbnails/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+					"@executable_path/../../../../Frameworks",
+				);
+				MARKETING_VERSION = 1.0.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.pugglesoft.DogTags.Thumbnails;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_VERSION = 6.0;
+			};
+			name = Release;
+		};
+		DA0000000000000000000058 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = DA0000000000000000000071 /* Finder.xcconfig */;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CURRENT_PROJECT_VERSION = 1;
+				ENABLE_HARDENED_RUNTIME = YES;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = Finder/Preview/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+					"@executable_path/../../../../Frameworks",
+				);
+				MARKETING_VERSION = 1.0.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.pugglesoft.DogTags.Preview;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_VERSION = 6.0;
+			};
+			name = Debug;
+		};
+		DA0000000000000000000059 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = Finder/Finder.entitlements;
+				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				ENABLE_HARDENED_RUNTIME = YES;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = Finder/Preview/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+					"@executable_path/../../../../Frameworks",
+				);
+				MARKETING_VERSION = 1.0.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.pugglesoft.DogTags.Preview;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_VERSION = 6.0;
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -434,6 +711,24 @@
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
+		DA0000000000000000000037 /* Build configuration list for PBXNativeTarget "Thumbnails" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				DA0000000000000000000038 /* Debug */,
+				DA0000000000000000000039 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		DA0000000000000000000057 /* Build configuration list for PBXNativeTarget "Preview" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				DA0000000000000000000058 /* Debug */,
+				DA0000000000000000000059 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
 /* End XCConfigurationList section */
 
 /* Begin XCLocalSwiftPackageReference section */
@@ -455,6 +750,14 @@
 		DA0000000000000000000023 /* PuggleUpdate */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = PuggleUpdate;
+		};
+		DA000000000000000000003A /* DogTagsKit */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = DogTagsKit;
+		};
+		DA000000000000000000005A /* DogTagsKit */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = DogTagsKit;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

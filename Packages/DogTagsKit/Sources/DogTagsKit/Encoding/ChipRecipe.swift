@@ -12,25 +12,32 @@ public struct ChipRecipe: Hashable, Sendable {
     public var messages: [ChipMessage]
     /// What goes in the sectors of a MIFARE Classic card.
     public var sectors: [ChipSector]
+    /// What goes in the files of a MIFARE DESFire card.
+    public var files: [ChipFile]
 
-    public init(numberField: FieldID? = nil, numberFormat: ChipNumberFormat = .hex, messages: [ChipMessage] = [], sectors: [ChipSector] = []) {
+    public init(numberField: FieldID? = nil, numberFormat: ChipNumberFormat = .hex, messages: [ChipMessage] = [], sectors: [ChipSector] = [],
+                files: [ChipFile] = []) {
         self.numberField = numberField
         self.numberFormat = numberFormat
         self.messages = messages
         self.sectors = sectors
+        self.files = files
     }
 
     /// Everything it writes, a line each, to find fields in: tokens are on one line.
-    var allWords: String { (messages.map(\.words) + sectors.map(\.words)).joined(separator: "\n") }
+    var allWords: String { (messages.map(\.words) + sectors.map(\.words) + files.map(\.words)).joined(separator: "\n") }
 
-    /// Changes the words of every message and sector.
+    /// Changes the words of every message, sector and file.
     mutating func editEachWords(_ edit: (String) -> String) {
         for index in messages.indices { messages[index].words = edit(messages[index].words) }
         for index in sectors.indices { sectors[index].words = edit(sectors[index].words) }
+        for index in files.indices { files[index].words = edit(files[index].words) }
     }
 
     /// Whether there's nothing to read or write.
-    public var isEmpty: Bool { numberField == nil && messages.allSatisfy { $0.words.isEmpty } && sectors.allSatisfy { $0.words.isEmpty } }
+    public var isEmpty: Bool {
+        numberField == nil && messages.allSatisfy { $0.words.isEmpty } && sectors.allSatisfy { $0.words.isEmpty } && files.allSatisfy { $0.words.isEmpty }
+    }
 }
 
 /// How a chip's number is written down. Door systems and the readers people type with don't agree on one.
@@ -91,10 +98,43 @@ public struct ChipSector: Hashable, Identifiable, Sendable {
     }
 }
 
+/// Words in a file of their own on a MIFARE DESFire card, in an application only the organization's keys open.
+public struct ChipFile: Hashable, Identifiable, Sendable {
+    public typealias Key = ChipSector.Key
+
+    public var id: UUID
+    /// The application's number, 1 to 0xFFFFFF. Door systems call it the AID.
+    public var application: Int
+    /// The file's number in it, 0 to 31.
+    public var file: Int
+    public var words: String
+    /// The application's own key, which changes everything about it. Never the one new cards come with.
+    public var masterKey: Key
+    public var writeKey: Key
+    /// The key doors read it with; nil when any reader may.
+    public var readKey: Key?
+    /// Whether every card gets keys of its own, worked out from the ones above and the card's number (NXP's AN10922). The doors have to know.
+    public var hasOwnKeys: Bool
+
+    public init(id: UUID = UUID(), application: Int = 1, file: Int = 0, words: String = "", masterKey: Key = .factory, writeKey: Key = .factory,
+                readKey: Key? = nil, hasOwnKeys: Bool = false) {
+        self.id = id
+        self.application = application
+        self.file = file
+        self.words = words
+        self.masterKey = masterKey
+        self.writeKey = writeKey
+        self.readKey = readKey
+        self.hasOwnKeys = hasOwnKeys
+    }
+}
+
 /// What a chip is, as far as it tells.
 public enum ChipKind: Hashable, Sendable {
     case ntag213, ntag215, ntag216, ultralight
     case classic1K, classic4K
+    /// Any MIFARE DESFire that has AES keys (EV1 and later).
+    case desfire
     /// One DogTags can read the number of and nothing else, by its name when that's known.
     case other(String?)
 }
@@ -154,17 +194,19 @@ public protocol ChipChannel: Sendable {
 // MARK: Reading and writing
 
 extension ChipRecipe: Codable {
-    private enum CodingKeys: String, CodingKey { case numberField, numberFormat, messages, sectors }
+    private enum CodingKeys: String, CodingKey { case numberField, numberFormat, messages, sectors, files }
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         self.init(numberField: container.decode(.numberField, or: nil), numberFormat: container.decode(.numberFormat, or: .hex),
                   messages: Array(container.decodeLossyArray(.messages).prefix(Self.mostEntries)),
-                  sectors: Array(container.decodeLossyArray(.sectors).prefix(Self.mostEntries)))
+                  sectors: Array(container.decodeLossyArray(.sectors).prefix(Self.mostEntries)),
+                  files: Array(container.decodeLossyArray(.files).prefix(Self.mostEntries)))
         // They're found by their ids, so ones that share one (in a damaged file) each get their own.
         var seen = Set<UUID>()
         for index in messages.indices where !seen.insert(messages[index].id).inserted { messages[index].id = UUID() }
         for index in sectors.indices where !seen.insert(sectors[index].id).inserted { sectors[index].id = UUID() }
+        for index in files.indices where !seen.insert(files[index].id).inserted { files[index].id = UUID() }
     }
 
     /// The most messages, or sectors, read from a file: more than any card has room for.
@@ -176,6 +218,7 @@ extension ChipRecipe: Codable {
         try container.encode(numberFormat, forKey: .numberFormat)
         if !messages.isEmpty { try container.encode(messages, forKey: .messages) }
         if !sectors.isEmpty { try container.encode(sectors, forKey: .sectors) }
+        if !files.isEmpty { try container.encode(files, forKey: .files) }
     }
 }
 
@@ -213,5 +256,42 @@ extension ChipSector: Codable {
             try container.encode(name, forKey: .keyName)
         }
         if isKeyB { try container.encode(isKeyB, forKey: .isKeyB) }
+    }
+}
+
+extension ChipFile: Codable {
+    private enum CodingKeys: String, CodingKey {
+        case id, application, file, words, masterKey, masterKeyName, writeKey, writeKeyName, readKey, readKeyName, hasOwnKeys
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        // A key that can't be read is one that's missing, and not the one everybody knows.
+        func key(_ id: CodingKeys, _ name: CodingKeys) -> Key? {
+            container.contains(id) ? .kept(container.decode(id, or: UUID()), name: container.decode(name, or: "")) : nil
+        }
+        // Words whose place can't be read aren't put somewhere else.
+        self.init(id: container.decode(.id, or: UUID()), application: try container.decode(Int.self, forKey: .application),
+                  file: try container.decode(Int.self, forKey: .file), words: container.decode(.words, or: ""),
+                  masterKey: key(.masterKey, .masterKeyName) ?? .factory, writeKey: key(.writeKey, .writeKeyName) ?? .factory,
+                  readKey: key(.readKey, .readKeyName), hasOwnKeys: container.decode(.hasOwnKeys, or: false))
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(id, forKey: .id)
+        try container.encode(application, forKey: .application)
+        try container.encode(file, forKey: .file)
+        try container.encode(words, forKey: .words)
+        for (key, id, name) in [(masterKey, CodingKeys.masterKey, CodingKeys.masterKeyName), (writeKey, .writeKey, .writeKeyName)] {
+            guard case let .kept(kept, title) = key else { continue }
+            try container.encode(kept, forKey: id)
+            try container.encode(title, forKey: name)
+        }
+        if case let .kept(kept, title) = readKey {
+            try container.encode(kept, forKey: .readKey)
+            try container.encode(title, forKey: .readKeyName)
+        }
+        if hasOwnKeys { try container.encode(hasOwnKeys, forKey: .hasOwnKeys) }
     }
 }

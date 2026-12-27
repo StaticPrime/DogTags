@@ -74,6 +74,10 @@ import DogTagsKit
     func dtEditStripe(_ sender: Any?)
     /// What's read from the card's chip and written to it.
     func dtEditChip(_ sender: Any?)
+    /// What's on the pass people keep in Apple Wallet.
+    func dtEditPass(_ sender: Any?)
+    /// Saves people's passes as files.
+    func dtExportPasses(_ sender: Any?)
     /// Reads and writes people's cards on a card reader.
     func dtEncodeChips(_ sender: Any?)
     // Data
@@ -88,6 +92,8 @@ import DogTagsKit
     func dtImportRecords(_ sender: Any?)
     func dtExportRecords(_ sender: Any?)
     func dtLinkFile(_ sender: Any?)
+    /// Brings records in from a database, once or to refresh from.
+    func dtLinkDatabase(_ sender: Any?)
     func dtRefreshLinkedFile(_ sender: Any?)
     func dtUnlinkFile(_ sender: Any?)
     func dtMatchPhotos(_ sender: Any?)
@@ -208,6 +214,7 @@ enum MenuBuilder {
         menu.addItem(.separator())
         menu.addItem(item("Export as PDF…", #selector(BadgeCommands.dtExportPDF(_:)), "e", [.command, .option]))
         menu.addItem(item("Export as PNG…", #selector(BadgeCommands.dtExportPNG(_:))))
+        menu.addItem(item("Export Wallet Passes…", #selector(BadgeCommands.dtExportPasses(_:))))
         menu.addItem(.separator())
         menu.addItem(item("Print Badges…", #selector(NSDocument.printDocument(_:)), "p"))
         menu.addItem(item("Print on Sheets…", #selector(BadgeCommands.dtPrintSheets(_:)), "p", [.command, .option]))
@@ -388,6 +395,7 @@ enum MenuBuilder {
         menu.addItem(submenu(zones))
         menu.addItem(item("Magnetic Stripe…", #selector(BadgeCommands.dtEditStripe(_:))))
         menu.addItem(item("Smart Card…", #selector(BadgeCommands.dtEditChip(_:))))
+        menu.addItem(item("Wallet Pass…", #selector(BadgeCommands.dtEditPass(_:))))
         return menu
     }
 
@@ -406,8 +414,9 @@ enum MenuBuilder {
         menu.addItem(item("Import Records…", #selector(BadgeCommands.dtImportRecords(_:)), "i", [.command, .control]))
         menu.addItem(item("Export Records…", #selector(BadgeCommands.dtExportRecords(_:))))
         menu.addItem(item("Link to File…", #selector(BadgeCommands.dtLinkFile(_:))))
-        menu.addItem(item("Refresh from Linked File", #selector(BadgeCommands.dtRefreshLinkedFile(_:)), "r", [.command, .option]))
-        menu.addItem(item("Unlink File", #selector(BadgeCommands.dtUnlinkFile(_:))))
+        menu.addItem(item("Link to Database…", #selector(BadgeCommands.dtLinkDatabase(_:))))
+        menu.addItem(item("Refresh Records", #selector(BadgeCommands.dtRefreshLinkedFile(_:)), "r", [.command, .option]))
+        menu.addItem(item("Unlink Records", #selector(BadgeCommands.dtUnlinkFile(_:))))
         menu.addItem(.separator())
         menu.addItem(item("Match Photos…", #selector(BadgeCommands.dtMatchPhotos(_:))))
         menu.addItem(item("Take Photo…", #selector(BadgeCommands.dtTakePhoto(_:))))

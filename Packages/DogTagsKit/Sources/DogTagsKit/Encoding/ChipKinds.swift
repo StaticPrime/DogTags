@@ -10,6 +10,7 @@ extension ChipKind {
         case .ultralight: "MIFARE Ultralight"
         case .classic1K: "MIFARE Classic 1K"
         case .classic4K: "MIFARE Classic 4K"
+        case .desfire: "MIFARE DESFire"
         case let .other(name): name ?? "Another kind of card"
         }
     }
@@ -26,7 +27,7 @@ extension ChipKind {
         case .ntag215: ChipMessageArea.room(in: PagedChip.ntag215.messageBytes)
         case .ntag216: ChipMessageArea.room(in: PagedChip.ntag216.messageBytes)
         case .ultralight: ChipMessageArea.room(in: PagedChip.ultralight.messageBytes)
-        case .classic1K, .classic4K, .other: 0
+        case .classic1K, .classic4K, .desfire, .other: 0
         }
     }
 
