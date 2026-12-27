@@ -215,10 +215,12 @@ final class DatabaseConnections {
         return (connection, problem)
     }
 
-    /// Notes that a connection has just been used, and where a file has been moved to. One that has been forgotten meanwhile stays forgotten.
+    /// Notes that a connection has just been used, and where a file has been moved to. One that has been forgotten meanwhile stays forgotten, and
+    /// a server is reached the way somebody has chosen meanwhile.
     func wasUsed(_ id: UUID, at place: DatabasePlace) {
         guard var connection = connection(id) else { return }
-        (connection.place, connection.used) = (place, Date())
+        if case .file = place { connection.place = place }
+        connection.used = Date()
         put(connection)
     }
 

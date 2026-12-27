@@ -311,6 +311,11 @@ enum DatabaseCheck {
         (safer.security, safer.host) = (.unchecked, "DB.Example.com")
         let (same, _) = await connections.remember(.server(safer), password: .same)
         check("the same database is the same connection, however it's encrypted", same.id == first.id && connections.connections.count == 1 && connections.connections[0].place == .server(safer))
+        // Somebody chose to have it checked while a refresh went on that began before.
+        _ = await connections.remember(.server(address), as: first.id, password: .same)
+        connections.wasUsed(first.id, at: .server(safer))
+        check("a refresh that began before doesn't put back how it was reached then", connections.connection(first.id)?.place == .server(address), "\(String(describing: connections.connection(first.id)?.place))")
+        _ = await connections.remember(.server(safer), as: first.id, password: .same)
         var other = address
         other.database = "people"
         let (second, _) = await connections.remember(.server(other), password: .ask)
