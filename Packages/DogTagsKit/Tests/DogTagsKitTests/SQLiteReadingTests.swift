@@ -1,4 +1,5 @@
 import Foundation
+import SQLite3
 import Testing
 @testable import DogTagsKit
 
@@ -128,6 +129,33 @@ import Testing
         }
         #expect(try Data(contentsOf: file) == before)
         #expect(try folder.names() == ["a.db"])
+    }
+
+    /// Queries put together at random: whatever the check lets through and SQLite takes for one only reads, gives columns, and is all there is.
+    @Test func whatTheCheckLetsThroughOnlyReads() async throws {
+        let folder = try SQLiteTestFolder()
+        var random = SeededRandom(UInt64(ProcessInfo.processInfo.environment["DOGTAGS_TEST_SEED"] ?? "") ?? 41), database: OpaquePointer?, taken = 0
+        #expect(sqlite3_open(try folder.make("a.db", "CREATE TABLE names (a, x);").path, &database) == SQLITE_OK)
+        defer { sqlite3_close(database) }
+        let pieces = ["1", "a", "x", "'", "''", "\"", "\"\"", "`", "[", "]", "]]", "\\", "\\'", "$", "$a(", "$a::b(", "@a", "@", ":a", ":", "#", "?", "?1", "x'1F'", "x'", "--", "/*", "*/", "\n", "\r", "\u{A0}", "\u{B}", "\u{C}", "é", ".", ",", "(", ")", "1.", ".5", "1e5", "1e", "0x1F", "0x",
+                      "1_0", "+", "-", "->", "->>", "*", "/", "|", "||", ";", "AS", "FROM names", "FROM", "names", "SELECT", "SELECT 1", "UNION", "ALL", "WITH a AS (", "DELETE FROM names", "RETURNING *", "UPDATE", "VALUES (1)", "REPLACE", "INTO", "CASE", "END", "IN", "NOT", "NULL", "WHERE 1", "LIMIT 1"]
+        let ends = ["", "; DELETE FROM names", "; DELETE FROM names --'", "; DELETE FROM names /*", "; PRAGMA user_version = 1 --]", " UNION DELETE FROM names", "; COMMIT"]
+        for round in 0..<40_000 {
+            func some(_ most: Int) -> String { (0..<Int.random(in: 0...most, using: &random)).map { _ in (pieces.randomElement(using: &random) ?? "") + (Bool.random(using: &random) ? " " : "") }.joined() }
+            let start = round.isMultiple(of: 5) ? "WITH q AS (SELECT 1) " : "", query = start + "SELECT " + some(5) + (ends.randomElement(using: &random) ?? "") + some(3)
+            guard let checked = try? DatabaseQueryCheck.check(query, for: .sqlite) else { continue }
+            var statement: OpaquePointer?, rest = ""
+            defer { sqlite3_finalize(statement) }
+            let isTaken = checked.withCString { text in
+                var end: UnsafePointer<CChar>?
+                defer { rest = end.map { String(cString: $0) } ?? "" }
+                return sqlite3_prepare_v2(database, text, -1, &statement, &end) == SQLITE_OK
+            }
+            guard isTaken else { continue }
+            taken += 1
+            #expect(sqlite3_stmt_readonly(statement) != 0 && sqlite3_column_count(statement) > 0 && rest.trimmed.isEmpty, "\(checked.debugDescription)")
+        }
+        #expect(taken > 100, "\(taken)")
     }
 
     @Test func aQueryAsDeepAsItGetsIsNoTrouble() async throws {
