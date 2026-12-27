@@ -26,7 +26,7 @@ enum PassCheck {
             Task {
                 if checks {
                     await counter.run([("certificates", checkCertificates), ("files", checkFiles), ("keychain", checkKeychain), ("people", checkPeople), ("face", checkFace), ("recipe", checkRecipe),
-                                       ("signing", checkSigning), ("sheet", checkSheet), ("small", checkSmallWindow), ("choosing", checkChoosing), ("adding", checkAdding), ("asking", checkAsking),
+                                       ("signing", checkSigning), ("sheet", checkSheet), ("small", checkSmallWindow), ("choosing", checkChoosing), ("adding", checkAdding), ("asking", checkAsking), ("contents", checkContents),
                                        ("export", checkExport), ("problems", checkProblems), ("refusals", checkRefusals), ("stopping", checkStopping), ("many", checkMany), ("untouched", checkUntouched)],
                                       only: defaults.string(forKey: "DTPassOnly"))
                 }
@@ -318,10 +318,8 @@ enum PassCheck {
         work.cancel()
         check("it stops when it's told to", await caught { _ = try await work.value } is CancellationError)
         // The names of the files.
-        let exporter = PassExporter(run: BadgeRun(design: Self.design(), assets: assets()), records: Self.design().data.records, signer: PassSigner(Signer(certificate().issuer)))
-        check("files are named after people, no two the same", exporter.files == ["Ana Silva.pkpass", "Bo Chen.pkpass", "Ana Silva 2.pkpass"] || exporter.files.isEmpty, "\(exporter.files)")
         let own = BadgeRun(design: Self.design(), assets: assets()), named = PassExporter(run: own, records: own.records(.all), signer: PassSigner(Signer(certificate().issuer)))
-        check("even two with one name", named.files == ["Ana Silva.pkpass", "Bo Chen.pkpass", "Ana Silva 2.pkpass"], "\(named.files)")
+        check("files are named after people, no two the same", named.files == ["Ana Silva.pkpass", "Bo Chen.pkpass", "Ana Silva 2.pkpass"], "\(named.files)")
     }
 
     // MARK: The picture

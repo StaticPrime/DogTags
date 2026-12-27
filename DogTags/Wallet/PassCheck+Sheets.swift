@@ -6,7 +6,11 @@ import DogTagsKit
 
 extension PassCheck {
     private static func opened(_ bench: FieldsCheck.Bench, _ control: String = "Add Line") async -> NSWindow? {
-        guard await wait(until: { has(control, in: bench.window.window?.attachedSheet) }) else { return nil }
+        // What's checked in it would be left out without a word.
+        guard await wait(until: { has(control, in: bench.window.window?.attachedSheet) }) else {
+            check("the Wallet Pass sheet opens", false, said(in: bench.window.window?.attachedSheet))
+            return nil
+        }
         return bench.window.window?.attachedSheet
     }
 
@@ -159,7 +163,7 @@ extension PassCheck {
                 chosen = await sheets.choose(on: window)
                 isOver = true
             }
-            _ = await wait { has("Use", in: window.attachedSheet) }
+            if await !wait(until: { has("Use", in: window.attachedSheet) }) { check("the sheet to choose one opens", false, said(in: window.attachedSheet)) }
             return window.attachedSheet
         }
         check("the Keychain isn't looked through before", store.readCount == 0)
@@ -241,7 +245,10 @@ extension PassCheck {
         /// Opens the sheet that asks for the picked file's password.
         func add() async -> NSWindow? {
             await press("Add from File…", in: sheet)
-            guard await wait(until: { sheet.attachedSheet.map { fields(in: $0).count == 1 } == true }) else { return nil }
+            guard await wait(until: { sheet.attachedSheet.map { fields(in: $0).count == 1 } == true }) else {
+                check("the sheet for a file's password opens", false, said(in: sheet.attachedSheet))
+                return nil
+            }
             return sheet.attachedSheet
         }
         guard let adding = await add() else { return check("a file's password is asked for", false) }
@@ -255,6 +262,7 @@ extension PassCheck {
         check("the right one says who it's for", await wait(until: { Self.words(in: adding).contains("pass.org.example.kept") }), Self.words(in: adding))
         check("and what becomes of it, before anything's kept", (try? store.certificates())?.isEmpty == true && Self.words(in: adding).contains("kept until DogTags quits"), Self.words(in: adding))
         check("the password isn't on screen any more", fields(in: adding).isEmpty)
+        check("and undo has nothing of it", adding.undoManager?.canUndo != true && window.undoManager?.canUndo != true && !bench.undo.canUndo, "\(adding.undoManager?.undoActionName ?? "nil")")
         enter(adding)
         check("then it's kept", await wait(until: { sheet.attachedSheet == nil }) && (try? store.certificates()) == [known])
         check("and chosen in the list", await wait(until: { Support.views(NSTableView.self, in: sheet.contentView).first?.selectedRow == 0 }))
