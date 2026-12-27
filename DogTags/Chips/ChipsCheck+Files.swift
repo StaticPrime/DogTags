@@ -224,9 +224,14 @@ extension ChipsCheck {
         await type("Doors: New", in: asking, field: 0)
         await press("Make a New Key", in: asking)
         check("a key is made and shown", await wait(until: { ControlDriver.words(in: asking.contentView).contains("DogTags never shows it again.") && fields(in: asking).count == 1 }), ControlDriver.outline(of: asking.contentView))
-        check("and has to be written down first", PrintBench.button("Add Key", in: asking)?.isEnabled == false)
+        /// Nil when there's no such button. The sheet's asked itself: one on another sheet isn't found among the app's windows.
+        func canAdd() -> Bool? {
+            let button = ControlDriver.control("Add Key", in: asking.contentView)?.object
+            return button?.responds(to: #selector(NSAccessibilityProtocol.isAccessibilityEnabled)) == true ? button?.value(forKey: "accessibilityEnabled") as? Bool : nil
+        }
+        check("and has to be written down first", canAdd() == false)
         await press("I’ve written it down", in: asking)
-        check("then it can be added", await wait(until: { PrintBench.button("Add Key", in: asking)?.isEnabled == true }))
+        check("then it can be added", await wait(until: { canAdd() == true }))
         FieldsCheck.post("\r", 36, in: asking)
         check("and the file has it", await wait(until: { sheet.attachedSheet == nil && ControlDriver.elements(in: sheet.contentView).contains { $0.name == "Key that reads file 1: Doors: New" } }), ControlDriver.outline(of: sheet.contentView))
         check("what the doors need is said", await wait(until: { ControlDriver.words(in: sheet.contentView).contains("key 2 reads it, encrypted.") }), ControlDriver.words(in: sheet.contentView))
