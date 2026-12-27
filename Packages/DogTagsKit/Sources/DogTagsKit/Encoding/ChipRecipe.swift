@@ -172,6 +172,35 @@ public enum ChipError: Error, Hashable, Sendable {
     case sectorsOverlap(Int)
     /// The recipe has messages and sectors, and no card takes both.
     case messagesAndSectors
+    /// The recipe has files, and messages or sectors.
+    case filesAndOthers
+    /// No card has an application or a file with that number.
+    case badFile(application: Int, file: Int)
+    case fileTooLong(file: Int, count: Int, most: Int)
+    /// Two of the recipe's entries go in one file.
+    case filesOverlap(application: Int, file: Int)
+    /// A file has the key everybody knows where only one of the organization's will do.
+    case needsKey(application: Int)
+    /// The recipe's files in an application don't agree on its own key, or on whether each card has keys of its own.
+    case keysDiffer(application: Int)
+    case tooManyKeys(application: Int)
+    /// The recipe has files, and the card isn't one that takes them.
+    case needsDESFire(ChipKind)
+    /// A key isn't the one the application on the card has.
+    case wrongFileKey(application: Int, ChipFile.Use)
+    /// The card has an application with that number that isn't set up as the recipe has it.
+    case otherApplication(Int)
+    case otherFile(application: Int, file: Int)
+    /// The files take more bytes than the card has left.
+    case noRoom(needed: Int, left: Int)
+    /// The card has no place for another application, or for a file in it.
+    case isFull
+    /// Whoever set up the card lets nobody make an application on it.
+    case isClosed
+    /// The card gives no number that its own keys could be worked out from.
+    case needsNumber
+    /// The card was given wrong keys, and has everybody wait.
+    case isWaiting
     /// The key doesn't open the sector.
     case wrongKey(sector: Int)
     /// The key isn't in this Mac's Keychain, by its name.
@@ -260,6 +289,9 @@ extension ChipSector: Codable {
 }
 
 extension ChipFile: Codable {
+    /// What a badge file has for a read key that nobody has chosen yet.
+    private static let notChosen = ""
+
     private enum CodingKeys: String, CodingKey {
         case id, application, file, words, masterKey, masterKeyName, writeKey, writeKeyName, readKey, readKeyName, hasOwnKeys
     }
@@ -270,11 +302,12 @@ extension ChipFile: Codable {
         func key(_ id: CodingKeys, _ name: CodingKeys) -> Key? {
             container.contains(id) ? .kept(container.decode(id, or: UUID()), name: container.decode(name, or: "")) : nil
         }
+        let isReadKeyOpen = (try? container.decode(String.self, forKey: .readKey)) == Self.notChosen
         // Words whose place can't be read aren't put somewhere else.
         self.init(id: container.decode(.id, or: UUID()), application: try container.decode(Int.self, forKey: .application),
                   file: try container.decode(Int.self, forKey: .file), words: container.decode(.words, or: ""),
                   masterKey: key(.masterKey, .masterKeyName) ?? .factory, writeKey: key(.writeKey, .writeKeyName) ?? .factory,
-                  readKey: key(.readKey, .readKeyName), hasOwnKeys: container.decode(.hasOwnKeys, or: false))
+                  readKey: isReadKeyOpen ? .factory : key(.readKey, .readKeyName), hasOwnKeys: container.decode(.hasOwnKeys, or: false))
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -288,9 +321,13 @@ extension ChipFile: Codable {
             try container.encode(kept, forKey: id)
             try container.encode(title, forKey: name)
         }
-        if case let .kept(kept, title) = readKey {
+        switch readKey {
+        case let .kept(kept, title):
             try container.encode(kept, forKey: .readKey)
             try container.encode(title, forKey: .readKeyName)
+        // Leaving it out would let anybody read the file.
+        case .factory: try container.encode(Self.notChosen, forKey: .readKey)
+        case nil: break
         }
         if hasOwnKeys { try container.encode(hasOwnKeys, forKey: .hasOwnKeys) }
     }

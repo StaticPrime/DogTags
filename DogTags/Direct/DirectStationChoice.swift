@@ -238,6 +238,7 @@ struct DirectStationRows: View {
 
     @ViewBuilder private var notes: some View {
         FieldNote("Each card goes to the reader in the printer, and prints once its chip is done. A card whose chip can’t be \(station.recipe.writes ? "written" : "read") isn’t printed on. Nobody has tried this on a real printer yet, so begin with one card.")
+        if station.recipe.writesFiles { FieldNote(ChipWords.untriedFiles) }
         if let field = station.people.numberField, let outlook = station.outlook, outlook.count > 0 {
             FieldNote("The chip’s number goes in “\(field.name)”, so there’s one card for each person."
                 + (outlook.numbered > 0 ? " It replaces what \(outlook.numbered.formatted()) of them already \(outlook.numbered == 1 ? "has" : "have") there." : "")

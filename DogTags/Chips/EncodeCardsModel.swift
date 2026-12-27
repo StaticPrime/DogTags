@@ -327,6 +327,9 @@ final class EncodeCardsModel {
         // The number of the card that was refused last for being somebody else's, and of the one that's this person's all the same.
         var refused: Data?, given: Data?
         var problem: EncodeProblem?, writesBlanks = false
+        // The card that's another than one before, and the one with somebody else's words that's this person's all the same, by their arrival: they
+        // don't say which they are. And whose words those are.
+        var another: Int?, taken: Int?, owner: (arrival: Int, index: Int)?
         while true {
             // What's wrong with the words is said before anybody reaches for a card.
             if let trouble = encoding.people.trouble(for: person.record) {
@@ -334,7 +337,11 @@ final class EncodeCardsModel {
             } else if let record = person.record, !writesBlanks, case let blanks = encoding.people.emptyFields(for: record), !blanks.isEmpty {
                 problem = EncodeWords.empty(blanks, for: person.name ?? "", leavesSomething: encoding.people.leavesSomething(for: record))
             } else if let reader {
-                if attached != reader.name { try await attach(reader) }
+                if attached != reader.name {
+                    try await attach(reader)
+                    // Each reader counts its own.
+                    (another, taken, owner) = (nil, nil, nil)
+                }
                 if reader.isUnreadable { problem = EncodeWords.unreadable } else if problem == EncodeWords.unreadable { problem = nil }
             } else {
                 attached = nil
@@ -345,7 +352,8 @@ final class EncodeCardsModel {
                     seen = there
                     show(.working)
                     do {
-                        let card = try await encoding.encode(person.record, on: reader, within: .seconds(2)) { reading, number in
+                        // Those were said of the card that was there, and of no other.
+                        let card = try await encoding.encode(person.record, on: reader, within: .seconds(2), isAnother: another == there, takesOver: taken == there) { reading, number in
                             // Another can be put down in its place as the button's pressed, and nobody's said anything about that one.
                             if let given, reading.number == given { return }
                             refused = reading.number
@@ -354,9 +362,15 @@ final class EncodeCardsModel {
                         // It was closed as the card was being written.
                         try Task.checkCancellation()
                         finish(index, with: card)
+                        if let owner, owner.arrival == there { people[owner.index].outcome = .givenAway(to: person.name ?? "") }
                         return try await afterwards(index, with: encoding)
                     } catch is CancellationError {
                         throw CancellationError()
+                    } catch ChipEncodingError.holdsAnothers(let record) {
+                        let place = people.firstIndex { $0.record?.id == record }
+                        owner = place.map { (there, $0) }
+                        problem = EncodeWords.problem(CardIsTaken(name: place.flatMap { people[$0].name }, isJustDone: true, isByWords: true), for: person.name)
+                        given = nil
                     } catch {
                         problem = EncodeWords.problem(error, for: person.name)
                         given = nil
@@ -385,7 +399,8 @@ final class EncodeCardsModel {
             case .act:
                 switch problem?.way {
                 case .writeAnyway: writesBlanks = true
-                case .giveCard: (given, seen) = (refused, nil)
+                case .giveCard: (given, taken, seen) = (refused, seen, nil)
+                case .isAnother: (another, seen) = (seen, nil)
                 case .tryAgain, .useCard: seen = nil
                 case nil: break
                 }

@@ -2,7 +2,8 @@ import Foundation
 
 extension ChipRecipe {
     /// Everything wrong with a person's recipe that can be told without a card, the fields in its words filled in: links no phone could
-    /// open, messages longer than any card takes, sectors that no card has, that are too long, or that share a block.
+    /// open, messages longer than any card takes, sectors and files that no card has, that are too long, or that share a place, and files without
+    /// the organization's own keys.
     public var problems: [ChipError] {
         var problems: [ChipError] = []
         let messages = messages.filter { !$0.isBlank }, sectors = sectors.filter { !$0.words.isEmpty }
@@ -26,6 +27,8 @@ extension ChipRecipe {
             if taken.isDisjoint(with: blocks) { taken.formUnion(blocks) } else { problems.append(.sectorsOverlap(sector.sector)) }
         }
         if !messages.isEmpty, !sectors.isEmpty { problems.append(.messagesAndSectors) }
+        problems += fileProblems
+        if files.contains(where: { !$0.words.isEmpty }), !messages.isEmpty || !sectors.isEmpty { problems.append(.filesAndOthers) }
         return problems
     }
 
@@ -39,6 +42,7 @@ extension ChipRecipe {
     /// only reads their number; none when something's wrong with it.
     public var kinds: [ChipKind] {
         guard problems.isEmpty else { return [] }
+        if files.contains(where: { !$0.words.isEmpty }) { return [.desfire] }
         let size = messageSize, highest = sectors.filter { !$0.words.isEmpty }.map(\.sector).max()
         return ChipKind.writable.filter { kind in
             if size > 0 { return size <= kind.room }
@@ -79,7 +83,7 @@ struct ChipPlan: Sendable {
         var range: Range<Int> { first..<first + bytes.count / ClassicSectors.blockSize }
     }
 
-    /// The key new cards come with.
+    /// The key new cards' sectors come with.
     static let factoryKey = [UInt8](repeating: 0xFF, count: 6)
 
     /// The messages as phones read them; empty when there are none.
@@ -87,13 +91,16 @@ struct ChipPlan: Sendable {
     let blocks: [Blocks]
     /// Where each entry of the badge's starts, counted from the card's first block, those with nothing to write for this person too.
     let places: Set<Int>
+    /// What goes in the applications of a MIFARE DESFire card, those with something in them for this person.
+    let files: [ChipFilePlan]
 
-    var isEmpty: Bool { message.isEmpty && blocks.isEmpty }
+    var isEmpty: Bool { message.isEmpty && blocks.isEmpty && files.isEmpty }
 
     init(_ recipe: ChipRecipe, key: (UUID) -> Data?) throws {
         if let problem = recipe.problems.first { throw problem }
         message = try ChipMessageFormat.bytes(recipe.messages)
         places = Set(recipe.sectors.filter { ClassicSectors.room(in: $0.sector, from: $0.block) != nil }.map { ClassicSectors.firstBlock(of: $0.sector) + $0.block })
+        files = try recipe.applications.filter { $0.files.contains { !$0.words.isEmpty } }.map { try ChipFilePlan($0, key: key) }
         blocks = try recipe.sectors.filter { !$0.words.isEmpty }.map { sector in
             var bytes = Array(sector.words.utf8)
             bytes += [UInt8](repeating: 0, count: sector.blocks.count * ClassicSectors.blockSize - bytes.count)

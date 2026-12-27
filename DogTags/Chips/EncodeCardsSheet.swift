@@ -125,11 +125,9 @@ private struct EncodeSetUp: View {
         if let key = model.keys.missing(for: model.recipe) {
             HStack(alignment: .firstTextBaseline) {
                 FieldNote("The key “\(CodeAnswer.shown(key))” isn’t on this Mac.", isProblem: true)
-                Button("Add It…") {
-                    guard let window, let missing = SectorKeys.kept(in: model.recipe).first(where: { model.keys.key($0.id) == nil }) else { return }
-                    SectorKeySheets(keys: model.keys).add(missing, on: window)
+                if let missing = model.keys.addable(for: model.recipe) {
+                    Button("Add It…") { if let window { SectorKeySheets(keys: model.keys).add(missing, on: window) } }.controlSize(.small)
                 }
-                .controlSize(.small)
             }
         } else if case let .refused(problem) = model.keys.phase, !SectorKeys.kept(in: model.recipe).isEmpty {
             HStack(alignment: .firstTextBaseline) {
@@ -152,6 +150,7 @@ private struct EncodeSetUp: View {
         if model.recipe.messages.contains(where: { !$0.words.isBlank }) {
             FieldNote("A blank \(ChipKind.ultralight.title) card is set up for messages the first time, for good. Everything else on a card can be written over.")
         }
+        if model.recipe.writesFiles { FieldNote("\(ChipWords.untriedFiles) \(ChipWords.privately)") }
         if let field = model.numberField, model.alreadyNumbered > 0 {
             let count = model.alreadyNumbered
             FieldNote("\(count.formatted()) of them already \(count == 1 ? "has" : "have") something in “\(field.name)”. The number of the card you put down takes its place.")
@@ -174,6 +173,10 @@ nonisolated struct EncodeSteps: Hashable {
         for sector in recipe.sectors where !sector.words.isEmpty {
             let key = if case let .kept(id, name) = sector.key { "with the key “\(keys.key(id)?.name ?? CodeAnswer.shown(name))”" } else { "with the factory key" }
             steps.append(EncodeSteps(words: "Sector \(sector.sector) is written, \(key).", symbolName: "key"))
+        }
+        for file in recipe.files where !file.words.isEmpty {
+            let key = if case let .kept(id, name) = file.writeKey { " with \(file.hasOwnKeys ? "the card’s own key, made from" : "the key") “\(keys.key(id)?.name ?? CodeAnswer.shown(name))”" } else { "" }
+            steps.append(EncodeSteps(words: "File \(file.file) of application \(ChipFile.hex(file.application)) is written\(key).", symbolName: "key"))
         }
         return steps
     }

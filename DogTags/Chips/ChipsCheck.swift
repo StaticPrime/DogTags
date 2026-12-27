@@ -26,6 +26,7 @@ enum ChipsCheck {
                 if checks {
                     await counter.run([("readers", checkReaders), ("opening", checkOpening), ("keys", checkKeys), ("keychain", checkKeychain), ("words", checkWords), ("recipe", checkRecipe),
                                        ("sheet", checkSheet), ("sectors", checkSectors), ("step", checkStep), ("batch", checkBatch), ("mistakes", checkMistakes), ("same", checkSameCard), ("care", checkCare),
+                                       ("filekeys", checkFileKeys), ("files", checkFiles), ("filesheet", checkFileSheet), ("filebatch", checkFileBatch), ("refused", checkRefusedCards), ("unnumbered", checkUnnumberedCards),
                                        ("unplugged", checkUnplugged), ("missing", checkMissingKeys), ("nobody", checkNobody), ("stopping", checkStopping), ("many", checkMany), ("untouched", checkUntouched)],
                                       only: defaults.string(forKey: "DTChipsOnly"))
                 }
@@ -270,8 +271,11 @@ enum ChipsCheck {
 
         let errors: [any Error] = [ChipError.cardGone, ChipError.wrongKind(.classic1K), ChipError.wrongKind(.other(nil)), ChipError.tooLong(count: 200, most: 137), ChipError.badLink("It’s empty."), ChipError.sectorsOverlap(2), ChipError.messagesAndSectors,
                                    ChipError.sectorTooLong(sector: 2, count: 60, most: 48), ChipError.badSector(20), ChipError.wrongKey(sector: 3), ChipError.missingKey("Front Door"), ChipError.isLocked, ChipError.notKept,
-                                   ChipError.refused(0x6300), ChipReaderError.inUse, ChipReaderError.noReader, ChipEncodingError.noNumber, ChipEncodingError.words(.badLink("It’s empty.")), SectorKeyProblem(KeyStoreError.locked),
-                                   CardIsTaken(name: "Bo Chen", isJustDone: true), CardIsTaken(name: "Bo Chen", isJustDone: false), CardIsTaken(name: nil, isJustDone: true), CocoaError(.fileNoSuchFile)]
+                                   ChipError.refused(0x6300), ChipError.filesAndOthers, ChipError.badFile(application: 0, file: 40), ChipError.filesOverlap(application: 1, file: 0), ChipError.needsKey(application: 1),
+                                   ChipError.keysDiffer(application: 1), ChipError.tooManyKeys(application: 1), ChipError.needsDESFire(.ntag213), ChipError.wrongFileKey(application: 1, .write), ChipError.otherApplication(1),
+                                   ChipError.otherFile(application: 1, file: 0), ChipError.noRoom(needed: 64, left: 32), ChipError.isFull, ChipError.isClosed, ChipError.needsNumber, ChipError.isWaiting,
+                                   ChipEncodingError.mayHaveRefused(.wrongFileKey(application: 1, .write)), ChipReaderError.inUse, ChipReaderError.noReader, ChipEncodingError.noNumber, ChipEncodingError.words(.badLink("It’s empty.")), SectorKeyProblem(KeyStoreError.locked),
+                                   CardIsTaken(name: "Bo Chen", isJustDone: true), CardIsTaken(name: "Bo Chen", isJustDone: false), CardIsTaken(name: nil, isJustDone: true), CardIsTaken(name: "Bo Chen", isJustDone: true, isByWords: true), CocoaError(.fileNoSuchFile)]
         var said = Set<String>()
         for error in errors {
             let problem = EncodeWords.problem(error, for: "Ana Silva"), nobody = EncodeWords.problem(error, for: nil)

@@ -57,12 +57,13 @@ nonisolated struct ChipPeople: Sendable {
         }
     }
 
-    /// Whether some of what's on a person's card already stays there, because they have nothing to put in its place: a sector of its own, or all
-    /// that phones are told.
+    /// Whether some of what's on a person's card already stays there, because they have nothing to put in its place: a sector or a file of its own,
+    /// or all that phones are told.
     func leavesSomething(for record: BadgeRecord) -> Bool {
         let theirs = recipe(for: withNumber(record))
         let isWritten = theirs.messages.contains { !$0.words.isBlank }, wouldBe = recipe.messages.contains { !$0.words.isBlank }
         return (wouldBe && !isWritten) || zip(recipe.sectors, theirs.sectors).contains { !$0.words.isEmpty && $1.words.isEmpty }
+            || zip(recipe.files, theirs.files).contains { !$0.words.isEmpty && $1.words.isEmpty }
     }
 
     /// A person with some chip's number, since theirs isn't known until their card's there and the words can have it in them.
@@ -81,7 +82,9 @@ extension StringProtocol {
 
 extension ChipRecipe {
     /// Whether there's anything to put on a card, besides reading its number.
-    nonisolated var writes: Bool { messages.contains { !$0.words.isBlank } || sectors.contains { !$0.words.isEmpty } }
+    nonisolated var writes: Bool { messages.contains { !$0.words.isBlank } || sectors.contains { !$0.words.isEmpty } || writesFiles }
+    /// Whether some of that goes in files of a MIFARE DESFire card.
+    nonisolated var writesFiles: Bool { files.contains { !$0.words.isEmpty } }
 }
 
 /// How a recipe comes out for everyone: how much room the longest takes, and who it can't be written for.

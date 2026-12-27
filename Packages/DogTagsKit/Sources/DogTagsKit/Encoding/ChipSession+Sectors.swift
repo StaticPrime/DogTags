@@ -89,7 +89,7 @@ extension ChipSession {
             old += bytes
         }
         let words = old.prefix { $0 != 0 }, end = blocks.first + (words.count + ClassicSectors.blockSize - 1) / ClassicSectors.blockSize
-        guard end > none.lowerBound, old.dropFirst(words.count).allSatisfy({ $0 == 0 }), String(bytes: words, encoding: .utf8) != nil else { return none }
+        guard end > none.lowerBound, old.dropFirst(words.count).allSatisfy({ $0 == 0 }), Self.areWords(words) else { return none }
         let left = none.lowerBound..<end
         return left.allSatisfy { block in
             let writers = access.writers(ofBlock: block - firstOfSector, in: blocks.sector)

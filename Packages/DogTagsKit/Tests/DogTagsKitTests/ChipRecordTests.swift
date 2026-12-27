@@ -205,7 +205,7 @@ import Testing
     @Test func errorsReadWell() {
         #expect(ChipError.refused(0x6A81).localizedDescription == "The reader couldn’t do that with this card (6A81). Lay the card flat in the middle of the reader, and try again.")
         #expect(ChipError.tooLong(count: 1_200, most: 868).localizedDescription.hasSuffix("Make them shorter: no card has more."))
-        #expect(ChipKind.writable.map(\.title) == ["NTAG 213", "NTAG 215", "NTAG 216", "MIFARE Ultralight", "MIFARE Classic 1K", "MIFARE Classic 4K"])
+        #expect(ChipKind.writable.map(\.title) == ["NTAG 213", "NTAG 215", "NTAG 216", "MIFARE Ultralight", "MIFARE Classic 1K", "MIFARE Classic 4K", "MIFARE DESFire"])
         #expect(ChipKind.other("FeliCa").title == "FeliCa" && ChipKind.other(nil).title == "Another kind of card")
     }
 

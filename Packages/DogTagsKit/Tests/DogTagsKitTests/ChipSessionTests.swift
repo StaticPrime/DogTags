@@ -25,18 +25,18 @@ import Testing
         #expect(ChipGreeting(ChipGreeting.bytes(named: 1)) == .sectors(.classic1K) && ChipGreeting(ChipGreeting.bytes(named: 2)) == .sectors(.classic4K))
         #expect(ChipGreeting(ChipGreeting.bytes(named: 3)) == .pages(nil) && ChipGreeting(ChipGreeting.bytes(named: 0x3A)) == .pages(.ultralightC))
         #expect(ChipGreeting(ChipGreeting.bytes(named: 0x26)) == .other("MIFARE Mini") && ChipGreeting(ChipGreeting.bytes(named: 0x7777)) == .other(nil))
-        for other in [Data(), Data([0x3B]), Data([0x3B, 0x81, 0x80, 0x01, 0x80, 0x80]), ChipGreeting.bytes(named: 1).prefix(13), Data(repeating: 0xA0, count: 5_000)] {
-            #expect(ChipGreeting(other) == .other(nil))
-        }
+        for other in [Data(), Data([0x3B]), Data([0x3B, 0x81, 0x80, 0x01]), Data([0x3B, 0x04, 0x41, 0x11, 0x77, 0x81]), Data(repeating: 0xA0, count: 5_000)] { #expect(ChipGreeting(other) == .other(nil)) }
+        // A card with a program of its own can be asked, and so can one whose name is cut short.
+        for asked in [Data([0x3B, 0x81, 0x80, 0x01, 0x80, 0x80]), ChipGreeting.bytes(named: 1).prefix(13)] { #expect(ChipGreeting(asked) == .program) }
     }
 
     @Test func otherCardsOnlyGiveTheirNumber() async throws {
         for count in [4, 7, 8, 10] {
-            let number = Data((1...count).map(UInt8.init)), card = SimulatedChip(.other(nil), number: number)
+            let number = Data((1...count).map(UInt8.init)), card = WatchedChip(SimulatedChip(.other(nil), number: number))
             #expect(try await ChipSession(card).identify() == ChipReading(kind: .other(nil), number: number))
             #expect(await S.error { try await ChipSession(card).write(S.links("example.org"), key: S.noKeys) } == .wrongKind(.other(nil)))
-            // Nothing's asked of it but its number.
-            #expect(await card.commandCount == 1)
+            // Nothing's asked of it but its number, and what it is.
+            #expect(await card.commands.allSatisfy { $0 == ReaderCommand.number || [0x5A, 0x60].contains($0[1]) })
         }
     }
 
@@ -122,15 +122,19 @@ import Testing
             default: Issue.record("It’s refused for another reason.")
             }
         }
-        // Only the commands every reader knows, and one that asks nothing of the chip.
-        #expect(await watched.commands.allSatisfy { $0[0] == 0xFF && [0xCA, 0xB0, 0xD6, 0x82, 0x86].contains($0[1]) || $0 == ReaderCommand.handOnDirectly([0x60]) || $0 == ReaderCommand.startHandingOn })
+        // Only the commands every reader knows, and ones that ask nothing of the chip.
+        #expect(await watched.commands.allSatisfy { $0[0] == 0xFF && [0xCA, 0xB0, 0xD6, 0x82, 0x86].contains($0[1]) || $0 == ReaderCommand.handOnDirectly([0x60]) || $0 == ReaderCommand.startHandingOn
+            || kind == .desfire && $0[0] == 0x90 && [0x5A, 0x60, 0xAF].contains($0[1]) })
         try await expectOnlyDataChanged(on: card, from: before, writes: await watched.writes)
     }
 
     /// The number, the locks, the settings, the passwords and the keys are as they were, and no write went near them.
     private func expectOnlyDataChanged(on card: SimulatedChip, from before: Data, writes: [Int]) async throws {
         let after = await card.memory, kind = card.kind
-        if kind.sectorCount > 0 {
+        if kind == .desfire {
+            // It has only files, and none of these recipes do.
+            #expect(after == before && writes.isEmpty)
+        } else if kind.sectorCount > 0 {
             let kept = [0] + (0..<kind.sectorCount).map(ClassicSectors.keyBlock)
             #expect(kept.allSatisfy { after[$0 * 16..<$0 * 16 + 16] == before[$0 * 16..<$0 * 16 + 16] } && Set(writes).isDisjoint(with: kept))
         } else {
@@ -360,7 +364,7 @@ import Testing
 
     // MARK: Locked
 
-    @Test(arguments: ChipKind.writable) func aLockedCardIsLeftAlone(_ kind: ChipKind) async throws {
+    @Test(arguments: ChipKind.writable.filter { $0 != .desfire }) func aLockedCardIsLeftAlone(_ kind: ChipKind) async throws {
         let card = card(kind), recipe = kind.sectorCount > 0 ? ChipRecipe(sectors: [ChipSector(words: "7")]) : S.links("example.org")
         await card.lock()
         let before = await card.memory, watched = WatchedChip(card)

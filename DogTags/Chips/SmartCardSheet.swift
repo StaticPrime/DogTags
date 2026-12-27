@@ -2,8 +2,8 @@ import AppKit
 import DogTagsKit
 import SwiftUI
 
-/// Card ▸ Smart Card…: which field gets each chip's number, what a phone held to the card is told, and, tucked away, the sectors that some door
-/// readers use, with what each comes to for the person on the card.
+/// Card ▸ Smart Card…: which field gets each chip's number, what a phone held to the card is told, and, tucked away, the sectors and files that
+/// some door readers use, with what each comes to for the person on the card.
 struct SmartCardSheet: View {
     @Bindable var model: SmartCardSheetModel
     let height: CGFloat
@@ -30,6 +30,7 @@ struct SmartCardSheet: View {
                     number
                     messages
                     sectors
+                    files
                 }
                 .padding(EdgeInsets(top: 14, leading: 20, bottom: 14, trailing: 20))
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -52,7 +53,7 @@ struct SmartCardSheet: View {
         .frame(width: Self.width, height: height)
         .background(WindowReader { window = $0 })
         .task(id: model.subject) { await model.check(model.subject) }
-        .task(id: model.showsSectors) { if model.showsSectors { await model.keys.load() } }
+        .task(id: model.showsSectors || model.showsFiles) { if model.showsSectors || model.showsFiles { await model.keys.load() } }
     }
 
     // MARK: The number
@@ -122,8 +123,8 @@ struct SmartCardSheet: View {
     private var everyone: [String] {
         guard let report = model.report else { return [] }
         var notes: [String] = []
-        // Links and text along with sectors are said to be too much under both.
-        if let first = report.firstFailure, first.trouble != .messagesAndSectors, report.failures > 1 || first.record != model.person.id {
+        // Links and text along with sectors or files are said to be too much under both.
+        if let first = report.firstFailure, first.trouble != .messagesAndSectors, first.trouble != .filesAndOthers, report.failures > 1 || first.record != model.person.id {
             notes.append("It can’t be written for \(report.failures == report.count ? "any of the" : "\(report.failures.formatted()) of") \(report.count.formatted()) records. \(first.title): \(first.trouble.localizedDescription)")
         }
         if report.blanks > 1 { notes.append("Part of it is empty for \(report.blanks.formatted()) of \(report.count.formatted()) records.") }
@@ -139,12 +140,7 @@ struct SmartCardSheet: View {
             DisclosureGroup(isExpanded: $model.showsSectors) {
                 VStack(alignment: .leading, spacing: 12) {
                     FieldNote("Older door readers can look for something of their own in a sector of a MIFARE Classic card. Whoever looks after them knows which sector, and its key.")
-                    if case let .refused(problem) = model.keys.phase {
-                        HStack(alignment: .firstTextBaseline) {
-                            FieldNote(problem.localizedDescription, isProblem: true)
-                            Button("Try Again") { Task { await model.keys.load() } }.controlSize(.small)
-                        }
-                    }
+                    refusal
                     if model.sectors.contains(where: { !FieldTokens.tokens(in: $0.words).isEmpty }) {
                         FieldNote("Where somebody has nothing to write in a sector, what’s there on a used card stays.")
                     }
@@ -160,6 +156,53 @@ struct SmartCardSheet: View {
             } label: {
                 Text("Sectors of MIFARE Classic cards").fontWeight(.semibold)
             }
+        }
+    }
+
+    /// That the Keychain said no.
+    @ViewBuilder private var refusal: some View {
+        if case let .refused(problem) = model.keys.phase {
+            HStack(alignment: .firstTextBaseline) {
+                FieldNote(problem.localizedDescription, isProblem: true)
+                Button("Try Again") { Task { await model.keys.load() } }.controlSize(.small)
+            }
+        }
+    }
+
+    // MARK: Files
+
+    private var files: some View {
+        DisclosureGroup(isExpanded: $model.showsFiles) {
+            VStack(alignment: .leading, spacing: 12) {
+                FieldNote("Newer door readers can look for something of their own in a file on a MIFARE DESFire card (EV1 or later), which only your organization’s keys open. "
+                    + "Agree with whoever looks after them on the application, the file and the keys.")
+                refusal
+                if model.files.contains(where: { !FieldTokens.tokens(in: $0.words).isEmpty }) {
+                    FieldNote("Where somebody has nothing to write in a file, what’s there on a used card stays.")
+                }
+                if !model.files.isEmpty {
+                    Picker("Application and file numbers:", selection: $model.numbering) { ForEach(FileNumbering.allCases, id: \.self) { Text($0.title).tag($0) } }
+                        .fixedSize()
+                        .help("How your door system writes them")
+                }
+                ForEach(model.files) { file in
+                    ChipFileRow(model: model, file: file, window: window)
+                    if file.id != model.files.last?.id { Divider() }
+                }
+                Button("Add File") { model.addFile() }.disabled(model.files.count >= SmartCardSheetModel.mostFiles)
+                if model.mixesFiles { FieldNote(ChipError.filesAndOthers.localizedDescription, isProblem: true) }
+                if !model.files.isEmpty {
+                    FieldNote("Keep all of these keys written down somewhere safe. Without the one that changes an application, nobody can ever change it, and only whoever has the card’s own key can take it off. DogTags can’t get a lost key back, and neither can anybody else.")
+                    FieldNote("DogTags leaves the card’s own key as it came. Most new cards have one everybody knows, so anybody with a card writer can erase them, though not read or change what your keys protect.")
+                    FieldNote("\(ChipWords.privately) With “Give each card keys of its own”, that gives away one card and no others.")
+                    FieldNote(ChipWords.untriedFiles)
+                }
+            }
+            .padding(.top, 8)
+            .padding(.leading, 2)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        } label: {
+            Text("Files of MIFARE DESFire cards").fontWeight(.semibold)
         }
     }
 }
@@ -232,45 +275,135 @@ private struct ChipSectorRow: View {
                 FieldNote("\(model.example(ofSector: id).utf8.count.formatted()) of \(ChipRoom.bytes(from: sector.block, in: sector.sector).formatted()) bytes."
                     + (sector.sector >= ChipRoom.firstLargeSector ? " Only cards with 4K have sector \(sector.sector)." : ""))
             }
-            ForEach(model.problems(ofSector: sector), id: \.self) { problem in
-                HStack(alignment: .firstTextBaseline) {
-                    FieldNote(problem, isProblem: true)
-                    if let missing = model.missingKey(of: sector), problem.contains("isn’t on this Mac") {
-                        Button("Add It…") { if let window { SectorKeySheets(keys: model.keys).add(missing, on: window) } }.controlSize(.small)
-                    }
-                }
-            }
+            ForEach(model.problems(ofSector: sector), id: \.self) { ChipProblem(words: $0, missing: [model.missingKey(of: sector)].compactMap(\.self), keys: model.keys, window: window) }
         }
     }
 
     private var key: some View {
+        CardKeyMenu(keys: model.keys, kind: .sector, title: "Key for sector \(sector.sector)", name: model.name(of: sector.key), first: .factory, firstName: "Factory Key",
+                    key: Binding(get: { sector.key }, set: { new in model.changeSector(sector.id) { $0.key = new ?? .factory } }), window: window)
+            .frame(maxWidth: 150)
+            .fixedSize(horizontal: true, vertical: false)
+            .help("New cards all come with the same key, which everybody knows")
+    }
+}
+
+/// One file: where, what goes in it, and the keys that go with it.
+private struct ChipFileRow: View {
+    @Bindable var model: SmartCardSheetModel
+    let file: ChipFile
+    let window: NSWindow?
+
+    private var number: String { model.numbering.text(for: file.file, digits: 1) }
+
+    var body: some View {
+        let id = file.id
+        VStack(alignment: .leading, spacing: 7) {
+            HStack(spacing: 6) {
+                Text("Application").accessibilityHidden(true)
+                FileNumberField(title: "Application", value: file.application, range: ChipFile.applications, numbering: model.numbering, digits: 6, width: 82) { new in model.changeFile(id) { $0.application = new } }
+                Text("file").accessibilityHidden(true)
+                FileNumberField(title: "File", value: file.file, range: ChipFile.files, numbering: model.numbering, digits: 1, width: 40) { new in model.changeFile(id) { $0.file = new } }
+                if let other = model.otherNumbers(of: file) { Text(other).font(.callout).foregroundStyle(.secondary).padding(.leading, 6) }
+            }
+            HStack(spacing: 8) {
+                ChipWordsField(title: "What goes in file \(number)", prompt: "{ID Number}", choices: model.insertChoices,
+                               words: Binding(get: { model.files.first { $0.id == id }?.words ?? "" }, set: { new in model.changeFile(id) { $0.words = new } }))
+                Button { model.removeFile(id) } label: { Image(systemName: "minus.circle") }
+                    .buttonStyle(.borderless)
+                    .accessibilityLabel("Remove File \(number)")
+                    .help("Take this file out")
+            }
+            HStack(alignment: .top, spacing: 14) {
+                key("Changes the application", "Key that changes the application of file \(number)", file.masterKey,
+                    "The application’s own key, number 0. Whoever has it can change everything in the application") { file, key in file.masterKey = key ?? .factory }
+                key("Writes the file", "Key that writes file \(number)", file.writeKey, "DogTags writes the file with it") { file, key in file.writeKey = key ?? .factory }
+                key("Reads the file", "Key that reads file \(number)", file.readKey, "The one your doors need", offersAnybody: true) { file, key in file.readKey = key }
+            }
+            Toggle("Give each card keys of its own", isOn: Binding(get: { file.hasOwnKeys }, set: { new in model.changeFile(id) { $0.hasOwnKeys = new } }))
+                .help("Works out other keys for each card, from these and the card’s number")
+            if !file.hasOwnKeys {
+                FieldNote("Then the keys of one card, if somebody gets hold of them, open no other. Choose it for a new door system, if that can work out each card’s keys.")
+            } else {
+                FieldNote("The keys of one card, if somebody gets hold of them, open no other. Your doors have to work out each card’s keys the same way: AN10922 with AES-128, from the card’s number and then the application’s, whose last byte comes first.")
+            }
+            if !file.words.isEmpty {
+                let words = model.example(ofFile: id), count = words.utf8.count
+                ChipExample(name: model.personName, words: words)
+                FieldNote("\(count == 1 ? "1 byte" : "\(count.formatted()) bytes"), in a file of \(ChipFile.size(for: count).formatted()) with zeros after them.\(model.doorWords(for: file).map { " \($0)" } ?? "")")
+            }
+            if model.changesKeys(of: file) {
+                FieldNote("Cards that are written already keep the keys they have, and DogTags can’t give them new ones. The keys chosen now are for new cards.")
+            }
+            ForEach(model.problems(ofFile: file), id: \.self) { ChipProblem(words: $0, missing: model.missingKeys(of: file), keys: model.keys, window: window) }
+        }
+    }
+
+    private func key(_ label: String, _ title: String, _ key: ChipFile.Key?, _ help: String, offersAnybody: Bool = false, set: @escaping (inout ChipFile, ChipFile.Key?) -> Void) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(label).font(.callout).accessibilityHidden(true)
+            CardKeyMenu(keys: model.keys, kind: .file, title: title, name: model.name(ofFileKey: key), first: nil, firstName: offersAnybody ? "Anybody" : nil,
+                        key: Binding(get: { key }, set: { new in model.changeFile(file.id) { set(&$0, new) } }), window: window)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .help(help)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// Something wrong with a sector or a file, and a way to add the key when that's what is missing.
+private struct ChipProblem: View {
+    let words: String
+    let missing: [SectorKey]
+    let keys: SectorKeys
+    let window: NSWindow?
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline) {
+            FieldNote(words, isProblem: true)
+            // One that's here for another kind of card can't be added as this one too.
+            if words.contains("isn’t on this Mac"), let key = missing.first(where: { words.contains("“\($0.name)”") }), keys.key(key.id) == nil {
+                Button("Add It…") { if let window { SectorKeySheets(keys: keys).add(key, on: window) } }.controlSize(.small)
+            }
+        }
+    }
+}
+
+/// Chooses one of the keys on this Mac that are for a kind of card, or adds one.
+private struct CardKeyMenu: View {
+    let keys: SectorKeys
+    let kind: SectorKey.Kind
+    /// What it's for, as it's read out before its name.
+    let title: String
+    let name: String
+    /// What can be chosen besides, before the keys: it's offered when it has a name.
+    let first: ChipSector.Key?
+    let firstName: String?
+    @Binding var key: ChipSector.Key?
+    let window: NSWindow?
+
+    var body: some View {
         Menu {
-            Picker("Key", selection: Binding(get: { sector.key }, set: { new in model.changeSector(sector.id) { $0.key = new } })) {
-                Text("Factory Key").tag(ChipSector.Key.factory)
-                ForEach(model.keys.keys) { Text($0.name).tag(tag($0)) }
+            Picker("Key", selection: $key) {
+                if let firstName { Text(firstName).tag(first) }
+                ForEach(keys.keys(kind)) { Text($0.name).tag(tag($0)) }
             }
             .pickerStyle(.inline)
             .labelsHidden()
             Divider()
-            Button("New Key…") {
-                guard let window else { return }
-                SectorKeySheets(keys: model.keys).add(on: window) { key in model.changeSector(sector.id) { $0.key = .kept(key.id, name: key.name) } }
-            }
-            Button("Manage Keys…") { if let window { SectorKeySheets(keys: model.keys).manage(on: window) } }.disabled(model.keys.keys.isEmpty)
+            Button("New Key…") { if let window { SectorKeySheets(keys: keys).add(for: kind, on: window) { key = .kept($0.id, name: $0.name) } } }
+            Button("Manage Keys…") { if let window { SectorKeySheets(keys: keys).manage(on: window) } }.disabled(keys.keys.isEmpty)
         } label: {
-            Text(model.name(of: sector.key))
+            Text(name)
         }
         .menuStyle(.button)
-        .frame(maxWidth: 150)
-        .fixedSize(horizontal: true, vertical: false)
-        .disabled(model.keys.phase == .loading)
-        .accessibilityLabel("Key for sector \(sector.sector): \(model.name(of: sector.key))")
-        .help("New cards all come with the same key, which everybody knows")
+        .disabled(keys.phase == .loading)
+        .accessibilityLabel("\(title): \(name)")
     }
 
-    /// The key as this sector has it, whatever the badge calls it.
-    private func tag(_ key: SectorKey) -> ChipSector.Key {
-        if case let .kept(id, _) = sector.key, id == key.id { sector.key } else { .kept(key.id, name: key.name) }
+    /// The key as it's chosen now, whatever the badge calls it.
+    private func tag(_ kept: SectorKey) -> ChipSector.Key? {
+        if case let .kept(id, _) = key, id == kept.id { key } else { .kept(kept.id, name: kept.name) }
     }
 }
 

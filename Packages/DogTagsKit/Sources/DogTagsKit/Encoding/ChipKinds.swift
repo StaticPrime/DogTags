@@ -16,7 +16,7 @@ extension ChipKind {
     }
 
     /// The kinds DogTags writes to.
-    public static let writable: [ChipKind] = [.ntag213, .ntag215, .ntag216, .ultralight, .classic1K, .classic4K]
+    public static let writable: [ChipKind] = [.ntag213, .ntag215, .ntag216, .ultralight, .classic1K, .classic4K, .desfire]
 
     /// How many bytes of messages a new one has room for, to go by before there's a card on the reader; 0 for one that takes none.
     /// A card's own room is in its `ChipReading`.
@@ -144,12 +144,15 @@ enum ChipGreeting: Hashable, Sendable {
     case sectors(ChipKind)
     /// An Ultralight or an NTAG, which readers give the same name. The chip itself when the name says which.
     case pages(PagedChip?)
+    /// One with a program of its own, which can be asked what it is. MIFARE DESFire cards are among them, and so are bank cards.
+    case program
     case other(String?)
 
     init(_ greeting: Data) {
         let bytes = [UInt8](greeting.prefix(64)), list: [UInt8] = [0xA0, 0, 0, 3, 6]
         guard let place = bytes.indices.first(where: { bytes[$0...].starts(with: list) }), bytes.count >= place + 8 else {
-            self = .other(nil)
+            // These start the same whatever the card is: how it's talked to, and then what it says of itself, if it does.
+            self = bytes.count >= 5 && bytes[0] == 0x3B && bytes[1] & 0xF0 == 0x80 && bytes[2] == 0x80 && bytes[3] == 0x01 ? .program : .other(nil)
             return
         }
         self = switch Int(bytes[place + 6]) << 8 | Int(bytes[place + 7]) {
@@ -160,6 +163,8 @@ enum ChipGreeting: Hashable, Sendable {
         case 0x0026: .other("MIFARE Mini")
         case 0x0036, 0x0037, 0x0038, 0x0039: .other("MIFARE Plus")
         case 0x003B: .other("FeliCa")
+        // What some readers say of a card they only know has a program.
+        case 0xFF20: .program
         default: .other(nil)
         }
     }

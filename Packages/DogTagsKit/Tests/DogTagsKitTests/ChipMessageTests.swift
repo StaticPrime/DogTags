@@ -71,7 +71,7 @@ import Testing
 
     /// What each chip is known to hold.
     @Test func newCardsHaveTheRoomTheyreSoldWith() {
-        #expect(ChipKind.writable.map(\.room) == [137, 492, 868, 46, 0, 0] && ChipKind.other("x").room == 0)
+        #expect(ChipKind.writable.map(\.room) == [137, 492, 868, 46, 0, 0, 0] && ChipKind.other("x").room == 0)
         for count in 0...900 {
             let room = ChipMessageArea.room(in: count)
             #expect(room == 0 || ChipMessageArea.wrapped([UInt8](repeating: 1, count: room), room: 0).count <= count)
