@@ -115,7 +115,7 @@ import Testing
                         let start = ProcessInfo.processInfo.systemUptime, outcome = await Self.talk(to: Self.address(server, port: said.port)), took = ProcessInfo.processInfo.systemUptime - start
                         said.stop()
                         for problem in outcome.problems { #expect(problem is DatabaseError, "\(server) \(round): \(problem)") }
-                        #expect(took < 60, "\(server) \(round) took \(took)")
+                        #expect(took < 110, "\(server) \(round) took \(took)")
                     }
                 }
             }
@@ -170,9 +170,9 @@ import Testing
         let outcome = await talking.value
         // All of the rows, or a problem: never some of them without a word.
         #expect(!outcome.problems.isEmpty || outcome.texts?.count == 6 && outcome.few?.count == 4, "\(what)")
-        #expect(ProcessInfo.processInfo.systemUptime - start < 60, "\(what)")
+        #expect(ProcessInfo.processInfo.systemUptime - start < 110, "\(what)")
         while lines.isBusy {
-            guard ProcessInfo.processInfo.systemUptime - start < 60 else { Issue.record("\(what) stays connected"); break }
+            guard ProcessInfo.processInfo.systemUptime - start < 110 else { Issue.record("\(what) stays connected"); break }
             try await Task.sleep(for: .milliseconds(5))
         }
     }

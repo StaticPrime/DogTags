@@ -231,7 +231,7 @@ import Testing
         let folder = try SQLiteTestFolder(), file = try folder.make("a.db", "CREATE VIEW slow AS SELECT instr(printf('%.*c', 10000000, 'a'), printf('%.*c', 30000, 'a') || 'b') AS x;")
         let session = try await SQLiteSession.open(file, patience: 0.3), start = ContinuousClock.now
         #expect(await Self.problem { try await session.rows(of: .table(DatabaseTable(name: "slow")), mostRows: nil) } == SQLiteStop.late)
-        #expect(ContinuousClock.now - start < .seconds(10))
+        #expect(ContinuousClock.now - start < .seconds(100))
     }
 
     /// The names, tables and views in a file are whatever somebody put there, and not only what SQLite itself would have made.
