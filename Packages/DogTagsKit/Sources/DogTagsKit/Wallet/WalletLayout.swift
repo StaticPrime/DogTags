@@ -26,9 +26,10 @@ public struct WalletLayout: Hashable, Sendable {
 
     /// The largest a logo is shown, in points.
     public static let logoSize = CGSize(width: 160, height: 50)
-    /// The largest a photo is shown, in points, and how wide it may be for its height. More than that is cut off at the edges.
+    /// The largest a photo is shown, in points, and how wide it may be for its height, by Apple's design guidelines for Wallet: 90 points high, and 60
+    /// to 90 wide. More than that is cut off at the edges, so one that's wider than it's tall becomes a square.
     public static let photoSize = CGSize(width: 90, height: 90)
-    public static let photoAspects: ClosedRange<Double> = 2.0 / 3...3.0 / 2
+    public static let photoAspects: ClosedRange<Double> = 2.0 / 3...1
     /// The picture on the lock screen and in mail, in points, by Apple's design guidelines for Wallet. It was 29 once, and is made smaller where it
     /// still is.
     public static let iconSize = CGSize(width: 38, height: 38)

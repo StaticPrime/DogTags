@@ -265,6 +265,18 @@ struct WalletRecordTests {
         #expect(WalletPass.suggestion(for: design).code == WalletCode(kind: .code128, words: "{ID Number}", showsWords: true))
     }
 
+    /// "400638133393" scans as "4006381333931" on the card, and wouldn't in another kind of code.
+    @Test func aSuggestionLeavesOutCodesForProducts() {
+        var design = S.design(nil)
+        for kind in [Symbology.ean13, .ean8, .upcA, .upcE] {
+            design.front.layers = [RecordSamples.code("{ID Number}", kind)]
+            #expect(WalletPass.suggestion(for: design).code == nil, "\(kind)")
+        }
+        // Another code on the card still counts.
+        design.front.layers.append(RecordSamples.code("{ID Number}", .qr))
+        #expect(WalletPass.suggestion(for: design).code?.kind == .qr && WalletPass.suggestion(for: design).code?.words == "{ID Number}")
+    }
+
     @Test func aSuggestionNeverTakesTheKindOfBadgeForAnOrganization() throws {
         func organization(_ id: String) throws -> String { WalletPass.suggestion(for: try #require(BadgeTemplates.all.first { $0.name == id }).design).organization }
         #expect(try organization("Contractor") == "")

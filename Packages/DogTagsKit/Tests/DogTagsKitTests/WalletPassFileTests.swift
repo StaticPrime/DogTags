@@ -217,8 +217,8 @@ struct WalletPassFileTests {
         #expect(Self.size(files["logo.png"]) == size && files["logo@3x.png"] != nil && Self.size(files["icon.png"]) == [38, 38])
     }
 
-    /// Photos are shown from two thirds as wide as they're tall to half as wide again, in 90 points.
-    @Test(arguments: [(300, 400, [68, 90]), (400, 300, [90, 68]), (100, 100, [90, 90]), (100, 900, [60, 90]), (900, 100, [90, 60])])
+    /// Photos are 90 points high, and from 60 wide to square.
+    @Test(arguments: [(300, 400, [68, 90]), (400, 300, [90, 90]), (100, 100, [90, 90]), (100, 900, [60, 90]), (900, 100, [90, 90])])
     func photosFitTheirPlace(_ width: Int, _ height: Int, _ size: [Int]) throws {
         let files = try photo(width: width, height: height, crop: .unit)
         #expect(Self.size(files["thumbnail.png"]) == size && Self.size(files["thumbnail@3x.png"]).max() == 270)
@@ -245,6 +245,8 @@ struct WalletPassFileTests {
         }
         #expect(try light(Rect(x: 0, y: 0, width: 0.4, height: 1)) == [0, 0] && light(Rect(x: 0.6, y: 0, width: 0.4, height: 1)) == [1, 1])
         #expect(try light(Rect(x: 0.25, y: 0, width: 0.5, height: 1)) == [0, 1])
+        // Twice as wide as it's tall, it keeps its middle.
+        #expect(try light(.unit) == [0, 1])
     }
 
     @Test func aLostPhotoIsLeftOut() throws {
