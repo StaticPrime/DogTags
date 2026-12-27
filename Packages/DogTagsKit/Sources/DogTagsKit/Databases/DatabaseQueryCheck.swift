@@ -384,13 +384,18 @@ private struct QueryShape {
     ]
     /// What reads from somewhere else than the database, or keeps others out of it, in SQL Server.
     private static let reaching: Set<String> = ["openrowset", "openquery", "opendatasource", "updlock", "xlock", "tablockx"]
-    /// Functions of PostgreSQL's own that do something though the session only reads, by how their names start.
+    /// Functions of PostgreSQL's own, and of what comes with it, that do something though the session only reads, by how their names start. Some
+    /// read the server's own files, and some run a query that's in a string, where nobody has looked at it.
     private static let acting = [
-        "brin_desummarize_", "brin_summarize_", "dblink", "gin_clean_pending_list", "http_delete", "http_get", "http_head", "http_patch", "http_post",
-        "http_put", "lo_", "lowrite", "nextval", "pg_advisory_", "pg_backup_", "pg_cancel_", "pg_clear_", "pg_copy_", "pg_create_", "pg_drop_", "pg_file_",
-        "pg_import_", "pg_log_", "pg_logical_", "pg_notify", "pg_promote", "pg_reload_", "pg_replication_", "pg_restore_", "pg_rotate_", "pg_set_",
-        "pg_start_backup", "pg_stat_reset", "pg_stop_", "pg_switch_", "pg_sync_", "pg_terminate_", "pg_try_advisory_", "pg_wal_replay_", "setval",
+        "autoprewarm_", "brin_desummarize_", "brin_summarize_", "connectby", "crosstab", "dblink", "gin_clean_pending_list", "heap_force_", "http_delete", "http_get",
+        "http_head", "http_patch", "http_post", "http_put", "lo_close", "lo_creat", "lo_export", "lo_from_bytea", "lo_get", "lo_import", "lo_lseek", "lo_open", "lo_put",
+        "lo_tell", "lo_truncate", "lo_unlink", "lowrite", "nextval", "pg_advisory_", "pg_backup_", "pg_buffercache_evict", "pg_cancel_", "pg_clear_", "pg_copy_",
+        "pg_create_", "pg_drop_", "pg_file_", "pg_import_", "pg_log_", "pg_logical_", "pg_ls_", "pg_notify", "pg_prewarm", "pg_promote", "pg_read_", "pg_reload_",
+        "pg_replication_", "pg_restore_", "pg_rotate_", "pg_set_", "pg_start_backup", "pg_stat_file", "pg_stat_reset", "pg_stat_statements_reset", "pg_stop_", "pg_switch_",
+        "pg_sync_", "pg_terminate_", "pg_truncate_visibility_map", "pg_try_advisory_", "pg_wal_replay_", "query_to_xml", "setval", "ts_rewrite", "xpath_table",
     ]
+    /// The same, where others' names start like it: "ts_status" is a column.
+    private static let actingByName: Set<String> = ["ts_stat"]
     /// The same for MySQL and MariaDB, and for what's often added to them.
     private static let actingInMySQL = [
         "asynchronous_connection_failover_", "audit_api_message_emit", "audit_log_", "firewall_group_", "get_lock", "group_replication_", "keyring_",
@@ -512,24 +517,16 @@ private struct QueryShape {
         }
     }
 
-    /// Whether it's a name after a value and a dot. To PostgreSQL "(123).pg_cancel_backend" is a call too, as are "ids[1].pg_cancel_backend" and
-    /// "(a).id.pg_cancel_backend".
-    private func isAfterValue(_ place: Int) -> Bool {
-        var place = place
-        while token(place - 1)?.isMark(".") == true, let before = token(place - 2) {
-            if before.isMark(")") || before.isMark("]") { return true }
-            guard before.kind == .word || before.kind == .quotedName else { return false }
-            place -= 2
-        }
-        return false
-    }
-
     /// Whether it's a call of a function that does more than read.
     private func calls(_ token: QueryToken, at place: Int) -> Bool {
-        guard token.kind == .word || token.kind == .quotedName, self.token(place + 1)?.isMark("(") == true || (kind == .postgreSQL && isAfterValue(place)) else { return false }
+        guard token.kind == .word || token.kind == .quotedName else { return false }
+        let isCall = self.token(place + 1)?.isMark("(") == true
         switch kind {
-        case .postgreSQL: return Self.acting.contains { token.text.hasPrefix($0) }
-        case .mySQL: return Self.actingInMySQL.contains { token.text.lowercased().hasPrefix($0) }
+        case .postgreSQL:
+            // A name after a dot is a call too, when the row before it has no such column: "(123).pg_cancel_backend", and "x.pg_cancel_backend" with x
+            // from anywhere.
+            return (isCall || self.token(place - 1)?.isMark(".") == true) && (Self.actingByName.contains(token.text) || Self.acting.contains { token.text.hasPrefix($0) })
+        case .mySQL: return isCall && Self.actingInMySQL.contains { token.text.lowercased().hasPrefix($0) }
         case .sqlServer, .sqlite: return false
         }
     }

@@ -111,7 +111,7 @@ struct DatabaseQueryCheckTests {
         "WITH a AS NOT MATERIALIZED (SELECT 1) TABLE a", "WITH RECURSIVE t AS (SELECT 1 x) SEARCH DEPTH FIRST BY x SET o SELECT * FROM t ORDER BY o",
         "WITH a AS (SELECT 1) (SELECT * FROM a) UNION (SELECT 2)", "SELECT * FROM a UNION DISTINCT SELECT 1", "SELECT ARRAY(SELECT 1), ARRAY[(SELECT 2)]",
         "SELECT * FROM a, LATERAL (SELECT a.x) b", "SELECT date '2026-12-27', x'1F', B'101' FROM t", "SELECT set, use, open, load FROM t", "SELECT u & 7 FROM t",
-        "SELECT o.lo_price, (o).name, lo_price FROM o", "SELECT (a.b).c, ids[1].name FROM a",
+        "SELECT o.lo_price, (o).name, (o).lo_price, lo_price FROM o", "SELECT (a.b).c, ids[1].name FROM a", "SELECT s.ts_status, s.dept_read_only, pg_ls_dir FROM s",
     ]) func postgreSQLReads(query: String) throws {
         #expect(try DatabaseQueryCheck.check(query, for: .postgreSQL) == query)
     }
@@ -126,6 +126,14 @@ struct DatabaseQueryCheckTests {
         "SELECT 1 FOR NO KEY UPDATE", "SELECT (123).pg_cancel_backend", "SELECT (ARRAY[123])[1] . \"pg_terminate_backend\"", "SELECT a.ids[1].pg_cancel_backend FROM a", "SELECT (a).b, (123)./**/pg_cancel_backend FROM a",
         "SELECT (a).b.c.pg_cancel_backend FROM a",
         "SELECT pg_notify('a', 'b')", "SELECT pg_file_write('/tmp/x', 'y', true)", "SELECT pg_copy_logical_replication_slot('a', 'b')",
+        // Rows destroyed for good, other people's work stopped, the server's own files read.
+        "SELECT heap_force_kill('staff'::regclass, ARRAY['(0,1)']::tid[])", "SELECT pg_truncate_visibility_map('staff')", "SELECT pg_buffercache_evict_all()", "SELECT pg_prewarm('staff')",
+        "SELECT autoprewarm_dump_now()", "SELECT pg_stat_statements_reset()", "SELECT pg_read_file('/etc/passwd')", "SELECT pg_read_binary_file('x')", "SELECT * FROM pg_ls_dir('/')", "SELECT * FROM pg_stat_file('x')",
+        "SELECT x.pg_terminate_backend FROM generate_series(1, 9) AS x", "SELECT x . \"pg_read_file\" FROM concat('/etc/hosts') AS x", "SELECT (x.lo_import).lo_get FROM concat('/etc/hosts') AS x",
+        // What's in the string is a query.
+        "SELECT query_to_xml('SELECT pg_cancel_backend(1)', true, false, '')", "SELECT query_to_xml_and_xmlschema('x', true, false, '')", "SELECT * FROM ts_stat('x')", "SELECT x.ts_stat FROM concat('y') AS x",
+        "SELECT ts_rewrite('a'::tsquery, 'x')", "SELECT * FROM crosstab('x') AS t(a int)", "SELECT * FROM crosstab2('x')", "SELECT * FROM connectby('(x) y', 'a', 'b', 'c', 0) AS t(a int)",
+        "SELECT * FROM xpath_table('a', 'b', '(x) y', '/c', 'true') AS t(a int)",
     ]) func postgreSQLRefuses(query: String) {
         #expect(Self.isRefused(query, .postgreSQL), "\(query)")
     }
