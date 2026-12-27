@@ -351,11 +351,13 @@ actor PostgresSession: DatabaseSession {
             if isPart { sent += " LIMIT \(most)" }
         }
         ask(PostgresRequest.rows(of: sent, mostRows: most))
-        var cells = [TableCell](repeating: .empty, count: columns.count)
+        var cells = [TableCell](repeating: .empty, count: columns.count), taken = 0
         try await heard { message in
             switch message {
             case var .row(row):
-                guard try row.count() == places.count else { throw PostgresGarble() }
+                // A server that sends more than it was asked for may never stop.
+                taken += 1
+                guard taken <= most, try row.count() == places.count else { throw PostgresGarble() }
                 for place in places { cells[place] = columns[place].value.cell(try row.cell()) }
                 try builder.add(cells)
             // Somebody changed the table in between.

@@ -444,6 +444,27 @@ import Testing
         server.stop()
     }
 
+    /// Only a few rows were asked for, and the server goes on and on.
+    @Test func aServerThatDoesntKeepToTheLimitIsLeft() async throws {
+        let server = try await PostgresStandIn { server, line in
+            _ = try await line.first()
+            try await line.welcome()
+            var query = ""
+            while true {
+                let (letter, _) = try await line.message()
+                query.append(letter)
+                if letter == "Q" { try await line.send(Line.finished + Line.ready) }
+                guard letter == "S" else { continue }
+                try await line.send(Line.columns([("a", 25)]))
+                guard query.contains("E") else { try await line.send(Line.ready); continue }
+                while true { try await line.send(Array(repeating: Line.row(["x"]), count: 100).flatMap(\.self)) }
+            }
+        }
+        let session = try await Self.open(server)
+        #expect(await Self.problem { try await session.rows(of: .query("SELECT 1"), mostRows: 5) } == .lost)
+        server.stop()
+    }
+
     // MARK: Problems
 
     @Test(arguments: [
