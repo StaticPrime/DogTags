@@ -145,6 +145,7 @@ struct DatabaseQueryCheckTests {
         "SELECT INSERT('abc', 1, 1, 'x'), REPLACE(a, 'b', 'c')", "SELECT @x, @@version, $total FROM t", "SELECT t.update FROM t", "SELECT * FROM a USE INDEX (b)",
         "SELECT a FROM t WHERE b LIKE '50\\%' OR c = '\\\\'", "SELECT CONVERT(a USING utf8mb4), _utf8mb4'x', N'y', X'1F'", "SELECT set, merge, open FROM t",
         "SELECT @x.y, @x:=1, @`a b`, @'c', @@session.sql_mode, @$a FROM t", "SELECT \\N, a FROM t", "SELECT share, t.lock, 'a[1]', `b[2]` FROM t FORCE INDEX FOR JOIN (c)",
+        "SELECT innodb_version, load_file FROM t", "SELECT prénom(a), größe_in_cm(b), имя_сотрудника(c), 社員_名前(d), พนักงาน(e) FROM t",
     ]) func mySQLReads(query: String) throws {
         #expect(try DatabaseQueryCheck.check(query, for: .mySQL) == query)
     }
@@ -157,6 +158,10 @@ struct DatabaseQueryCheckTests {
         "SELECT @x. INTO OUTFILE '/tmp/x'", "SELECT @x.y./**/INTO @z", "SELECT @é. INTO @x", "SELECT @ INTO @x", "SELECT @'x' INTO @y", "SELECT @`x` INTO @y",
         "SELECT \\NINTO OUTFILE '/tmp/x'", "SELECT \\N INTO @x", "SELECT \\G", "SELECT 1 AS [a'], 2 INTO @x, @y -- '", "SELECT GET_LOCK('x', 10)", "SELECT `get_lock` ('x', 10)",
         "SELECT sys_exec('x')", "SELECT group_replication_set_as_primary('x')", "SELECT a FROM t FOR SHARE", "SELECT a FROM t LOCK IN SHARE MODE", "SELECT a FROM t FOR SHARE OF t NOWAIT",
+        // The server's own settings, and its own files.
+        "SELECT innodb_set_open_files_limit(5000)", "SELECT `InnoDB_redo_log_consumer_register` ()", "SELECT LOAD_FILE('/etc/passwd')", "SELECT load_rewrite_rules()", "SELECT mysqlbackup_page_track_set(true)",
+        // MySQL doesn't tell these from the plain ones.
+        "SELECT service_gét_write_locks('a', 'b', 1)", "SELECT servİce_get_write_locks('a', 'b', 1)", "SELECT ınnodb_set_open_files_limit(1)", "SELECT `verſion_tokenß_show`()", "SELECT ﬀ(1), ｓys_exec('x')",
     ]) func mySQLRefuses(query: String) {
         #expect(Self.isRefused(query, .mySQL), "\(query)")
     }

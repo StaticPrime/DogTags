@@ -396,10 +396,10 @@ private struct QueryShape {
     ]
     /// The same, where others' names start like it: "ts_status" is a column.
     private static let actingByName: Set<String> = ["ts_stat"]
-    /// The same for MySQL and MariaDB, and for what's often added to them.
+    /// The same for MySQL and MariaDB, and for what's often added to them. MySQL brings InnoDB's along.
     private static let actingInMySQL = [
-        "asynchronous_connection_failover_", "audit_api_message_emit", "audit_log_", "firewall_group_", "get_lock", "group_replication_", "keyring_",
-        "mroonga_command", "mysql_firewall_", "nextval", "read_firewall_", "service_get_", "set_firewall_", "setval", "spider_", "sys_eval", "sys_exec",
+        "asynchronous_connection_failover_", "audit_api_message_emit", "audit_log_", "firewall_group_", "get_lock", "group_replication_", "innodb_", "keyring_",
+        "load_file", "load_rewrite_rules", "mroonga_command", "mysql_firewall_", "mysqlbackup_page_track_", "nextval", "read_firewall_", "service_get_", "set_firewall_", "setval", "spider_", "sys_eval", "sys_exec",
         "sys_set", "version_tokens_",
     ]
 
@@ -526,8 +526,37 @@ private struct QueryShape {
             // A name after a dot is a call too, when the row before it has no such column: "(123).pg_cancel_backend", and "x.pg_cancel_backend" with x
             // from anywhere.
             return (isCall || self.token(place - 1)?.isMark(".") == true) && (Self.actingByName.contains(token.text) || Self.acting.contains { token.text.hasPrefix($0) })
-        case .mySQL: return isCall && Self.actingInMySQL.contains { token.text.lowercased().hasPrefix($0) }
+        case .mySQL: return isCall && Self.actingInMySQL.contains { Self.couldBe(token.text, $0, isStart: true, letters: 0...1) }
         case .sqlServer, .sqlite: return false
         }
     }
+
+    /// Whether a server could take a name for this one, or for one that starts with it. Some take "gét_lock" for "get_lock", and as much for every
+    /// letter they don't tell apart from a plain one, which are too many to know: any character that isn't plain stands for so many letters.
+    private static func couldBe(_ name: String, _ known: String, isStart: Bool, letters: ClosedRange<Int>) -> Bool {
+        guard name.utf8.contains(where: { $0 >= 0x80 }) else {
+            let name = name.lowercased()
+            return isStart ? name.hasPrefix(known) : name == known
+        }
+        let known = Array(known.unicodeScalars)
+        // How much of it could have been read.
+        var places: Set<Int> = [0]
+        for scalar in name.unicodeScalars {
+            if isStart, places.contains(known.count) { return true }
+            if scalar.isASCII {
+                places = Set(places.filter { $0 < known.count && known[$0] == scalar.properties.lowercaseMapping.unicodeScalars.first }.map { $0 + 1 })
+            } else {
+                guard !otherLetters.contains(where: { $0.contains(scalar.value) }) else { return false }
+                places = Set(places.flatMap { place in letters.map { place + $0 } }.filter { $0 <= known.count })
+            }
+            if places.isEmpty { return false }
+        }
+        return places.contains(known.count)
+    }
+
+    /// Letters that no server takes for plain ones: Greek, Cyrillic, Hebrew, Arabic, Devanagari, Thai, kana, Chinese and Korean.
+    private static let otherLetters: [ClosedRange<UInt32>] = [
+        0x391...0x3A1, 0x3A3...0x3C9, 0x410...0x44F, 0x5D0...0x5EA, 0x621...0x63A, 0x641...0x64A, 0x905...0x939, 0xE01...0xE2E, 0x3041...0x3094, 0x30A1...0x30FA,
+        0x4E00...0x9FA5, 0xAC00...0xD7A3,
+    ]
 }
