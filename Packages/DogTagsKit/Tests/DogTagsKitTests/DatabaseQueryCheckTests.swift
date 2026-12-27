@@ -111,6 +111,7 @@ struct DatabaseQueryCheckTests {
         "WITH a AS NOT MATERIALIZED (SELECT 1) TABLE a", "WITH RECURSIVE t AS (SELECT 1 x) SEARCH DEPTH FIRST BY x SET o SELECT * FROM t ORDER BY o",
         "WITH a AS (SELECT 1) (SELECT * FROM a) UNION (SELECT 2)", "SELECT * FROM a UNION DISTINCT SELECT 1", "SELECT ARRAY(SELECT 1), ARRAY[(SELECT 2)]",
         "SELECT * FROM a, LATERAL (SELECT a.x) b", "SELECT date '2026-12-27', x'1F', B'101' FROM t", "SELECT set, use, open, load FROM t", "SELECT u & 7 FROM t",
+        "SELECT o.lo_price, (o).name, lo_price FROM o", "SELECT (a.b).c, ids[1].name FROM a",
     ]) func postgreSQLReads(query: String) throws {
         #expect(try DatabaseQueryCheck.check(query, for: .postgreSQL) == query)
     }
@@ -122,7 +123,9 @@ struct DatabaseQueryCheckTests {
         "SELECT E'a\\'; DROP TABLE x; --'; DROP TABLE x", "SELECT E'a'\n'b\\''; DROP TABLE x --'", "SELECT 'a\\'; DROP TABLE x; --'", "SELECT $$a$$; DROP TABLE x; --$$", "SELECT $a$ $b$",
         "SELECT a$b$; DROP TABLE x; $b$", "SELECT dblink_exec('dbname=x', 'DROP TABLE y')", "SELECT * FROM dblink('x', 'y') AS t(a int)", "SELECT public . dblink_exec ('x')",
         "SELECT \"dblink_exec\"('x')", "SELECT U&\"\\0064blink_exec\"('x')", "SELECT pg_terminate_backend(1)", "SELECT nextval('s')", "SELECT pg_catalog.lo_export(1, '/tmp/x')",
-        "SELECT 1 FOR NO KEY UPDATE",
+        "SELECT 1 FOR NO KEY UPDATE", "SELECT (123).pg_cancel_backend", "SELECT (ARRAY[123])[1] . \"pg_terminate_backend\"", "SELECT a.ids[1].pg_cancel_backend FROM a", "SELECT (a).b, (123)./**/pg_cancel_backend FROM a",
+        "SELECT (a).b.c.pg_cancel_backend FROM a",
+        "SELECT pg_notify('a', 'b')", "SELECT pg_file_write('/tmp/x', 'y', true)", "SELECT pg_copy_logical_replication_slot('a', 'b')",
     ]) func postgreSQLRefuses(query: String) {
         #expect(Self.isRefused(query, .postgreSQL), "\(query)")
     }

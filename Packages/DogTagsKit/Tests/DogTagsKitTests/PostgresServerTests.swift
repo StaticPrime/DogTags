@@ -70,6 +70,33 @@ import Testing
         await session.close()
     }
 
+    /// Queries put together at random: whatever the check lets through and the server takes for one only reads, and gives columns.
+    @Test func whatTheCheckLetsThroughOnlyReads() async throws {
+        let session = try await session()
+        var random = SeededRandom(UInt64(ProcessInfo.processInfo.environment["DOGTAGS_TEST_SEED"] ?? "") ?? 41), sent = 0, taken = 0
+        let pieces = ["1", "a", "x", "'", "''", "\"", "\"\"", "E'", "e'", "\\", "\\'", "$", "$$", "$a$", "$1", "U&'", "U&\"", "N'", "B'1'", "x'1F'", "--", "/*", "*/", "\n", "\r", "\u{A0}", "\u{B}", "é", ".", "..", ",", "(", ")", "[", "]", ":", "::", ":=", "=>",
+                      "1.", ".5", "1e5", "1e", "0x1F", "1_0", "+", "-", "*", "/", "<", "@", "#", "?", "|", ";", "AS", "FROM names", "FROM", "names", "INTO", "INTO y", "INTO TEMP y", "SELECT", "SELECT 1", "UNION", "ALL", "WITH a AS (", "DELETE FROM names", "RETURNING *", "UPDATE", "VALUES (1)", "TABLE",
+                      "::text", "::int", "ARRAY[1]", "ROW(1)", "CASE", "END", "IN", "NOT", "NULL", "WHERE true", "LIMIT 1", "OPERATOR(pg_catalog.+)", "COLLATE \"C\"", "UESCAPE '!'"]
+        let ends = ["", " INTO y", " INTO y --'", " INTO y /*", " INTO y $$", " INTO y \"", "; DELETE FROM names", "; DELETE FROM names --'", " UNION DELETE FROM names"]
+        for round in 0..<6_000 {
+            func some(_ most: Int) -> String { (0..<Int.random(in: 0...most, using: &random)).map { _ in (pieces.randomElement(using: &random) ?? "") + (Bool.random(using: &random) ? " " : "") }.joined() }
+            let start = round.isMultiple(of: 5) ? "WITH q AS (SELECT 1) " : "", query = start + "SELECT " + some(5) + (ends.randomElement(using: &random) ?? "") + some(3)
+            guard let checked = try? DatabaseQueryCheck.check(query, for: .postgreSQL) else { continue }
+            sent += 1
+            do {
+                _ = try await session.rows(of: .query(checked), mostRows: 2)
+                taken += 1
+            } catch let DatabaseError.refused(words) {
+                #expect(!words.contains("read-only"), "\(checked.debugDescription)")
+            } catch {
+                #expect(error as? DatabaseError != .notASelect, "\(checked.debugDescription)")
+            }
+        }
+        // Enough of them make sense.
+        #expect(taken > 100, "\(taken) of \(sent)")
+        await session.close()
+    }
+
     @Test func tablesThatCanBeReadAreListed() async throws {
         let session = try await session()
         let tables = try await session.tables().filter { $0.schema != "public" }
