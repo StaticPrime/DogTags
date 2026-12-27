@@ -1,5 +1,6 @@
 import CoreGraphics
 import Foundation
+import ImageIO
 import Testing
 @testable import DogTagsKit
 
@@ -129,6 +130,27 @@ struct BadgePreviewHostileTests {
             }
             #expect(took < 1)
         }
+    }
+
+    /// Some kinds are unpacked whole, and with 16 or 32 bits to a color take many times what the same picture does as a photo.
+    @Test func whatAPictureTakesIsntOnlyItsPixels() throws {
+        func picture(_ kind: String, bits: Int) throws -> Data {
+            let isDeep = bits == 32
+            let context = try #require(CGContext(data: nil, width: 60, height: 40, bitsPerComponent: bits, bytesPerRow: 0, space: RenderPaint.sRGB, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+                | (isDeep ? CGBitmapInfo.floatComponents.rawValue | CGBitmapInfo.byteOrder32Little.rawValue : bits == 16 ? CGBitmapInfo.byteOrder16Little.rawValue : 0)))
+            context.fill(CGRect(x: 0, y: 0, width: 30, height: 40))
+            let data = NSMutableData(), destination = try #require(CGImageDestinationCreateWithData(data, kind as CFString, 1, nil))
+            CGImageDestinationAddImage(destination, try #require(context.makeImage()), nil)
+            #expect(CGImageDestinationFinalize(destination))
+            return data as Data
+        }
+        for (kind, bits, bytes) in [("public.jpeg", 8, 4), ("public.png", 8, 4), ("public.png", 16, 8), ("com.compuserve.gif", 8, 8), ("public.tiff", 8, 8), ("public.tiff", 16, 16), ("public.tiff", 32, 32)] {
+            let read = RenderPictureSource.read(try picture(kind, bits: bits), fileExtension: "")
+            #expect(PreviewFile.unpackedSize(of: read) == Double(60 * 40 * bytes), "\(kind), \(bits)")
+        }
+        #expect(PreviewFile.unpackedSize(of: .unreadable) == 0)
+        // As large as this, a photo is tried and a PNG with 16 bits to a color isn't.
+        #expect(Double(10_900 * 10_900 * 4) <= PreviewLimits.unpackedPicture && Double(10_900 * 10_900 * 8) > PreviewLimits.unpackedPicture)
     }
 
     @Test func aPictureThatExpandsTooMuchIsNotUnpacked() throws {

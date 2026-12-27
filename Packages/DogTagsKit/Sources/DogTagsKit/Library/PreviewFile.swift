@@ -15,8 +15,8 @@ enum PreviewLimits {
     static let letters = 5_000
     /// The most one picture may take up in the file, or expand to if it's compressed there, in bytes.
     static let storedPicture = 512 << 20, packedPicture = 32 << 20
-    /// The most pixels a picture may have, however little it takes up in the file.
-    static let picturePixels = 120_000_000.0
+    /// The most one picture may take to unpack, in bytes, however little it takes up in the file: a photo of 120 million pixels.
+    static let unpackedPicture = 480_000_000.0
     /// The longest edge of the bitmaps pictures are drawn from.
     static let drawnPicture = 3000
     /// The same three for the picture of the card that's kept in the file, which DogTags makes 512 pixels long.
@@ -124,8 +124,7 @@ struct PreviewFile {
             guard let entry = archive.entry(BadgeFile.assetFolder + id.rawValue) ?? archive.entry(BadgeFile.photoFolder + id.rawValue), !entry.isDirectory else { continue }
             guard entry.uncompressedSize <= (entry.method == 0 ? PreviewLimits.storedPicture : PreviewLimits.packedPicture) else { return nil }
             guard let bytes = try? archive.readInPlace(entry) else { continue }
-            let size = RenderPictureSource.read(bytes, fileExtension: id.fileExtension)
-            guard size.isPDF || size.size.width * size.size.height <= PreviewLimits.picturePixels else { return nil }
+            guard Self.unpackedSize(of: RenderPictureSource.read(bytes, fileExtension: id.fileExtension)) <= PreviewLimits.unpackedPicture else { return nil }
             // By what they are, as `BadgeFile` reads them: drawing keeps pictures by their names, and two files can give two the same one.
             let named = AssetStore.id(for: bytes, fileExtension: id.fileExtension)
             if named != id { renamed[id] = named }
@@ -134,6 +133,17 @@ struct PreviewFile {
         if !renamed.isEmpty { design.renameAssets(renamed) }
         design.useStandInCodes()
         return (design, AssetStore(files: files))
+    }
+
+    /// About the most macOS takes to unpack a picture, in bytes; 0 for a PDF, which has no pixels of its own. Photos are unpacked a part at a
+    /// time. Other kinds can be unpacked whole, in all the bits they have to a color, and some take that twice.
+    static func unpackedSize(of picture: RenderPictureSource) -> Double {
+        guard case let .bitmap(source, index) = picture.kind else { return 0 }
+        let pixels = Double(picture.size.width) * Double(picture.size.height), kind = CGImageSourceGetType(source) as String? ?? ""
+        if ["public.jpeg", "public.heic", "public.heif", "public.avif"].contains(kind) { return pixels * 4 }
+        let properties = CGImageSourceCopyPropertiesAtIndex(source, index, nil) as? [CFString: Any]
+        let depth = max((properties?[kCGImagePropertyDepth] as? NSNumber)?.doubleValue ?? 0, 8)
+        return pixels * depth / 8 * (kind == "public.png" ? 4 : 8)
     }
 
     /// How many groups are in one another at the most.
