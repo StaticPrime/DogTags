@@ -98,6 +98,7 @@ extension DatabaseCheck {
         try? await Task.sleep(for: .milliseconds(150))
         returnKey(in: sheet)
         check("one that hangs up while it's asked says so", await wait(5) { model.problem?.contains("was lost") == true } && model.step == .connection, model.problem ?? "nothing")
+        check("and nothing's left open", await wait(5) { database.openCount == 0 }, "\(database.openCount)")
 
         // The Keychain refuses.
         database.change { ($0.listing, $0.password) = (.answers, "s3cret") }

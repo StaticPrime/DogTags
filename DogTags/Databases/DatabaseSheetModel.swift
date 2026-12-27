@@ -254,8 +254,9 @@ final class DatabaseSheetModel {
         working = "Looking for what’s there…"
         do {
             take(try await reader.tables())
-        } catch let error where Self.isAboutContent(error) {
+        } catch let error as DatabaseError {
             // Some may read what they know the name of without being let to see what there is.
+            guard case .refused = error else { throw error }
             take([])
             choice = .query
             notice = [notice, "DogTags couldn’t list what’s there, but a query can still be read. \(DatabaseNames.words(for: error))"].compactMap(\.self).joined(separator: " ")
@@ -481,6 +482,10 @@ final class DatabaseSheetModel {
             self.working = nil
             self.task = nil
             guard let failure, !(failure is CancellationError) else { return }
+            if self.step == .connection {
+                self.reader?.close()
+                self.reader = nil
+            }
             let isBesideFile = failure as? DatabaseError == .changesBesideFile
             if isBesideFile, self.step == .contents {
                 // Another app has begun to change it since. What to do about that is where the file is chosen.

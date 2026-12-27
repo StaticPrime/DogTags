@@ -70,7 +70,7 @@ nonisolated enum DatabaseNames {
     static func words(for error: any Error, at place: DatabasePlace? = nil) -> String {
         // With the whole folder to read from there's nothing DogTags isn't let in to: the file is in the middle of a change.
         if case let .file(file)? = place, file.isByFolder, error as? DatabaseError == .changesBesideFile {
-            return "“\(shown(file.name))” was left in the middle of a change. Open it in the app that uses it, quit that app, and try again."
+            return "“\(shown(file.name))” was left in the middle of a change. Open it with the app that made it, quit that app, and try again."
         }
         var words = tidy(error.localizedDescription)
         if case DatabaseError.untrusted = error {
