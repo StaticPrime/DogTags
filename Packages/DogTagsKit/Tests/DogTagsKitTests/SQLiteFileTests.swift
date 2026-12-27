@@ -111,6 +111,18 @@ import Testing
         #expect(Self.texts(try await session.rows(of: .query("SELECT name FROM staff"), mostRows: nil)) == [["name"], ["Ana Silva"], ["Bo Chen"]])
     }
 
+    /// The changes are beside the file, not beside a link to it.
+    @Test func aLinkIsReadAsTheFileItLeadsTo() async throws {
+        let folder = try SQLiteTestFolder(), elsewhere = try SQLiteTestFolder(), app = try SQLiteTestApp(folder.file("staff.db")), link = elsewhere.file("link.db")
+        try app.run("PRAGMA journal_mode = WAL; \(Self.staff) PRAGMA wal_checkpoint(TRUNCATE); INSERT INTO staff VALUES ('Bo Chen');")
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: folder.file("staff.db"))
+        let session = try await SQLiteSession.open(link)
+        #expect(Self.texts(try await session.rows(of: .query("SELECT name FROM staff"), mostRows: nil)) == [["name"], ["Ana Silva"], ["Bo Chen"]])
+        try folder.hide("staff.db-wal")
+        #expect(await Self.problem { try await session.tables() } == .changesBesideFile)
+        app.close()
+    }
+
     /// The app went away in the middle of a change, which left the file half changed.
     @Test func halfAChangeIsNeverRead() async throws {
         let folder = try SQLiteTestFolder(), file = folder.file("staff.db"), app = try SQLiteTestApp(file)

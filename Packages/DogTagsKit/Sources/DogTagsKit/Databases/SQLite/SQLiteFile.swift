@@ -33,7 +33,10 @@ struct SQLiteFile {
     }
 
     init(_ url: URL) throws {
-        path = url.path
+        // SQLite follows a link to the file itself, and keeps the changes beside that one.
+        let real = realpath(url.path, nil)
+        defer { free(real) }
+        path = real.map { String(cString: $0) } ?? url.path
         name = url.lastPathComponent.shortened(to: 60)
         // Not waiting is for pipes, which would wait for somebody to write to them.
         let file = Darwin.open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC)
