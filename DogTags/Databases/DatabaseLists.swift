@@ -114,7 +114,9 @@ struct RowsPreview: NSViewRepresentable {
     func makeNSView(context: Context) -> NSScrollView {
         let table = NSTableView()
         table.style = .plain
-        table.rowHeight = 20
+        // The room between the rows goes half above each, so that the words stand in the middle.
+        table.rowHeight = 15
+        table.intercellSpacing.height = 5
         table.backgroundColor = .clear
         table.gridStyleMask = .solidVerticalGridLineMask
         table.columnAutoresizingStyle = .noColumnAutoresizing
