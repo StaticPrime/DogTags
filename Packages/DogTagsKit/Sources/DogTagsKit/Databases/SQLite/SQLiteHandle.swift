@@ -25,6 +25,8 @@ final class SQLiteHandle {
         }, stopping)
         // No other file is ever opened along with this one.
         sqlite3_limit(opened, SQLITE_LIMIT_ATTACHED, 0)
+        // A view can make up text of any length out of nothing. That's room for any photo, and not for all of this Mac's memory.
+        sqlite3_limit(opened, SQLITE_LIMIT_LENGTH, 256 << 20)
         // Views come from whoever made the file: they may only use what does no more than work something out.
         try run("PRAGMA trusted_schema = OFF")
         try run("PRAGMA query_only = ON")
@@ -112,7 +114,9 @@ final class SQLiteHandle {
         case SQLITE_FLOAT: return .real(sqlite3_column_double(statement, place))
         case SQLITE_TEXT:
             guard let text = sqlite3_column_text(statement, place) else { return .text("") }
-            return .text(String(decoding: UnsafeBufferPointer(start: text, count: Int(sqlite3_column_bytes(statement, place))), as: UTF8.self))
+            // One that's too long is found to be so without all of it.
+            let count = min(Int(sqlite3_column_bytes(statement, place)), TableLimits.cellText + 1)
+            return .text(String(decoding: UnsafeBufferPointer(start: text, count: count), as: UTF8.self))
         case SQLITE_BLOB:
             let count = Int(sqlite3_column_bytes(statement, place))
             guard !isData, count <= TableLimits.cellText else { return .data }
@@ -128,14 +132,14 @@ final class SQLiteHandle {
 
     // MARK: Problems
 
-    /// What went wrong, in words. While rows are read, SQLite's own may have something out of them; before that they only have names.
-    private func problem(_ result: Int32, isRunning: Bool = true) -> DatabaseError {
-        switch result & 0xFF {
-        case SQLITE_INTERRUPT: return stop.problem ?? .lost
     private static func halfway(_ file: SQLiteFile) -> DatabaseError {
         .unsupported("“\(file.name)” was left in the middle of a change. Open it with the app that made it, quit that app, and try again.")
     }
 
+    /// What went wrong, in words. While rows are read, SQLite's own may have something out of them; before that they only have names.
+    private func problem(_ result: Int32, isRunning: Bool = true) -> DatabaseError {
+        switch result & 0xFF {
+        case SQLITE_INTERRUPT: return stop.problem ?? .lost
         case SQLITE_NOTADB: return .notADatabase
         case SQLITE_CORRUPT: return .unsupported("Part of “\(file.name)” is damaged, so it can’t be read.")
         case SQLITE_BUSY, SQLITE_LOCKED: return stop.problem ?? .unsupported("Another app is writing to “\(file.name)”. Try again when it’s done.")

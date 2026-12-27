@@ -184,6 +184,8 @@ import Testing
         #expect(await Self.problem { try await session.rows(of: numbers(1_000, "hex(zeroblob(400000))"), mostRows: nil) } == .tooLarge)
         #expect(await Self.problem { try await session.rows(of: numbers(1, "hex(zeroblob(4000000))"), mostRows: nil) } == .tooLarge)
         #expect(await Self.problem { try await session.rows(of: numbers(1, "hex(zeroblob(900000000))"), mostRows: nil) } == .tooLarge)
+        // Nor is it made just to be counted.
+        #expect(await Self.problem { try await session.rows(of: numbers(1, "length(printf('%.*c', 900000000, 'x'))"), mostRows: nil) } == .tooLarge)
         #expect(await Self.problem { try await session.rows(of: .query("SELECT " + (0...TableLimits.columns).map(String.init).joined(separator: ", ")), mostRows: nil) } == .tooLarge)
     }
 
