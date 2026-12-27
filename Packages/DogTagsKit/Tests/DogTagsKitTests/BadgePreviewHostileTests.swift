@@ -79,6 +79,14 @@ struct BadgePreviewHostileTests {
         }
     }
 
+    @Test func namesOfNothingButSlashesTakeNoTime() throws {
+        let long = String(repeating: "/", count: 65_000)
+        #expect(ZipReader.normalized(long + "a/b") == "a/b" && ZipReader.normalized(long).isEmpty && ZipReader.normalized("\\\\a\\b") == "a/b")
+        let file = try FormatTestFile.archive([("badge.json", Data("{\"formatVersion\":6}".utf8))] + (0..<60).map { (long + "\($0)", Data()) })
+        let took = WorkTimer.seconds { #expect((try? ZipReader(data: file, limits: PreviewLimits.zip))?.entries.last?.path == "59") }
+        #expect(took < 0.5)
+    }
+
     @Test func tooManyLettersFallBackToTheFilesPicture() throws {
         let long = RenderProbe.design([Layer(name: "Long", content: .text(TextContent(string: String(repeating: "word ", count: 1200))), placement: Placement(x: 5, y: 5, width: 60, height: 40))])
         #expect(try BadgePreview.icon(of: BadgePreviewTests.file(long, preview: nil), maxPixelSize: 1024) == nil)

@@ -127,9 +127,8 @@ final class ZipReader {
 
     /// Forward slashes and no leading slash.
     static func normalized(_ path: String) -> String {
-        var path = path.replacingOccurrences(of: "\\", with: "/")
-        while path.hasPrefix("/") { path.removeFirst() }
-        return path
+        // All at once: a crafted name can start with 65,000 of them, and taking them off one by one moves the rest each time.
+        String(path.replacingOccurrences(of: "\\", with: "/").drop { $0 == "/" })
     }
 
     private static func name(in bytes: UnsafeRawBufferPointer, at start: Int, length: Int) -> String {
