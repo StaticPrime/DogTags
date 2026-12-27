@@ -151,6 +151,17 @@ extension PassCheck {
         await work.value
         check("and replaced when it is", desk.isWhole("Ana Silva.pkpass") && desk.data("Notes.txt") == Data("other".utf8))
 
+        // A folder that files can be put in, and that doesn't say what's there, as a drop box is.
+        for name in desk.names { try? FileManager.default.removeItem(at: desk.folder.appendingPathComponent(name)) }
+        try? Data("mine".utf8).write(to: desk.folder.appendingPathComponent("Bo Chen.pkpass"))
+        try? FileManager.default.setAttributes([.posixPermissions: 0o300], ofItemAtPath: desk.folder.path)
+        work = Task { await flow.export([all[0], all[1]], of: run, as: .files) }
+        check("files are asked about in a folder that can't be looked into", await wait(5) { said(in: window.attachedSheet).contains("already exist") }, said(in: window.attachedSheet))
+        if let alert = window.attachedSheet { window.endSheet(alert, returnCode: .alertSecondButtonReturn) }
+        await work.value
+        try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: desk.folder.path)
+        check("and left alone there too", desk.data("Bo Chen.pkpass") == Data("mine".utf8))
+
         // One file with all of them.
         desk.empty()
         desk.file = desk.folder.appendingPathComponent("Badge.pkpasses")

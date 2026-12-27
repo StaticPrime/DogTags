@@ -143,7 +143,11 @@ nonisolated struct PassExporter: Sendable {
 
     /// The files that would be written over in a folder.
     func existing(in folder: URL) -> [String] {
-        let there = Set((try? FileManager.default.contentsOfDirectory(atPath: folder.path))?.map(Self.key) ?? [])
+        guard let names = try? FileManager.default.contentsOfDirectory(atPath: folder.path) else {
+            // A drop box takes files and doesn't list them, but each can be asked for by its name.
+            return files.filter { FileManager.default.fileExists(atPath: folder.appendingPathComponent($0).path) }
+        }
+        let there = Set(names.map(Self.key))
         return files.filter { there.contains(Self.key($0)) }
     }
 
