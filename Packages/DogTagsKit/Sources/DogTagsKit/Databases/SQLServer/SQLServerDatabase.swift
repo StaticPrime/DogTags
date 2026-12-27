@@ -95,8 +95,8 @@ extension TDSConnection: DatabaseSession {
         var builder: DatabaseTableBuilder?
         let stopsWhenFull = mostRows.map { $0 < TableLimits.rows - 1 } ?? false
         do {
-            try await run("BEGIN TRANSACTION")
             do {
+                try await run("BEGIN TRANSACTION")
                 try await run(query) { token in
                     switch token {
                     case let .columns(columns) where !columns.isEmpty:

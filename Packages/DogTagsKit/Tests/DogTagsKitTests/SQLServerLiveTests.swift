@@ -141,6 +141,26 @@ struct SQLServerLiveTests {
         #expect(try await Self.query("SELECT COUNT(*) FROM sys.dm_exec_requests WHERE command = 'SELECT' AND session_id <> @@SPID AND session_id > 50").table.rows[1][0].text == "0")
     }
 
+    /// Whenever that is, no transaction stays open.
+    @Test func cancelingAtAnyMomentUndoesIt() async throws {
+        try await Self.made.value
+        let session = try await Self.open(), other = try await Self.open()
+        for round in 0..<150 {
+            let reading = Task { try await session.rows(of: .query("SELECT TOP (20000) * FROM dbo.Many"), mostRows: nil) }
+            try await Task.sleep(for: .microseconds(round * 40))
+            reading.cancel()
+            _ = await reading.result
+            var open = ""
+            for _ in 0..<50 where open != "0" {
+                open = try await other.rows(of: .query("SELECT COALESCE(SUM(open_transaction_count), 0) FROM sys.dm_exec_sessions WHERE program_name = 'DogTags' AND session_id <> @@SPID"), mostRows: nil).table.rows[1][0].text
+                if open != "0" { try await Task.sleep(for: .milliseconds(20)) }
+            }
+            #expect(open == "0", "round \(round)")
+        }
+        await session.close()
+        await other.close()
+    }
+
     @Test func whatGoesWrong() async throws {
         try await Self.made.value
         await #expect(throws: DatabaseError.noSuchDatabase("Nowhere")) { try await Self.open(database: "Nowhere") }
