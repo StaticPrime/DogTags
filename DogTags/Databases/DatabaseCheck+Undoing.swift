@@ -140,5 +140,31 @@ extension DatabaseCheck {
         if let sheet = closed?.attachedSheet { closed?.endSheet(sheet) }
         await clear(asking)
     }
+
+    /// The keyboard alone, in a query.
+    static func checkTyping() async {
+        let bench = Bench(), text = "SELECT 1", database = database { $0.rows[text] = DatabaseRows(people) }
+        guard let (sheet, model) = await connect(bench) else {
+            check("it connects", false)
+            return await clear(bench)
+        }
+        model.choice = .query
+        guard await wait(5, until: { queryView(in: sheet) != nil }), let view = queryView(in: sheet) else {
+            check("a query can be typed", false)
+            return await clear(bench)
+        }
+        sheet.makeFirstResponder(view)
+        for character in text { FieldsCheck.post(String(character), 0, in: sheet) }
+        await wait(3) { model.query == text }
+        try? await Task.sleep(for: .milliseconds(200))
+        // (As the app hands it to its front window, which there's none of while the screen's locked.)
+        if let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: sheet.windowNumber, context: nil, characters: "\r", charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36) { _ = sheet.performKeyEquivalent(with: event) }
+        check("⌘↩ shows the rows", await wait(5) { firstRows(in: sheet)?.numberOfRows == 3 } && model.query == text && database.log.limits == [DatabaseSheetModel.previewRows], "\(model.query.debugDescription) \(database.log.limits)")
+        sheet.makeFirstResponder(view)
+        escape(in: sheet)
+        check("Escape in the query closes the sheet, as anywhere in it", await wait(3) { bench.sheet == nil }, "\(String(describing: sheet.firstResponder)) \(model.query)")
+        if let sheet = bench.sheet { bench.window.window?.endSheet(sheet) }
+        await clear(bench)
+    }
 }
 #endif
