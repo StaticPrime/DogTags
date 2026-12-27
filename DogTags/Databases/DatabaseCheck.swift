@@ -275,6 +275,13 @@ enum DatabaseCheck {
         let typed = model()
         for character in "postgres://ana@db.example.com/hr" { typed.host.append(character) }
         check("one that's typed out isn't interrupted", typed.host == "postgres://ana@db.example.com/hr" && typed.canConnect)
+        let open = model()
+        for character in "postgres://ana:p@db.example.com/hr?sslmode=disable" { open.host.append(character) }
+        open.connect()
+        check("one that does without privacy isn't gone on with before what that means is shown", open.working == nil && open.security == .none && open.host == "db.example.com" && open.password == "p" && open.problem?.contains("Privacy") == true, open.working ?? "")
+        open.connect()
+        check("and is, once that's been seen", open.working != nil && open.problem == nil)
+        open.stop()
         let nonsense = model()
         nonsense.host = "https://example.com/hr"
         nonsense.connect()
