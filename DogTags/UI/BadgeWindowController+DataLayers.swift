@@ -37,7 +37,10 @@ extension BadgeWindowController {
 
     /// Puts edited fields in the badge.
     func applyFields(_ draft: FieldDraft) {
+        let source = controller.data.source
         controller.perform("Edit Fields", update: [.data, .content]) { $0 = draft.applied(to: $0) }
+        // The link goes with a field it can't do without.
+        if let source, controller.data.source == nil { recordsForget(source) }
     }
 
     // MARK: Inserting

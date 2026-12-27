@@ -32,7 +32,7 @@ enum DatabaseCheck {
                     await counter.run([("form", checkForm), ("kept", checkKept), ("keychain", checkKeychain), ("names", checkNames), ("reader", checkReader),
                                        ("connecting", checkConnecting), ("refusals", checkRefusals), ("choosing", checkChoosing), ("query", checkQuery), ("linking", checkLinking), ("importing", checkImporting),
                                        ("refresh", checkRefresh), ("missing", checkMissing), ("trouble", checkTrouble), ("unlinking", checkUnlinking), ("earlier", checkEarlier),
-                                       ("canceling", checkCanceling), ("closing", checkClosing), ("hostile", checkHostile), ("many", checkMany), ("looks", checkLooks), ("folder", checkFolder), ("file", checkFile), ("outside", checkOutside), ("hurrying", checkHurrying),
+                                       ("canceling", checkCanceling), ("closing", checkClosing), ("hostile", checkHostile), ("many", checkMany), ("looks", checkLooks), ("folder", checkFolder), ("file", checkFile), ("outside", checkOutside), ("undoing", checkUndoing), ("hurrying", checkHurrying),
                                        ("untouched", checkUntouched)],
                                       only: defaults.string(forKey: "DTDatabaseOnly"))
                 }
