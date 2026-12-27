@@ -41,7 +41,7 @@ final class PostgresStream: @unchecked Sendable {
                 return self.opening
             }
             let bytes: [UInt8] = try await withCheckedThrowingContinuation { done in
-                if let opening { opening.wait(done) } else { Self.receive(from: connection) { done.resume(with: $0) } }
+                if let opening { opening.wait(done) } else { Self.receive(from: connection) { bytes, _ in done.resume(with: bytes) } }
             }
             guard !bytes.isEmpty else { continue }
             lock.withLock { heard = ProcessInfo.processInfo.systemUptime }
@@ -49,10 +49,11 @@ final class PostgresStream: @unchecked Sendable {
         }
     }
 
-    private static func receive(from connection: NWConnection, _ take: @escaping @Sendable (Result<[UInt8], any Error>) -> Void) {
+    /// `take` also gets what macOS says went wrong, if it says so.
+    private static func receive(from connection: NWConnection, _ take: @escaping @Sendable (Result<[UInt8], any Error>, NWError?) -> Void) {
         connection.receive(minimumIncompleteLength: 1, maximumLength: 1 << 18) { data, _, isAll, error in
-            if let data, !data.isEmpty { return take(.success([UInt8](data))) }
-            take(isAll || error != nil ? .failure(DatabaseError.lost) : .success([]))
+            if let data, !data.isEmpty { return take(.success([UInt8](data)), nil) }
+            take(isAll || error != nil ? .failure(DatabaseError.lost) : .success([]), error)
         }
     }
 
@@ -148,10 +149,11 @@ final class PostgresStream: @unchecked Sendable {
                     default: break
                     }
                 }
-                // The only way to hear of a server that hangs up before encryption has started is to be waiting for something from it.
-                receive(from: connection) { result in
+                // The only way to hear of a server that hangs up before encryption has started is to be waiting for something from it. That nobody
+                // answered may be heard here first, too.
+                receive(from: connection) { result, error in
                     opening.finish(result)
-                    if case .failure = result { outcome.finish(.failure(Trouble(error: .posix(.ECONNRESET)))) }
+                    if case .failure = result { outcome.finish(.failure(Trouble(error: error ?? .posix(.ECONNRESET)))) }
                 }
                 queue.asyncAfter(deadline: .now() + max(timeout, 0)) { outcome.finish(.failure(Trouble(error: nil, isDenied: denied.withLock { $0 }))) }
                 connection.start(queue: queue)

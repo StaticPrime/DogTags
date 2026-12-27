@@ -336,6 +336,28 @@ struct SQLServerConnectionTests {
         await session.close()
     }
 
+    /// What answers DogTags' own questions may be no SQL Server at all.
+    @Test func answersToSomethingElse() async throws {
+        for tokens in [TDSWords.names(["Ada"]), TDSWords.columns((0..<9).map { ("c\($0)", TDSWords.nvarchar) }) + TDSWords.row((0..<9).map { TDSWords.text("\($0)") }) + TDSWords.done()] {
+            let session = try await Self.open(try await Self.answering(tokens))
+            #expect(await Self.error { _ = try await session.tables() } == .lost)
+            #expect(await Self.error { _ = try await session.rows(of: .table(DatabaseTable(schema: "dbo", name: "Staff")), mostRows: nil) } == .lost)
+            await session.close()
+        }
+    }
+
+    /// However few tables are said to have names without end, they aren't all kept.
+    @Test func namesWithoutEnd() async throws {
+        let long = TDSWords.text(String(repeating: "x", count: 30_000)), row = TDSWords.row([long, long, long])
+        let server = try await ScriptedSQLServer {
+            $0.packetSize = 32_000
+            $0.answer = { _ in .endless(first: TDSWords.columns((0..<3).map { ("c\($0)", TDSWords.nvarchar) }), again: row) }
+        }
+        let session = try await Self.open(server)
+        #expect(await Self.error { _ = try await session.tables() } == .tooLarge)
+        await session.close()
+    }
+
     @Test func aTableThatsGone() async throws {
         let server = try await Self.answering(TDSWords.columns([("name", TDSWords.nvarchar), ("system_type_id", TDSWords.int)]) + TDSWords.done())
         let session = try await Self.open(server)

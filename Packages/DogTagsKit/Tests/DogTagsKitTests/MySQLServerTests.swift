@@ -150,11 +150,11 @@ import os
     // MARK: Not getting there
 
     @Test func nobodyThere() async throws {
-        let server = try await ScriptedMySQL(), address = server.address()
-        await server.stopListening()
-        guard case .cantReach = await error({ try await MySQLDatabase.open(address, password: "", timeout: 10) }) else {
-            Issue.record("Nothing's listening there.")
-            return
+        // Many times over: what comes first of what macOS says about it isn't always the same.
+        let address = DatabaseAddress(kind: .mySQL, host: "127.0.0.1", port: 1, database: "", user: "a", security: .none)
+        await withTaskGroup(of: DatabaseError?.self) { group in
+            for _ in 0..<300 { group.addTask { await error { try await MySQLDatabase.open(address, password: "", timeout: 30) } } }
+            for await problem in group { #expect(problem == .cantReach("Connection refused")) }
         }
         for port in [0, -1, 65_536] {
             let nowhere = DatabaseAddress(kind: .mySQL, host: "127.0.0.1", port: port, database: "", user: "a", security: .none)

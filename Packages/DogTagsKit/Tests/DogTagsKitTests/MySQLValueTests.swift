@@ -52,6 +52,12 @@ struct MySQLValueTests {
         #expect(try cell(column(.double), binary: little((-2.5).bitPattern)) == number("-2.5"))
         #expect(try cell(column(.double), "1e20") == number("100000000000000000000"))
         #expect(try cell(column(.double), "3") == number("3"))
+        // All its digits, as the other kinds of database have them too.
+        #expect(try cell(column(.double), binary: little((0.1 + 0.2).bitPattern)) == number("0.30000000000000004"))
+        #expect(try cell(column(.double), binary: little(123_456_789.123_456_79.bitPattern)) == number("123456789.12345679"))
+        #expect(try cell(column(.double), binary: little(1_234_567_890_123_456_789.0.bitPattern)) == number("1234567890123456800"))
+        #expect(try cell(column(.double), binary: little(1.5e-7.bitPattern)) == number("0.00000015"))
+        #expect(try cell(column(.double), binary: little((-0.0).bitPattern)) == number("0"))
     }
 
     /// Zeros in front are part of a badge's number to whoever set the column up to have them.

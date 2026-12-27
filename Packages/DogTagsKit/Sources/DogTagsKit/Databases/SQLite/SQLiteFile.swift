@@ -33,7 +33,10 @@ struct SQLiteFile {
     }
 
     init(_ url: URL) throws {
-        path = url.path
+        // SQLite follows a link to the file itself, and keeps the changes beside that one.
+        let real = realpath(url.path, nil)
+        defer { free(real) }
+        path = real.map { String(cString: $0) } ?? url.path
         name = url.lastPathComponent.shortened(to: 60)
         // Not waiting is for pipes, which would wait for somebody to write to them.
         let file = Darwin.open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC)
@@ -54,8 +57,8 @@ struct SQLiteFile {
         isTakenAsFixed = try Self.size(of: path + "-wal") == 0
     }
 
-    /// How it's opened: only to be read.
-    var address: String { URL(fileURLWithPath: path).absoluteString + "?mode=ro" + (isTakenAsFixed ? "&immutable=1" : "") }
+    /// How it's opened: only to be read, and the same goes for "staff.db-shm", which SQLite otherwise makes or writes to where it may.
+    var address: String { URL(fileURLWithPath: path).absoluteString + "?mode=ro&readonly_shm=1" + (isTakenAsFixed ? "&immutable=1" : "") }
 
     /// Throws when somebody changed the file since. Otherwise the rows may be from before and after.
     func checkUnchanged() throws {

@@ -78,7 +78,8 @@ final class MySQLNetworkStream: MySQLByteStream {
         let firstRead = MySQLOnce<Read>(), lost = MySQLOnce<Void>(), ready = MySQLOnce<Result<Void, DatabaseError>>()
         receive(on: connection) { read in
             if opening.greeting == nil, read.isEnd {
-                opening.fail(.unsupported(MySQLOpening.notMySQL))
+                // That nobody answered at all may be heard here first, too.
+                if let error = read.error { ready.give(.failure(opening.failure(error))) } else { opening.fail(.unsupported(MySQLOpening.notMySQL)) }
                 connection.forceCancel()
             }
             firstRead.give(read)
@@ -138,7 +139,7 @@ final class MySQLNetworkStream: MySQLByteStream {
             }
             let read = await next.value()
             if !read.bytes.isEmpty { return read.bytes }
-            if read.isEnd || read.hasFailed { throw DatabaseError.lost }
+            if read.isEnd || read.error != nil { throw DatabaseError.lost }
         }
     }
 
@@ -147,13 +148,13 @@ final class MySQLNetworkStream: MySQLByteStream {
     struct Read: Sendable {
         var bytes: [UInt8]
         var isLast: Bool
-        var hasFailed: Bool
+        var error: NWError?
         var isEnd: Bool { isLast && bytes.isEmpty }
     }
 
     private static func receive(on connection: NWConnection, _ done: @escaping @Sendable (Read) -> Void) {
         connection.receive(minimumIncompleteLength: 1, maximumLength: 256 << 10) { data, _, isLast, error in
-            done(Read(bytes: data.map([UInt8].init) ?? [], isLast: isLast, hasFailed: error != nil))
+            done(Read(bytes: data.map([UInt8].init) ?? [], isLast: isLast, error: error))
         }
     }
 }

@@ -175,6 +175,8 @@ enum TDSValues {
 
     /// The type, how much more there is to say about it, that, and the value.
     private static func variant(_ bytes: ArraySlice<UInt8>) throws(TDSError) -> TableCell {
+        // The most one has, with all there's to say about it.
+        guard bytes.count <= 8_016 else { throw .nonsense }
         var reader = TDSReader(Array(bytes))
         do {
             guard let id = TDSTypeID(rawValue: try reader.byte()), id != .variant, id != .clr else { throw TDSError.nonsense }

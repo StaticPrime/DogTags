@@ -111,6 +111,51 @@ import Testing
         #expect(Self.texts(try await session.rows(of: .query("SELECT name FROM staff"), mostRows: nil)) == [["name"], ["Ana Silva"], ["Bo Chen"]])
     }
 
+    /// The changes are beside the file, not beside a link to it.
+    @Test func aLinkIsReadAsTheFileItLeadsTo() async throws {
+        let folder = try SQLiteTestFolder(), elsewhere = try SQLiteTestFolder(), app = try SQLiteTestApp(folder.file("staff.db")), link = elsewhere.file("link.db")
+        try app.run("PRAGMA journal_mode = WAL; \(Self.staff) PRAGMA wal_checkpoint(TRUNCATE); INSERT INTO staff VALUES ('Bo Chen');")
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: folder.file("staff.db"))
+        let session = try await SQLiteSession.open(link)
+        #expect(Self.texts(try await session.rows(of: .query("SELECT name FROM staff"), mostRows: nil)) == [["name"], ["Ana Silva"], ["Bo Chen"]])
+        try folder.hide("staff.db-wal")
+        #expect(await Self.problem { try await session.tables() } == .changesBesideFile)
+        app.close()
+    }
+
+    /// Where DogTags is let in to the whole folder, it still only reads: nothing in it is made, changed or taken away. These are copies, without the
+    /// app that wrote the changes: within one process SQLite shares "-shm" between the two, and the app's connection is free to write to it.
+    @Test func nothingBesideAFileIsTouched() async throws {
+        let folder = try SQLiteTestFolder(), app = try SQLiteTestApp(folder.file("staff.db"))
+        try app.run("PRAGMA journal_mode = WAL; \(Self.staff) PRAGMA wal_checkpoint(TRUNCATE); INSERT INTO staff VALUES ('Bo Chen');")
+        func left(_ names: [String]) throws -> SQLiteTestFolder {
+            let left = try SQLiteTestFolder()
+            for name in names { try FileManager.default.copyItem(at: folder.file(name), to: left.file(name)) }
+            return left
+        }
+        func contents(_ folder: SQLiteTestFolder) throws -> [String: [AnyHashable]] {
+            try Dictionary(uniqueKeysWithValues: folder.names().map { name in
+                let facts = try FileManager.default.attributesOfItem(atPath: folder.file(name).path)
+                return (name, [try Data(contentsOf: folder.file(name)), facts[.modificationDate] as? Date, facts[.systemFileNumber] as? Int])
+            })
+        }
+        for (place, isWhole) in [(try left(["staff.db", "staff.db-wal", "staff.db-shm"]), true), (try left(["staff.db", "staff.db-wal"]), false)] {
+            let before = try contents(place)
+            let problem = await Self.problem {
+                let session = try await SQLiteSession.open(place.file("staff.db"))
+                #expect(try await session.tables().map(\.name) == ["staff"])
+                #expect(Self.texts(try await session.rows(of: .query("SELECT name FROM staff"), mostRows: nil)) == [["name"], ["Ana Silva"], ["Bo Chen"]])
+                await session.close()
+            }
+            #expect(try contents(place) == before)
+            guard !isWhole else { #expect(problem == nil); continue }
+            // The old rows alone aren't given either.
+            guard case let .unsupported(words) = problem else { Issue.record("\(String(describing: problem))"); continue }
+            #expect(words.contains("middle of a change"))
+        }
+        app.close()
+    }
+
     /// The app went away in the middle of a change, which left the file half changed.
     @Test func halfAChangeIsNeverRead() async throws {
         let folder = try SQLiteTestFolder(), file = folder.file("staff.db"), app = try SQLiteTestApp(file)

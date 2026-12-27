@@ -51,7 +51,7 @@ extension TDSConnection: DatabaseSession {
             AND NOT EXISTS (SELECT 1 FROM sys.extended_properties AS p
                 WHERE p.class = 1 AND p.major_id = o.object_id AND p.minor_id = 0 AND p.name = 'microsoft_database_tools_support')
             ORDER BY s.name, o.name
-            """)
+            """, columns: 3)
             return cells.map { DatabaseTable(schema: $0[0], name: $0[1], isView: $0[2] == "V") }
         }
     }
@@ -79,7 +79,7 @@ extension TDSConnection: DatabaseSession {
         AND HAS_PERMS_BY_NAME(\(text), 'OBJECT', 'SELECT', QUOTENAME(c.name), 'COLUMN') = 1
         AND ISNULL(COLUMNPROPERTY(c.object_id, c.name, 'IsHidden'), 0) = 0
         ORDER BY c.column_id
-        """)
+        """, columns: 2)
         guard !columns.isEmpty else { throw DatabaseError.refused("There’s no table \(name) any more, or this user can’t read it.") }
         let kept = columns.filter { !Self.unreadableTypes.contains($0[1]) }.map { quoted($0[0]) }
         let skipped = columns.filter { Self.unreadableTypes.contains($0[1]) }.map { $0[0] }
@@ -122,13 +122,16 @@ extension TDSConnection: DatabaseSession {
 
     private func undo() async throws { try await run("IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION", isTidying: true) }
 
-    /// The rows of one of DogTags' own questions, as text.
-    private func cells(_ query: String) async throws -> [[String]] {
-        var rows: [[String]] = []
+    /// The rows of one of DogTags' own questions, as text, each with as many `columns` as were asked for. What doesn't have them is no SQL Server's
+    /// answer.
+    private func cells(_ query: String, columns: Int) async throws -> [[String]] {
+        var rows: [[String]] = [], size = 0
         do {
             try await run(query) { token in
                 guard case let .row(cells) = token else { return true }
-                guard rows.count < TableLimits.rows else { throw DatabaseError.tooLarge }
+                guard cells.count == columns else { throw DatabaseError.lost }
+                size += cells.reduce(0) { $0 + $1.text.utf8.count }
+                guard rows.count < TableLimits.rows, size <= TableLimits.text else { throw DatabaseError.tooLarge }
                 rows.append(cells.map(\.text))
                 return true
             }

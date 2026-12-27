@@ -25,6 +25,8 @@ final class SQLiteHandle {
         }, stopping)
         // No other file is ever opened along with this one.
         sqlite3_limit(opened, SQLITE_LIMIT_ATTACHED, 0)
+        // A view can make up text of any length out of nothing. That's room for any photo, and not for all of this Mac's memory.
+        sqlite3_limit(opened, SQLITE_LIMIT_LENGTH, 256 << 20)
         // Views come from whoever made the file: they may only use what does no more than work something out.
         try run("PRAGMA trusted_schema = OFF")
         try run("PRAGMA query_only = ON")
@@ -112,7 +114,9 @@ final class SQLiteHandle {
         case SQLITE_FLOAT: return .real(sqlite3_column_double(statement, place))
         case SQLITE_TEXT:
             guard let text = sqlite3_column_text(statement, place) else { return .text("") }
-            return .text(String(decoding: UnsafeBufferPointer(start: text, count: Int(sqlite3_column_bytes(statement, place))), as: UTF8.self))
+            // One that's too long is found to be so without all of it.
+            let count = min(Int(sqlite3_column_bytes(statement, place)), TableLimits.cellText + 1)
+            return .text(String(decoding: UnsafeBufferPointer(start: text, count: count), as: UTF8.self))
         case SQLITE_BLOB:
             let count = Int(sqlite3_column_bytes(statement, place))
             guard !isData, count <= TableLimits.cellText else { return .data }
@@ -128,6 +132,10 @@ final class SQLiteHandle {
 
     // MARK: Problems
 
+    private static func halfway(_ file: SQLiteFile) -> DatabaseError {
+        .unsupported("“\(file.name)” was left in the middle of a change. Open it with the app that made it, quit that app, and try again.")
+    }
+
     /// What went wrong, in words. While rows are read, SQLite's own may have something out of them; before that they only have names.
     private func problem(_ result: Int32, isRunning: Bool = true) -> DatabaseError {
         switch result & 0xFF {
@@ -137,7 +145,9 @@ final class SQLiteHandle {
         case SQLITE_BUSY, SQLITE_LOCKED: return stop.problem ?? .unsupported("Another app is writing to “\(file.name)”. Try again when it’s done.")
         // It would have to mend the file, with what's beside it, and that's not for DogTags to do.
         case SQLITE_READONLY where (result == SQLITE_READONLY | (3 << 8) || result == SQLITE_READONLY | (1 << 8)) && file.canReadChanges:
-            return .unsupported("“\(file.name)” was left in the middle of a change. Open it with the app that made it, quit that app, and try again.")
+            return Self.halfway(file)
+        // All of it may be read, but the changes in "-wal" can't be found without a file that isn't there any more.
+        case SQLITE_CANTOPEN where !file.isTakenAsFixed && file.canReadChanges: return Self.halfway(file)
         // It would have to read or make a file beside this one.
         case SQLITE_CANTOPEN, SQLITE_AUTH, SQLITE_PERM, SQLITE_READONLY: return .changesBesideFile
         case SQLITE_IOERR: return .unsupported("“\(file.name)” couldn’t be read from the disk.")

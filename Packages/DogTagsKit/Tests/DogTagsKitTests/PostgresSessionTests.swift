@@ -118,7 +118,9 @@ import Testing
             _ = try await line.first()
             try await Self.prove(line, server, ways: ["SCRAM-SHA-256"], password: "secret", saysProof: false)
         }
-        #expect(Self.isUntrusted(await Self.problem { try await Self.open(server) }))
+        guard case let .unsupported(words) = await Self.problem({ try await Self.open(server) }) else { Issue.record("let in"); return }
+        // There's no certificate here to speak of.
+        #expect(words.contains("password") && !words.contains("certificate"))
         server.stop()
     }
 
@@ -189,11 +191,12 @@ import Testing
     }
 
     @Test func nobodyThere() async throws {
-        let server = try await PostgresStandIn { _, _ in }, address = server.address()
-        server.stop()
-        try await Task.sleep(for: .milliseconds(100))
-        let problem = await Self.problem { try await PostgresSession.open(address, password: "", timeout: 30) }
-        guard case .cantReach = problem else { Issue.record("\(String(describing: problem))"); return }
+        // Many times over: what comes first of what macOS says about it isn't always the same.
+        let address = DatabaseAddress(kind: .postgreSQL, host: "127.0.0.1", port: 1, user: "ana", security: .none)
+        await withTaskGroup(of: DatabaseError?.self) { group in
+            for _ in 0..<300 { group.addTask { await Self.problem { try await PostgresSession.open(address, password: "", timeout: 30) } } }
+            for await problem in group { #expect(problem == .cantReach("Connection refused")) }
+        }
         for (host, port) in [("", 5432), ("  ", 5432), ("127.0.0.1", 0), ("127.0.0.1", -1), ("127.0.0.1", 70_000)] {
             guard case .cantReach = await Self.problem({ try await PostgresSession.open(DatabaseAddress(kind: .postgreSQL, host: host, port: port), password: "", timeout: 30) }) else { Issue.record("reached"); continue }
         }
@@ -444,6 +447,27 @@ import Testing
         server.stop()
     }
 
+    /// Only a few rows were asked for, and the server goes on and on.
+    @Test func aServerThatDoesntKeepToTheLimitIsLeft() async throws {
+        let server = try await PostgresStandIn { server, line in
+            _ = try await line.first()
+            try await line.welcome()
+            var query = ""
+            while true {
+                let (letter, _) = try await line.message()
+                query.append(letter)
+                if letter == "Q" { try await line.send(Line.finished + Line.ready) }
+                guard letter == "S" else { continue }
+                try await line.send(Line.columns([("a", 25)]))
+                guard query.contains("E") else { try await line.send(Line.ready); continue }
+                while true { try await line.send(Array(repeating: Line.row(["x"]), count: 100).flatMap(\.self)) }
+            }
+        }
+        let session = try await Self.open(server)
+        #expect(await Self.problem { try await session.rows(of: .query("SELECT 1"), mostRows: 5) } == .lost)
+        server.stop()
+    }
+
     // MARK: Problems
 
     @Test(arguments: [
@@ -542,6 +566,16 @@ import Testing
         let server = try await Self.answering { _ in Line.Answer(columns: [("a", 25)], isSilent: true) }
         let session = try await Self.open(server, patience: 0.5)
         #expect(await Self.problem { try await session.rows(of: .query("SELECT 1"), mostRows: nil) } == .timedOut)
+        server.stop()
+    }
+
+    /// Somebody looks at the list of tables for a while before they choose one. Nothing was asked meanwhile, so the server wasn't silent.
+    @Test func aSessionThatWasLeftAloneStillAnswers() async throws {
+        let server = try await Self.answering { _ in Self.staff }
+        let session = try await Self.open(server, patience: 4)
+        try await Task.sleep(for: .seconds(4.5))
+        #expect(try await session.rows(of: .query("SELECT 1"), mostRows: nil).table.rows.count == 3)
+        #expect(server.noted.filter { $0 == "start" }.count == 1)
         server.stop()
     }
 

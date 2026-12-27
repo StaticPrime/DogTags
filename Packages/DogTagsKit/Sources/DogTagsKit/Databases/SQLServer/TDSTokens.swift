@@ -176,12 +176,16 @@ struct TDSTokenReader {
     private static func value(_ type: TDSType, _ reader: inout TDSReader) throws(TDSError) -> ArraySlice<UInt8>? {
         guard type.layout == .pieces else { return try length(type, &reader).map { length throws(TDSError) in try reader.slice(length) } }
         guard try reader.number(UInt64.self) != .max else { return nil }
-        var first: ArraySlice<UInt8> = [], joined: [UInt8]?
+        // Most come in one piece, which isn't copied. Others are added to in place, since there may be millions.
+        var first: ArraySlice<UInt8> = [], joined: [UInt8] = []
         while true {
             let length = try reader.length32()
-            guard length > 0 else { return joined.map { $0[...] } ?? first }
+            guard length > 0 else { return joined.isEmpty ? first : joined[...] }
             let piece = try reader.slice(length)
-            if first.isEmpty { first = piece } else { joined = (joined ?? Array(first)) + piece }
+            if first.isEmpty { first = piece } else {
+                if joined.isEmpty { joined += first }
+                joined += piece
+            }
         }
     }
 

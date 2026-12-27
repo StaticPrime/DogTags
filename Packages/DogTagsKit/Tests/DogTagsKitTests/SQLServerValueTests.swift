@@ -77,6 +77,18 @@ struct SQLServerValueTests {
         #expect(try Self.cell(type, "0400000000000000 02000000 3DD8 02000000 36DC 00000000").text == "🐶")
     }
 
+    /// A text of half a million letters, each sent by itself, takes no longer than the letters do.
+    @Test func manyPiecesAreJoinedQuickly() throws {
+        let count = 500_000, letter = TDSWords.bytes("02000000 4100")
+        let row = [0xD1] + TDSWords.bytes("FEFFFFFFFFFFFFFF") + [[UInt8]](repeating: letter, count: count).joined() + [0, 0, 0, 0]
+        var reader = TDSTokenReader()
+        reader.add(TDSPacket(type: 4, isLast: true, payload: TDSWords.columns([("A", TDSWords.bytes("E7 FFFF 0904D00034"))]) + row))
+        _ = try reader.next()
+        var token: TDSToken?
+        #expect(try WorkTimer.seconds { token = try reader.next() } < 3)
+        #expect(token == .row([TableCell(String(repeating: "A", count: count))]))
+    }
+
     @Test(arguments: ["2604", "6D08", "6E08", "6A050502", "6F08", "28", "2907", "2A07", "2B07", "2410", "6801", "62 401F0000"])
     func nothingIsEmpty(type: String) throws {
         #expect(try Self.cell(type, type.hasPrefix("62") ? "00000000" : "00") == .empty)
@@ -106,6 +118,10 @@ struct SQLServerValueTests {
         for wrong in ["01000000 38", "03000000 38 05 00", "02000000 62 00", "02000000 99 00", "08000000 2A 01 09 000000 C546", "05000000 38 00 2A0000"] {
             #expect(throws: TDSError.nonsense) { try Self.cell(type, wrong) }
         }
+        // None has more than 8000 bytes in it: writing out millions would take minutes.
+        func bytes(_ count: Int) -> String { "\(TDSWords.long(count + 4).map { String(format: "%02X", $0) }.joined()) AD 02 0000 \(String(repeating: "07", count: count))" }
+        #expect(try Self.cell(type, bytes(8_000)).text.count == 16_002)
+        #expect(throws: TDSError.nonsense) { try Self.cell(type, bytes(8_100)) }
     }
 
     @Test(arguments: [("2604", "03 010203"), ("2410", "02 0102"), ("28", "02 0000"), ("28", "03 DBB937"), ("6A050502", "04 01020304"), ("2900", "03 805101"),

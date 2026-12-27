@@ -34,6 +34,8 @@ struct PostgresSignIn {
             return PostgresRequest.password(try known())
         case let .md5(salt): return PostgresRequest.password(Self.md5(user: user, password: try known(), salt: salt))
         case let .steps(ways):
+            // A server asks once. One that keeps on asking would have this Mac work out proofs without end, and hear one after another.
+            guard steps == nil else { throw DatabaseError.lost }
             let binding: PostgresProof.Binding, hash = certificate.flatMap(PostgresCertificate.hash)
             if let hash, ways.contains(PostgresProof.boundName) {
                 binding = .certificate(hash)
@@ -46,7 +48,7 @@ struct PostgresSignIn {
             steps = proof
             return PostgresRequest.signIn(with: proof.way, proof.first)
         case let .nextStep(words):
-            guard var proof = steps, !isProven else { throw DatabaseError.lost }
+            guard var proof = steps, !proof.isGiven else { throw DatabaseError.lost }
             let answer = try proof.answer(to: words)
             steps = proof
             return PostgresRequest.signIn(answer)
@@ -66,7 +68,8 @@ struct PostgresSignIn {
     }
 
     private static let unknown = DatabaseError.unsupported("The server wants a way of signing in that DogTags doesn’t have. It has to let this user in with a password.")
-    private static let unproven = DatabaseError.untrusted("It couldn’t show that it knows the password.")
+    /// It isn't about its certificate: there may not be one.
+    private static let unproven = DatabaseError.unsupported("The server couldn’t show that it knows the password, so somebody else could be answering for it.")
 
     static func md5(user: String, password: String, salt: [UInt8]) -> String {
         func hash(_ bytes: [UInt8]) -> String { Insecure.MD5.hash(data: bytes).map { String(format: "%02x", $0) }.joined() }
@@ -94,6 +97,8 @@ struct PostgresProof {
     private let nonce: String
     private let user: String
     private var expected: [UInt8]?
+    /// Whether the server has been answered.
+    var isGiven: Bool { expected != nil }
 
     /// PostgreSQL takes the user's name from the start of the connection, so there's none here but in tests.
     init(password: String, binding: Binding, nonce: String = Self.randomNonce(), user: String = "") {
