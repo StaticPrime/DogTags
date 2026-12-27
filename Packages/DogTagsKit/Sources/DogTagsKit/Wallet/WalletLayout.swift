@@ -33,7 +33,7 @@ public struct WalletLayout: Hashable, Sendable {
     public static let iconSize = CGSize(width: 29, height: 29)
 
     init(_ entries: [WalletEntry], code: WalletCode.Kind?) {
-        for entry in entries where !entry.words.trimmed.isEmpty {
+        for entry in entries where !WalletPassFile.plain(entry.words).isEmpty {
             if let most = Self.most(in: entry.place), self[entry.place].count >= most { left.append(entry) } else { shown[entry.place, default: []].append(entry) }
         }
         // What's below comes before what's at the bottom.

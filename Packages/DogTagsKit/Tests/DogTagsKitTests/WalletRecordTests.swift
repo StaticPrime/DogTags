@@ -187,7 +187,7 @@ struct WalletRecordTests {
 
     /// Whatever the finder says keeps a pass from being made does, and nothing else.
     @Test func theFileAgrees() {
-        var passes = [S.pass, WalletPass(), WalletPass(organization: "{Room}"), WalletPass(organization: "Harbor", expiryField: S.expires)]
+        var passes = [S.pass, WalletPass(), WalletPass(organization: "\u{7}"), WalletPass(organization: "{Room}"), WalletPass(organization: "Harbor", expiryField: S.expires)]
         for kind in WalletCode.Kind.allCases {
             passes += ["", "{ID Number}", "{Full Name}é漢", String(repeating: "1", count: 5000)].map { WalletPass(organization: "Harbor", code: WalletCode(kind: kind, words: $0)) }
         }
