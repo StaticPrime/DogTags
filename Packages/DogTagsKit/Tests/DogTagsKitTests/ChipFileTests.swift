@@ -172,6 +172,23 @@ import Testing
         #expect(await card.memory == before)
     }
 
+    /// A file that's too short is taken away before a longer one is made, so there has to be room for that one first, whatever a card takes for it.
+    @Test func aShortFileIsKeptWhenThereMayBeNoRoom() async throws {
+        let longer = Self.recipe(Self.file(String(repeating: "7", count: 40)))
+        for (room, unknown, expected) in [(64, false, .noRoom(needed: 96, left: 64)), (95, false, .noRoom(needed: 96, left: 95)), (4_000, true, .fileTooLong(file: 1, count: 40, most: 32)), (96, false, nil)] as [(Int, Bool, ChipError?)] {
+            let card = card { $0.fileSettingsSize = 32 }
+            #expect(await write(Self.recipe(Self.file("Ana")), to: card) == nil)
+            await card.changeDESFire {
+                $0.room = room
+                if unknown { $0.answers = [0x6E: 0x1C] }
+            }
+            let before = await card.memory
+            #expect(await write(longer, to: card) == expected)
+            #expect(await words(on: card) == (expected == nil ? longer.files[0].words : "Ana"))
+            if expected != nil { #expect(await card.memory == before) }
+        }
+    }
+
     @Test func doorSystemsOwnApplicationsAreWrittenTo() async throws {
         for version: UInt8 in [0, 7] {
             let card = card { $0.applications[Self.here] = Self.doors(version: version) }

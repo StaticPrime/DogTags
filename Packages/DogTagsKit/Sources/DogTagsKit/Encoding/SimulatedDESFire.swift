@@ -77,6 +77,8 @@ public struct SimulatedDESFire: Sendable {
     public var version: [[UInt8]]
     /// What an application takes besides its files. Nobody has written down what it is on a real one.
     public var applicationSize = 32
+    /// What a file takes besides its bytes, which nobody has written down either.
+    public var fileSettingsSize = 0
     /// How many wrong keys in a row close a key for good; nil when it doesn't count.
     public var mostRefusals: Int?
     /// Whether it puts a check in its answer when the key it's signed in with was changed.
@@ -366,7 +368,7 @@ public struct SimulatedDESFire: Sendable {
         let size = Self.number(Array(data[4..<7])), rights = [data[3] >> 4, data[3] & 0x0F, data[2] >> 4, data[2] & 0x0F]
         guard data[0] < 32, [0, 1, 3].contains(data[1]), size > 0, rights.allSatisfy({ $0 >= 14 || Int($0) < application.keys.count }) else { throw No(status: 0x9E) }
         guard application.files[Int(data[0])] == nil else { throw No(status: 0xDE) }
-        let taken = (size + 31) / 32 * 32
+        let taken = (size + 31) / 32 * 32 + fileSettingsSize
         guard room >= taken else { throw No(status: 0x0E) }
         room -= taken
         applications[selected]?.files[Int(data[0])] = File(communication: data[1], read: rights[0], write: rights[1], readAndWrite: rights[2], change: rights[3], bytes: Data(count: size))

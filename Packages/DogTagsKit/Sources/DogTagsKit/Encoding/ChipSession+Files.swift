@@ -189,7 +189,9 @@ extension ChipSession {
 
     /// Whether what has to be made can be, by what the card says of itself. It has to say it's open to new applications.
     private func checkRoom(for work: [(plan: ChipFilePlan, found: Found)], on card: ProgramCard, _ talk: inout DESFireCard) async throws {
-        let needed = work.flatMap { plan, found in plan.entries.filter(found.isToMake).map { ChipFile.size(for: $0.bytes.count) } }.reduce(0, +)
+        let toMake = work.flatMap { plan, found in plan.entries.filter(found.isToMake).map { (entry: $0, old: found.files[$0.file]) } }
+        // What a file takes besides its bytes isn't known. One that's taken away first would be lost for want of it, so there has to be a little more.
+        let needed = toMake.map { ChipFile.size(for: $0.entry.bytes.count) + ($0.old == nil ? 0 : ChipFile.step) }.reduce(0, +)
         guard needed > 0 else { return }
         _ = try await talk.select(0)
         let newCount = work.filter { if case .missing = $0.found.state { true } else { false } }.count
@@ -197,7 +199,10 @@ extension ChipSession {
             guard let settings = try await ifAnswered({ try await talk.ask(.settings) })?.first, settings & Self.isOpenBit != 0 else { throw ChipError.isClosed }
             if card.hasFewApplications, let count = try await ifAnswered({ try await talk.ask(.applications).count / 3 }), count + newCount > 28 { throw ChipError.isFull }
         }
-        guard let room = try await ifAnswered({ try await talk.ask(.room) }), room.count == 3 else { return }
+        guard let room = try await ifAnswered({ try await talk.ask(.room) }), room.count == 3 else {
+            if let (entry, old) = toMake.first(where: { $0.old != nil }), let old { throw ChipError.fileTooLong(file: entry.file, count: entry.bytes.count, most: old.size) }
+            return
+        }
         let left = Int(room[0]) | Int(room[1]) << 8 | Int(room[2]) << 16
         guard left >= needed else { throw ChipError.noRoom(needed: needed, left: left) }
     }
