@@ -424,7 +424,8 @@ extension ChipsCheck {
         for key in keys.keys { try? await keys.delete(key.id) }
     }
 
-    /// The same cards where less is known of them: people with fewer files than others, and a second go for the rest.
+    /// The same cards where less is known of them: people with fewer files than others, a second go for the rest, and a card that's taken away
+    /// as somebody else's words go over it.
     static func checkCardsByWords() async {
         let keys = SectorKeys.shared, room = DataField(name: "Room")
         var design = await fileBench(keys)
@@ -467,8 +468,45 @@ extension ChipsCheck {
             let isKnown = await sitting.says("This card has what was written for Ana Silva.")
             check("a card's known in a second go too", isKnown, sitting.state)
             check("and has what it had, with whoever it's for done", all(await words(first) == "E-001", sitting.outcomes[0] == .done), sitting.state)
+            // Taken away once some of the next person's is on it, however many commands that takes.
+            var isTouched = false
+            for steps in 4..<60 where !isTouched && isKnown {
+                first.leave(after: nil)
+                desk.takeAway()
+                desk.put(first)
+                _ = await sitting.says("This card has what was written for Ana Silva.")
+                first.leave(after: steps)
+                await sitting.pressReturn()
+                _ = await sitting.says("Put it back")
+                isTouched = await words(first) != "E-001"
+            }
+            check("taken away halfway, it isn't theirs any more", isTouched && sitting.outcomes[0] == .givenAway(to: "Bo Chen"), "\(isTouched) \(sitting.state)")
+            first.leave(after: nil)
+            desk.takeAway()
+            check("nor once it's done", all(await sitting.encode(first, for: 1), await words(first) == "E-002", sitting.outcomes[0] == .givenAway(to: "Bo Chen")), sitting.state)
             sitting.end()
         } else { check("a batch that's stopped begins", false) }
+
+        // The same with a card that has a number, and the next person skipped after all.
+        if let sitting = await Sitting(ChipsCheck.design()), await sitting.start() {
+            let first = CheckCard("04A1B2C3D4E5F6"), isDone = await sitting.encode(first, for: 0), before = first.writeCount
+            _ = await sitting.isAt(1, .waiting)
+            for steps in 2..<40 where isDone && first.writeCount == before {
+                first.leave(after: nil)
+                sitting.desk.takeAway()
+                sitting.desk.put(first)
+                _ = await sitting.says("This is Ana Silva’s card")
+                first.leave(after: steps)
+                await sitting.pressReturn()
+                _ = await sitting.says("Put it back")
+            }
+            first.leave(after: nil)
+            sitting.desk.takeAway()
+            sitting.model.skip()
+            _ = await sitting.isAt(2, .waiting)
+            check("a card with a number that's half written isn't anybody's", first.writeCount > before && sitting.outcomes.prefix(2) == [.givenAway(to: "Bo Chen"), .skipped], "\(first.writeCount - before) \(sitting.state)")
+            sitting.end()
+        } else { check("a batch with numbers begins", false) }
         for key in keys.keys { try? await keys.delete(key.id) }
     }
 }

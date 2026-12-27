@@ -335,6 +335,8 @@ final class EncodeCardsModel {
         // don't say which they are. And whose words those are.
         var another: Int?, taken: Int?, owner: (arrival: Int, index: Int)?
         while true {
+            // Whose card it was until somebody said that it's this person's, once it's about to be written.
+            var former: Int?
             // What's wrong with the words is said before anybody reaches for a card.
             if let trouble = encoding.people.trouble(for: person.record) {
                 problem = EncodeWords.words(trouble, for: person.name)
@@ -359,14 +361,15 @@ final class EncodeCardsModel {
                         // Those were said of the card that was there, and of no other.
                         let card = try await encoding.encode(person.record, on: reader, within: .seconds(2), isAnother: another == there, takesOver: taken == there) { reading, number in
                             // Another can be put down in its place as the button's pressed, and nobody's said anything about that one.
-                            if let given, reading.number == given { return }
+                            if let given, reading.number == given { return former = self.owners[given] }
                             refused = reading.number
                             try self.refuseAnothers(reading, number, for: index)
+                            if let owner, owner.arrival == there { former = owner.index }
                         }
                         // It was closed as the card was being written.
                         try Task.checkCancellation()
                         finish(index, with: card)
-                        if let owner, owner.arrival == there { people[owner.index].outcome = .givenAway(to: person.name ?? "") }
+                        if let former { people[former].outcome = .givenAway(to: person.name ?? "") }
                         return try await afterwards(index, with: encoding)
                     } catch is CancellationError {
                         throw CancellationError()
@@ -376,6 +379,8 @@ final class EncodeCardsModel {
                         problem = EncodeWords.problem(CardIsTaken(name: place.flatMap { people[$0].name }, isJustDone: true, isByWords: true), for: person.name)
                         given = nil
                     } catch {
+                        // Some of this person's words can be on it already, whatever becomes of it now.
+                        if let former, Self.canBeHalfWritten(after: error) { people[former].outcome = .givenAway(to: person.name ?? "") }
                         problem = EncodeWords.problem(error, for: person.name)
                         given = nil
                     }
@@ -410,6 +415,14 @@ final class EncodeCardsModel {
                 }
                 problem = nil
             }
+        }
+    }
+
+    /// Whether a card may have been written to before this went wrong. Anything else is found out first.
+    private static func canBeHalfWritten(after error: any Error) -> Bool {
+        switch error {
+        case ChipError.cardGone, ChipError.notKept, ChipError.refused: true
+        default: !(error is ChipError || error is ChipEncodingError)
         }
     }
 
