@@ -58,6 +58,13 @@ final class RecentCache<Key: Hashable, Value>: @unchecked Sendable {
         }
     }
 
+    func removeAll() {
+        lock.withLock {
+            entries.removeAll()
+            total = 0
+        }
+    }
+
     var count: Int { lock.withLock { entries.count } }
     var cost: Int { lock.withLock { total } }
 }

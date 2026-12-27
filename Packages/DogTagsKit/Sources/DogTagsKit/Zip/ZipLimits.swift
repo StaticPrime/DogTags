@@ -16,6 +16,8 @@ struct ZipLimits: Equatable, Sendable {
     var compressionRatio: Int
     /// Entries that expand to no more than this many bytes aren't held to the ratio: small files can't do much harm.
     var ratioFloor: Int
+    /// The most the archive's list of its entries, or their names when it has none, may take up, in bytes.
+    var directorySize = Int.max
 
     /// For badges: generous for pictures (a badge rarely holds more than a few megabytes), far short of what would hurt.
     static let standard = ZipLimits(entryCount: 20_000, entrySize: 512 << 20, totalSize: 1 << 30, compressionRatio: 200,

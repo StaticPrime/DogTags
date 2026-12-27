@@ -110,6 +110,8 @@ enum RenderPaint {
     /// The pictures of alpha drawn lately. The pages of a PDF that are drawn through the same picture share one copy of it.
     private static let alphaMasks = RecentCache<AlphaMask, CGImage>(costLimit: 32 * 1024 * 1024, countLimit: 128)
 
+    static func forgetAlphaMasks() { alphaMasks.removeAll() }
+
     /// Clips to how solid `gradient` is from place to place.
     ///
     /// - Returns: Whether it could.

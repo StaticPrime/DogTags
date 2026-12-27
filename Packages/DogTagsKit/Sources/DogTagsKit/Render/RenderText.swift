@@ -256,6 +256,13 @@ final class RenderTextCache: @unchecked Sendable {
     /// Plenty for every text on a card through a drag; resizing makes a new entry for each size it passes.
     private let limit = 512
 
+    func removeAll() {
+        FontRequests.shared.one {
+            layouts.removeAll()
+            fittedSizes.removeAll()
+        }
+    }
+
     /// The text laid out at `fontSize` in a box `width` points wide.
     func layout(_ text: TextContent, fontSize: Double, width: Double) -> RenderTextLayout {
         FontRequests.shared.one {

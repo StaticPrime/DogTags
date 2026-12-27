@@ -123,6 +123,33 @@ enum CoreImageCodes {
         image("CIBarcodeGenerator", ["inputBarcodeDescriptor": descriptor])
     }
 
+    /// The pixels, red first, of a code that Core Image has made as a bitmap already, which it does with every kind so far; nil for one it has
+    /// yet to draw. Drawing even the smallest takes it 160 MB the first time, which is more than Finder's extensions should use.
+    private static func pixels(of image: CIImage, width: Int, height: Int) -> [UInt8]? {
+        guard let bitmap = image.cgImage, bitmap.width == width, bitmap.height == height, image.extent.origin == .zero else { return nil }
+        var pixels = [UInt8](repeating: 255, count: width * height * 4)
+        let isRead = pixels.withUnsafeMutableBytes { buffer -> Bool in
+            // Its own colors, so nothing is matched.
+            guard let context = CGContext(data: buffer.baseAddress, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+                                          space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return false }
+            context.interpolationQuality = .none
+            context.setBlendMode(.copy)
+            context.draw(bitmap, in: CGRect(x: 0, y: 0, width: width, height: height))
+            return true
+        }
+        return isRead ? pixels : nil
+    }
+
+    private static func drawnPixels(of image: CIImage, extent: CGRect) -> [UInt8] {
+        let width = Int(extent.width), height = Int(extent.height)
+        var pixels = [UInt8](repeating: 255, count: width * height * 4)
+        pixels.withUnsafeMutableBytes { buffer in
+            guard let base = buffer.baseAddress else { return }
+            context.render(image, toBitmap: base, rowBytes: width * 4, bounds: extent, format: .RGBA8, colorSpace: nil)
+        }
+        return pixels
+    }
+
     /// No color matching, and no graphics processor for a few hundred pixels.
     private static let context = CIContext(options: [.useSoftwareRenderer: true, .workingColorSpace: NSNull(), .outputColorSpace: NSNull()])
 
@@ -131,11 +158,7 @@ enum CoreImageCodes {
         let extent = image.extent.integral
         guard extent.width >= 1, extent.height >= 1, extent.width <= 2048, extent.height <= 2048 else { return nil }
         let width = Int(extent.width), height = Int(extent.height)
-        var pixels = [UInt8](repeating: 255, count: width * height * 4)
-        pixels.withUnsafeMutableBytes { buffer in
-            guard let base = buffer.baseAddress else { return }
-            context.render(image, toBitmap: base, rowBytes: width * 4, bounds: extent, format: .RGBA8, colorSpace: nil)
-        }
+        let pixels = pixels(of: image, width: width, height: height) ?? drawnPixels(of: image, extent: extent)
         func isDark(_ column: Int, _ row: Int) -> Bool { pixels[(row * width + column) * 4] < 128 }
         // The border is as wide on every side, so it's the clear space on the side with the least: an Aztec code's own edge
         // rows can be light all along.

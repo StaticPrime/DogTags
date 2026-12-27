@@ -178,6 +178,16 @@ final class PatternCache: @unchecked Sendable {
     /// What's kept, for tests: how many of each, and how much that is.
     var contents: (figures: Int, cost: Int, pictures: Int, bytes: Int) { lock.withLock { (figures.count, figureCost, pictures.count, pictureBytes) } }
 
+    func removeAll() {
+        layers.removeAll()
+        lock.withLock {
+            figures.removeAll()
+            figureCost = 0
+            pictures.removeAll()
+            pictureBytes = 0
+        }
+    }
+
     func figure(_ source: PatternFigure.Source, pattern: PatternContent) -> PatternFigure {
         if let known = lock.withLock({ figures[source] }) { return known }
         // Made outside the lock, so a slow one holds nothing else up. Two threads can make the same one, to no harm.

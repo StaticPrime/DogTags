@@ -59,34 +59,59 @@ fi
 [ "$(/usr/libexec/PlistBuddy -c "Print :XPCService:JoinExistingSession" "$INSTALLER_SERVICE/Contents/Info.plist" 2>/dev/null)" = "true" ] \
     || fail "the update installer service doesn't join the app's session, so macOS couldn't ask for the password"
 
+# The two extensions that show badges in Finder: macOS only runs them sandboxed, with an identifier that starts with the app's, and
+# goes by their version to tell new ones from the ones it knows.
+EXTENSIONS=("$APP/Contents/PlugIns/Thumbnails.appex" "$APP/Contents/PlugIns/Preview.appex")
+plist() { /usr/libexec/PlistBuddy -c "Print :$2" "$1/Contents/Info.plist" 2>/dev/null; }
+entitled() { codesign -d --entitlements - --xml "$1" 2>/dev/null | plutil -extract "${2//./\\.}" raw -o - - 2>/dev/null; }
+check_extensions() {
+    local extension key
+    for extension in "${EXTENSIONS[@]}"; do
+        [ -d "$extension" ] || fail "the app has no $(basename "$extension"), so Finder couldn't show badges"
+        [ "$(entitled "$extension" com.apple.security.app-sandbox)" = "true" ] || fail "$(basename "$extension") isn't sandboxed, so macOS wouldn't run it"
+        case "$(plist "$extension" CFBundleIdentifier)" in
+            "$(plist "$APP" CFBundleIdentifier)".*) ;;
+            *) fail "$(basename "$extension")'s identifier doesn't start with the app's" ;;
+        esac
+        for key in CFBundleShortVersionString CFBundleVersion LSMinimumSystemVersion; do
+            [ "$(plist "$extension" $key)" = "$(plist "$APP" $key)" ] || fail "$(basename "$extension")'s $key isn't the app's"
+        done
+    done
+}
+check_extensions
+
 info() { /usr/libexec/PlistBuddy -c "Print :$1" "$APP/Contents/Info.plist"; }
 IDENTIFIER=$(info CFBundleIdentifier)
 VERSION=$(info CFBundleShortVersionString)
 MIN_OS=$(info LSMinimumSystemVersion)
 HOST_ARCHS=$(lipo -archs "$APP/Contents/MacOS/DogTags" | tr ' ' ',')
 
-# 2. With a Developer ID, sign the app again for distribution: the hardened runtime, a secure timestamp,
-#    and the same entitlements the build gave it. Its nested code, the update installer service, is signed
-#    first, the same way with its own (lack of) entitlements, so the app's signature seals the service's.
-#    Both sets of entitlements are read before anything is signed again.
+# 2. With a Developer ID, sign the app again for distribution: the hardened runtime, a secure timestamp, and the same
+#    entitlements the build gave it. Its nested code, the update installer service and the Finder extensions, is signed first, the
+#    same way with its own entitlements (the service has none), so the app's signature seals theirs. The entitlements are all read
+#    before anything is signed again.
 if [ -n "${DEVELOPER_ID_APPLICATION:-}" ]; then
-    codesign -d --entitlements - --xml "$APP" > "$WORK/entitlements.plist" 2>/dev/null || true
-    codesign -d --entitlements - --xml "$INSTALLER_SERVICE" > "$WORK/service-entitlements.plist" 2>/dev/null || true
-    echo "Signing the update installer service with the Developer ID…"
-    if [ -s "$WORK/service-entitlements.plist" ]; then
-        codesign --force --options runtime --timestamp --entitlements "$WORK/service-entitlements.plist" \
-            --sign "$DEVELOPER_ID_APPLICATION" "$INSTALLER_SERVICE"
-    else
-        codesign --force --options runtime --timestamp --sign "$DEVELOPER_ID_APPLICATION" "$INSTALLER_SERVICE"
-    fi
-    echo "Signing DogTags.app with the Developer ID…"
-    if [ -s "$WORK/entitlements.plist" ]; then
-        codesign --force --options runtime --timestamp --entitlements "$WORK/entitlements.plist" \
-            --sign "$DEVELOPER_ID_APPLICATION" "$APP"
-    else
-        codesign --force --options runtime --timestamp --sign "$DEVELOPER_ID_APPLICATION" "$APP"
-    fi
+    SIGNED=("$INSTALLER_SERVICE" "${EXTENSIONS[@]}" "$APP")
+    for bundle in "${SIGNED[@]}"; do
+        codesign -d --entitlements - --xml "$bundle" > "$WORK/$(basename "$bundle").entitlements" 2>/dev/null || true
+    done
+    for bundle in "${SIGNED[@]}"; do
+        echo "Signing $(basename "$bundle") with the Developer ID…"
+        if [ -s "$WORK/$(basename "$bundle").entitlements" ]; then
+            codesign --force --options runtime --timestamp --entitlements "$WORK/$(basename "$bundle").entitlements" \
+                --sign "$DEVELOPER_ID_APPLICATION" "$bundle"
+        else
+            codesign --force --options runtime --timestamp --sign "$DEVELOPER_ID_APPLICATION" "$bundle"
+        fi
+    done
     codesign --verify --strict --deep "$APP"
+    # Still what they were, now that they're signed again.
+    check_extensions
+    for bundle in "${SIGNED[@]}"; do
+        [[ "$(codesign -d --verbose "$bundle" 2>&1)" =~ flags=[^\ ]*runtime ]] || fail "$(basename "$bundle") was signed without the hardened runtime"
+        # Apple doesn't notarize what a debugger may be attached to.
+        [ "$(entitled "$bundle" com.apple.security.get-task-allow)" != "true" ] || fail "$(basename "$bundle") is signed for debugging"
+    done
 fi
 
 # 3. The app package. Installers normally update any other copy of an app they find on the disk

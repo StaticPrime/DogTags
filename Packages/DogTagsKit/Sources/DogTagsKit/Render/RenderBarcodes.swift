@@ -401,6 +401,8 @@ final class RenderBarcodeCache: @unchecked Sendable {
 
     var count: Int { lock.withLock { codes.count } }
 
+    func removeAll() { lock.withLock { codes.removeAll() } }
+
     func code(_ value: String, symbology: Symbology, correction: ErrorCorrection) -> Result<RenderBarcode, BarcodeError> {
         // A value too long for any kind is refused as fast as it's found here, and isn't worth keeping.
         guard value.utf8.count <= 8192 else { return Self.make(value, symbology: symbology, correction: correction) }
