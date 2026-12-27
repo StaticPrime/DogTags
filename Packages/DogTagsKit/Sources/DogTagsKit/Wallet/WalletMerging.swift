@@ -21,10 +21,10 @@ extension WalletPass {
     /// The fields it uses without naming them: for the photo, the day it runs out, and the day its signed code does.
     var chosenFields: [FieldID] { [photoField, expiryField, code?.signing?.expires].compactMap(\.self) }
 
-    /// Lets go of a field's pictures or days, once it has none.
+    /// Lets go of a field's pictures, once it has none. The day the pass runs out stays the field's, as a signed code's does, though there's none in
+    /// it: without a word, everybody's passes would be good forever.
     mutating func letGo(of field: FieldID) {
         if photoField == field { photoField = nil }
-        if expiryField == field { expiryField = nil }
     }
 }
 

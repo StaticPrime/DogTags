@@ -179,8 +179,9 @@ extension WalletPassFile {
             expirationDate: own.expiry.map { lastMoment(of: $0, in: own.context.timeZone) }, sharingProhibited: !pass.canBeShared,
             barcodes: pass.code.flatMap { code in
                 message.map { message in
-                    // Many scanners take what isn't marked for this one, and it has room for the most.
-                    let isLatin = message.unicodeScalars.allSatisfy { $0.value < 256 }
+                    // As the card's own codes are written, since nothing in a pass tells scanners which it is: they take QR codes for UTF-8, and
+                    // read "£12" in the other as something else, but the other kinds for Latin-1, which has room for the most.
+                    let isLatin = message.unicodeScalars.allSatisfy { $0.value < (code.kind == .qr ? 128 : 256) }
                     return [Contents.Barcode(format: code.kind.wallet, message: message, messageEncoding: isLatin ? "iso-8859-1" : "utf-8",
                                              altText: code.showsWords ? oneLine(code.words) : nil)]
                 }
@@ -192,8 +193,15 @@ extension WalletPassFile {
 
     /// Text without the characters that only machines have a use for, its lines apart as they were.
     static func plain(_ text: String) -> String {
-        let lines = text.trimmed.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
-        return String(String.UnicodeScalarView(lines.unicodeScalars.map { $0 == "\t" ? " " : $0 }.filter { $0 == "\n" || $0.properties.generalCategory != .control }))
+        let scalars = text.replacingOccurrences(of: "\r\n", with: "\n").unicodeScalars.compactMap { scalar -> Unicode.Scalar? in
+            switch scalar {
+            case "\t": " "
+            // The other line breaks, such as the one some databases and spreadsheets have inside a value.
+            case "\n", "\r", "\u{0B}", "\u{0C}", "\u{85}", "\u{2028}", "\u{2029}": "\n"
+            default: scalar.properties.generalCategory == .control ? nil : scalar
+            }
+        }
+        return String(String.UnicodeScalarView(scalars)).trimmed
     }
 
     /// The same on one line, as the front of a pass has it.
@@ -202,9 +210,11 @@ extension WalletPassFile {
     /// The last second of a day somewhere, with how far that is from Greenwich then: "2026-12-24T23:59:59+01:00".
     static func lastMoment(of day: CivilDate, in zone: TimeZone) -> String {
         let end = Double(day.daysSince1970 + 1) * 86_400 - 1
-        // The offset depends on the moment and the moment on the offset, so the first guess is put right once.
-        var offset = zone.secondsFromGMT(for: Date(timeIntervalSince1970: end))
-        offset = zone.secondsFromGMT(for: Date(timeIntervalSince1970: end - Double(offset)))
+        func offset(at seconds: Double) -> Int { zone.secondsFromGMT(for: Date(timeIntervalSince1970: seconds)) }
+        // The clocks can change that night, so it's one of the offsets around then. When they go back at midnight the last hour comes twice, and
+        // the day is over after the second, which is the one farther behind Greenwich.
+        let near = [offset(at: end + 86_400), offset(at: end - 86_400)]
+        let offset = near.filter { offset(at: end - Double($0)) == $0 }.min() ?? near[0]
         let minutes = abs(offset) / 60
         func two(_ number: Int) -> String { number < 10 ? "0\(number)" : "\(number)" }
         return "\(day.stored)T23:59:59\(offset < 0 ? "-" : "+")\(two(minutes / 60)):\(two(minutes % 60))"

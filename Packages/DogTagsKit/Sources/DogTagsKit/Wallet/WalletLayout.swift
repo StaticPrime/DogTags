@@ -29,11 +29,12 @@ public struct WalletLayout: Hashable, Sendable {
     /// The largest a photo is shown, in points, and how wide it may be for its height. More than that is cut off at the edges.
     public static let photoSize = CGSize(width: 90, height: 90)
     public static let photoAspects: ClosedRange<Double> = 2.0 / 3...3.0 / 2
-    /// The picture on the lock screen and in mail, in points.
-    public static let iconSize = CGSize(width: 29, height: 29)
+    /// The picture on the lock screen and in mail, in points, by Apple's design guidelines for Wallet. It was 29 once, and is made smaller where it
+    /// still is.
+    public static let iconSize = CGSize(width: 38, height: 38)
 
     init(_ entries: [WalletEntry], code: WalletCode.Kind?) {
-        for entry in entries where !entry.words.trimmed.isEmpty {
+        for entry in entries where !WalletPassFile.plain(entry.words).isEmpty {
             if let most = Self.most(in: entry.place), self[entry.place].count >= most { left.append(entry) } else { shown[entry.place, default: []].append(entry) }
         }
         // What's below comes before what's at the bottom.

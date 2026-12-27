@@ -1,3 +1,4 @@
+import CoreImage
 import CryptoKit
 import Foundation
 import ImageIO
@@ -112,6 +113,10 @@ struct WalletPassFileTests {
         let json = try Self.json(pass)
         #expect(json["organizationName"] as? String == "Harbor Museum" && Self.texts(json, "primaryFields") == ["Ana [1mSilva"])
         #expect(Self.texts(json, "backFields") == ["One\nTwo three\n\nFour"])
+        // Line breaks of other kinds don't run words together, and what has nothing else in it is as good as empty.
+        pass.entries = [WalletEntry(place: .main, words: "\u{7} \u{0}"), WalletEntry(place: .main, words: "Pier 3\u{0B}Harbor\u{85}Town"), WalletEntry(place: .back, words: "One\u{0B}Two\u{2028}Three")]
+        let broken = try Self.json(pass)
+        #expect(Self.texts(broken, "primaryFields") == ["Pier 3 Harbor Town"] && Self.texts(broken, "backFields") == ["One\nTwo\nThree"])
     }
 
     @Test func codesSayHowTheyAreWritten() throws {
@@ -120,16 +125,39 @@ struct WalletPassFileTests {
             pass.code = WalletCode(kind: kind, words: words)
             return try #require((try Self.json(pass)["barcodes"] as? [[String: String]])?.first)
         }
-        #expect(try code(.qr, "Zoë ÿ") == ["format": "PKBarcodeFormatQR", "message": "Zoë ÿ", "messageEncoding": "iso-8859-1"])
+        #expect(try code(.qr, "A-1") == ["format": "PKBarcodeFormatQR", "message": "A-1", "messageEncoding": "iso-8859-1"])
+        #expect(try code(.qr, "Zoë ÿ") == ["format": "PKBarcodeFormatQR", "message": "Zoë ÿ", "messageEncoding": "utf-8"])
+        #expect(try code(.aztec, "Zoë ÿ")["messageEncoding"] == "iso-8859-1" && code(.pdf417, "Zoë ÿ")["messageEncoding"] == "iso-8859-1")
         #expect(try code(.aztec, "Łódź") == ["format": "PKBarcodeFormatAztec", "message": "Łódź", "messageEncoding": "utf-8"])
         #expect(try code(.pdf417, "漢")["format"] == "PKBarcodeFormatPDF417" && code(.pdf417, "漢")["messageEncoding"] == "utf-8")
         #expect(try code(.code128, "A-1") == ["format": "PKBarcodeFormatCode128", "message": "A-1", "messageEncoding": "iso-8859-1"])
     }
 
+    /// Wallet draws the bytes a message is in its encoding, and nothing says which that is, so scanners have to guess it right. In Latin-1, "£12"
+    /// in a QR code was taken for Japanese, and "Þór" couldn't be read at all.
+    @Test(arguments: [(WalletCode.Kind.qr, "CIQRCodeGenerator"), (.aztec, "CIAztecCodeGenerator"), (.pdf417, "CIPDF417BarcodeGenerator")])
+    func scannersReadAccentsInCodes(_ kind: WalletCode.Kind, _ generator: String) throws {
+        let encodings = ["iso-8859-1": String.Encoding.isoLatin1, "utf-8": .utf8]
+        for words in ["£12", "Þór", "Raum 3 §7", "«A»", "ÁÉÍÓÚ", "José Núñez", "Müller"] {
+            var pass = S.pass
+            pass.code = WalletCode(kind: kind, words: words)
+            let code = try #require((try Self.json(pass)["barcodes"] as? [[String: String]])?.first)
+            let encoding = try #require(encodings[code["messageEncoding"] ?? ""]), bytes = try #require(code["message"]?.data(using: encoding))
+            let filter = try #require(CIFilter(name: generator, parameters: ["inputMessage": bytes])), drawn = try #require(filter.outputImage)
+            let large = drawn.transformed(by: CGAffineTransform(scaleX: 8, y: 8)), frame = large.extent.insetBy(dx: -80, dy: -80)
+            let image = try #require(CIContext().createCGImage(large.composited(over: CIImage(color: .white).cropped(to: frame)), from: frame))
+            #expect(BarcodeProbe.scan(image, for: kind.symbology.visionKind) == [words], "\(kind) \(words)")
+        }
+    }
+
     @Test(arguments: [("Asia/Kolkata", "2027-06-30", "+05:30"), ("America/New_York", "2027-06-30", "-04:00"), ("America/New_York", "2027-12-31", "-05:00"),
                       // The clocks change in the night before, and in the night after.
                       ("Europe/Berlin", "2027-03-28", "+02:00"), ("Europe/Berlin", "2027-03-27", "+01:00"), ("Europe/Berlin", "2027-10-30", "+02:00"),
-                      ("Europe/Berlin", "2027-10-31", "+01:00"), ("Pacific/Kiritimati", "2027-01-01", "+14:00"), ("America/St_Johns", "2027-01-01", "-03:30")])
+                      ("Europe/Berlin", "2027-10-31", "+01:00"),
+                      // They go back at midnight, so the day's last hour comes twice; and forward, so the next day begins at one.
+                      ("America/Santiago", "2027-04-03", "-04:00"), ("America/Nuuk", "2027-10-30", "-02:00"), ("America/Santiago", "2027-09-04", "-04:00"),
+                      ("Africa/Cairo", "2027-10-28", "+02:00"),
+                      ("Pacific/Kiritimati", "2027-01-01", "+14:00"), ("America/St_Johns", "2027-01-01", "-03:30")])
     func aPassIsGoodToTheEndOfItsLastDay(_ zone: String, _ day: String, _ offset: String) throws {
         let context = RecordSamples.context(zone: zone), text = try #require(try Self.json(S.pass, for: S.record("Bo", "", "", "7", day), context: context)["expirationDate"] as? String)
         #expect(text == "\(day)T23:59:59\(offset)")
@@ -175,7 +203,7 @@ struct WalletPassFileTests {
     @Test func thereIsAlwaysAnIcon() throws {
         for pass in [S.pass, WalletPass(organization: "漢字", background: .clear), WalletPass(organization: "…"), WalletPass(organization: "ﬃ", logo: AssetID(rawValue: "gone.png"))] {
             let (files, _) = try S.open(try Self.file(pass, for: S.ana))
-            #expect(Self.size(files["icon.png"]) == [29, 29] && Self.size(files["icon@2x.png"]) == [58, 58] && Self.size(files["icon@3x.png"]) == [87, 87])
+            #expect(Self.size(files["icon.png"]) == [38, 38] && Self.size(files["icon@2x.png"]) == [76, 76] && Self.size(files["icon@3x.png"]) == [114, 114])
             #expect(files["logo.png"] == nil && files["thumbnail.png"] == nil)
         }
         #expect(WalletPictures.letter(for: WalletPass(organization: "Museum", title: "“élan”")) == "É" && WalletPictures.letter(for: WalletPass(organization: "7 Harbors")) == "7")
@@ -186,7 +214,7 @@ struct WalletPassFileTests {
         var assets = AssetStore(), pass = S.pass
         pass.logo = assets.add(S.picture(width: width, height: height), fileExtension: "png")
         let files = try S.open(try Self.file(pass, assets: assets)).files
-        #expect(Self.size(files["logo.png"]) == size && files["logo@3x.png"] != nil && Self.size(files["icon.png"]) == [29, 29])
+        #expect(Self.size(files["logo.png"]) == size && files["logo@3x.png"] != nil && Self.size(files["icon.png"]) == [38, 38])
     }
 
     /// Photos are shown from two thirds as wide as they're tall to half as wide again, in 90 points.

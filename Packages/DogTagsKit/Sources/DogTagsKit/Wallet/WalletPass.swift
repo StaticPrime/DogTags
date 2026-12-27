@@ -20,7 +20,8 @@ public struct WalletPass: Hashable, Sendable {
     /// The color of what entries say, and of what they're called.
     public var ink: RGBAColor
     public var labelInk: RGBAColor
-    /// The date field it's good until, to the end of that day; nil for a pass that doesn't run out.
+    /// The date field it's good until, to the end of that day; nil for a pass that doesn't run out. When the badge has no such field any more, or
+    /// it has no days in it, there's no pass for anybody until another is chosen.
     public var expiryField: FieldID?
     /// Whether Wallet offers to send it to somebody else. It only takes the button away: nothing keeps a pass from being passed on.
     public var canBeShared: Bool
@@ -107,7 +108,9 @@ extension WalletPass: Codable {
                   logo: container.decode(.logo, or: nil), photoField: container.decode(.photoField, or: nil),
                   entries: Array(container.decodeLossyArray(.entries).prefix(Self.mostEntries)), code: container.decode(.code, or: nil),
                   background: container.decode(.background, or: .white), ink: container.decode(.ink, or: .black),
-                  labelInk: container.decode(.labelInk, or: .black), expiryField: container.decode(.expiryField, or: nil),
+                  labelInk: container.decode(.labelInk, or: .black),
+                  // One that can't be read isn't passed over: the passes would be good forever.
+                  expiryField: try container.decodeIfPresent(FieldID.self, forKey: .expiryField),
                   canBeShared: container.decode(.canBeShared, or: false))
         // They're found by their ids, so ones that share one (in a damaged file) each get their own.
         var seen = Set<UUID>()
