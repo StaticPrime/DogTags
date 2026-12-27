@@ -69,13 +69,10 @@ private struct QueryReader {
                 // Spaces of other kinds come along when text is pasted, and not every server takes them for space.
                 index += 1
                 out.append(" ")
-            } else if isLineComment(scalar) {
-                while let next = peek(), next != "\n", next != "\r" { index += 1 }
+            } else if let end = try endOfComment(at: index) {
+                index = end
                 out.append(" ")
-            } else if scalar == "/", peek(1) == "*" {
-                try blockComment()
-                out.append(" ")
-            } else if isLastGo(scalar) {
+            } else if try isLastGo(scalar) {
                 return
             } else {
                 guard !isEnded else { throw DatabaseError.notASelect }
@@ -87,40 +84,53 @@ private struct QueryReader {
 
     // MARK: Between tokens
 
-    private func isLineComment(_ scalar: Unicode.Scalar) -> Bool {
-        switch scalar {
-        case "#": kind == .mySQL
-        // To MySQL, "5--1" is a sum.
-        case "-": peek(1) == "-" && (kind != .mySQL || peek(2).map(Self.isSpace) ?? true)
-        default: false
+    /// Where the comment ends that starts here; nil when none does. One that never ends is refused.
+    private func endOfComment(at start: Int) throws -> Int? {
+        func scalar(_ index: Int) -> Unicode.Scalar? { index < scalars.count ? scalars[index] : nil }
+        var index = start
+        switch scalar(start) {
+        case "#" where kind == .mySQL, "-" where scalar(start + 1) == "-" && (kind != .mySQL || scalar(start + 2).map(Self.isSpace) ?? true):
+            // To MySQL, "5--1" is a sum.
+            while let next = scalar(index), next != "\n", next != "\r" { index += 1 }
+            return index
+        case "/" where scalar(start + 1) == "*":
+            // MySQL runs what's in "/*! … */", and MariaDB what's in "/*M! … */".
+            if kind == .mySQL, scalar(start + 2) == "!" || (scalar(start + 2) == "M" && scalar(start + 3) == "!") { throw DatabaseError.notASelect }
+            let nests = kind == .postgreSQL || kind == .sqlServer
+            var depth = 1
+            index += 2
+            while let next = scalar(index) {
+                if next == "*", scalar(index + 1) == "/" {
+                    index += 2
+                    depth -= 1
+                    if depth == 0 { return index }
+                } else if nests, next == "/", scalar(index + 1) == "*" {
+                    index += 2
+                    depth += 1
+                } else {
+                    index += 1
+                }
+            }
+            throw DatabaseError.notASelect
+        default: return nil
         }
     }
 
-    private mutating func blockComment() throws {
-        // MySQL runs what's in "/*! … */", and MariaDB what's in "/*M! … */".
-        if kind == .mySQL, peek(2) == "!" || (peek(2) == "M" && peek(3) == "!") { throw DatabaseError.notASelect }
-        let nests = kind == .postgreSQL || kind == .sqlServer
-        var depth = 1
-        index += 2
-        while let scalar = peek() {
-            if scalar == "*", peek(1) == "/" {
-                index += 2
-                depth -= 1
-                if depth == 0 { return }
-            } else if nests, scalar == "/", peek(1) == "*" {
-                index += 2
-                depth += 1
+    /// Whether what's left is a line with only "GO" on it, and comments: scripts for SQL Server end with one, which is for the program that sends
+    /// them.
+    private func isLastGo(_ scalar: Unicode.Scalar) throws -> Bool {
+        guard kind == .sqlServer, isAtLineStart, scalar == "g" || scalar == "G", let next = peek(1), next == "o" || next == "O" else { return false }
+        var ahead = index + 2
+        while ahead < scalars.count {
+            if Self.isSpace(scalars[ahead]) {
+                ahead += 1
+            } else if let end = try endOfComment(at: ahead) {
+                ahead = end
             } else {
-                index += 1
+                return false
             }
         }
-        throw DatabaseError.notASelect
-    }
-
-    /// Whether what's left is a line with only "GO" on it: scripts for SQL Server end with one, which is for the program that sends them.
-    private func isLastGo(_ scalar: Unicode.Scalar) -> Bool {
-        guard kind == .sqlServer, isAtLineStart, scalar == "g" || scalar == "G", let next = peek(1), next == "o" || next == "O" else { return false }
-        return scalars[(index + 2)...].allSatisfy(Self.isSpace)
+        return true
     }
 
     // MARK: Tokens

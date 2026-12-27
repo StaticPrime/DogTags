@@ -198,7 +198,7 @@ struct DatabaseQueryCheckTests {
     }
 
     @Test func aLastGoIsNotSent() throws {
-        for end in ["\nGO", "\r\ngo\r\n", ";\n  Go  \n\n", " -- x\nGO"] { #expect(try DatabaseQueryCheck.check("SELECT 1" + end, for: .sqlServer) == "SELECT 1") }
+        for end in ["\nGO", "\r\ngo\r\n", ";\n  Go  \n\n", " -- x\nGO", "\nGO -- end", "\nGO/* end */ -- it\n"] { #expect(try DatabaseQueryCheck.check("SELECT 1" + end, for: .sqlServer) == "SELECT 1") }
         #expect(try DatabaseQueryCheck.check("SELECT 1 go", for: .sqlServer) == "SELECT 1 go")
         #expect(Self.isRefused("GO", .sqlServer))
     }
