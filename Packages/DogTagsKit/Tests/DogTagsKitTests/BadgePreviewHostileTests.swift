@@ -1,5 +1,6 @@
 import CoreGraphics
 import Foundation
+import ImageIO
 import Testing
 @testable import DogTagsKit
 
@@ -79,6 +80,26 @@ struct BadgePreviewHostileTests {
         }
     }
 
+    /// JSON can be written with two or four bytes to a letter, and then a letter in a string can hold the byte of a quote. Counted byte by byte,
+    /// everything after it would be in a string, and none of it a value.
+    @Test func aDesignInOtherLettersIsNotTakenApart() throws {
+        let hidden = "{\"formatVersion\":6,\"a\":\"\u{2200}\",\"front\":{\"layers\":[\(String(repeating: "0,", count: PreviewLimits.designValues * 2))0]}}"
+        for encoding in [String.Encoding.utf16LittleEndian, .utf16BigEndian, .utf16, .utf32LittleEndian, .utf32BigEndian] {
+            let json = try #require(hidden.data(using: encoding))
+            #expect(json.count <= PreviewLimits.designSize)
+            #expect(!PreviewFile.isModest(json))
+            #expect(PreviewFile(try FormatTestFile.archive([("badge.json", json)])) == nil)
+        }
+    }
+
+    @Test func namesOfNothingButSlashesTakeNoTime() throws {
+        let long = String(repeating: "/", count: 65_000)
+        #expect(ZipReader.normalized(long + "a/b") == "a/b" && ZipReader.normalized(long).isEmpty && ZipReader.normalized("\\\\a\\b") == "a/b")
+        let file = try FormatTestFile.archive([("badge.json", Data("{\"formatVersion\":6}".utf8))] + (0..<60).map { (long + "\($0)", Data()) })
+        let took = WorkTimer.seconds { #expect((try? ZipReader(data: file, limits: PreviewLimits.zip))?.entries.last?.path == "59") }
+        #expect(took < 0.5)
+    }
+
     @Test func tooManyLettersFallBackToTheFilesPicture() throws {
         let long = RenderProbe.design([Layer(name: "Long", content: .text(TextContent(string: String(repeating: "word ", count: 1200))), placement: Placement(x: 5, y: 5, width: 60, height: 40))])
         #expect(try BadgePreview.icon(of: BadgePreviewTests.file(long, preview: nil), maxPixelSize: 1024) == nil)
@@ -108,6 +129,39 @@ struct BadgePreviewHostileTests {
                 #expect(BadgePreview.icon(of: own, maxPixelSize: 256) != nil)
             }
             #expect(took < 1)
+        }
+    }
+
+    /// Some kinds are unpacked whole, and with 16 or 32 bits to a color take many times what the same picture does as a photo.
+    @Test func whatAPictureTakesIsntOnlyItsPixels() throws {
+        func picture(_ kind: String, bits: Int) throws -> Data {
+            let isDeep = bits == 32
+            let context = try #require(CGContext(data: nil, width: 60, height: 40, bitsPerComponent: bits, bytesPerRow: 0, space: RenderPaint.sRGB, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+                | (isDeep ? CGBitmapInfo.floatComponents.rawValue | CGBitmapInfo.byteOrder32Little.rawValue : bits == 16 ? CGBitmapInfo.byteOrder16Little.rawValue : 0)))
+            context.fill(CGRect(x: 0, y: 0, width: 30, height: 40))
+            let data = NSMutableData(), destination = try #require(CGImageDestinationCreateWithData(data, kind as CFString, 1, nil))
+            CGImageDestinationAddImage(destination, try #require(context.makeImage()), nil)
+            #expect(CGImageDestinationFinalize(destination))
+            return data as Data
+        }
+        for (kind, bits, bytes) in [("public.jpeg", 8, 4), ("public.png", 8, 4), ("public.png", 16, 8), ("com.compuserve.gif", 8, 8), ("public.tiff", 8, 8), ("public.tiff", 16, 16), ("public.tiff", 32, 32)] {
+            let read = RenderPictureSource.read(try picture(kind, bits: bits), fileExtension: "")
+            #expect(PreviewFile.unpackedSize(of: read) == Double(60 * 40 * bytes), "\(kind), \(bits)")
+        }
+        #expect(PreviewFile.unpackedSize(of: .unreadable) == 0)
+        // As large as this, a photo is tried and a PNG with 16 bits to a color isn't.
+        #expect(Double(10_900 * 10_900 * 4) <= PreviewLimits.unpackedPicture && Double(10_900 * 10_900 * 8) > PreviewLimits.unpackedPicture)
+    }
+
+    /// DogTags keeps a PNG. Anything else by that name isn't its own, and macOS knows a hundred kinds that take who knows how long.
+    @Test func theFilesOwnPictureIsAPNG() throws {
+        let image = try #require(CGImageSourceCreateWithData(Self.green as CFData, nil).flatMap { CGImageSourceCreateImageAtIndex($0, 0, nil) })
+        for kind in ["public.tiff", "com.compuserve.gif", "public.jpeg", "public.png"] {
+            let data = NSMutableData(), destination = try #require(CGImageDestinationCreateWithData(data, kind as CFString, 1, nil))
+            CGImageDestinationAddImage(destination, image, nil)
+            #expect(CGImageDestinationFinalize(destination))
+            let icon = try BadgePreviewTests.icon(BadgePreviewTests.file(BadgePreviewTests.card(), preview: data as Data), 128)
+            #expect(icon.pixel(100, 60).isClose(to: kind == "public.png" ? RenderPixel(0, 204, 0) : RenderPixel(0x20, 0x50, 0xC0), tolerance: 6), "\(kind)")
         }
     }
 
@@ -241,6 +295,38 @@ struct BadgePreviewHostileTests {
         #expect(stuck.raised == 1)
     }
 
+    /// One slow file beside good ones, as in any folder: they wait for it, and that isn't their own time.
+    @Test func theOthersHaveTheirTimeAfterASlowOne() async throws {
+        let previewer = BadgePreviewer(seconds: 0.4, patience: 60) { Issue.record("it's stuck") }, slowHasItsTurn = Flag()
+        let picture = BadgePreviewTests.card()
+        async let slow = Self.answer(from: previewer) { care in
+            care.inTurn { () -> CGImage? in
+                slowHasItsTurn.raise()
+                while !care.isOver { usleep(1000) }
+                return nil
+            }
+        }
+        while slowHasItsTurn.raised == 0 { try await Task.sleep(for: .milliseconds(5)) }
+        async let one = Self.answer(from: previewer) { care in care.inTurn { CardRenderer.thumbnail(of: .front, in: picture, assets: AssetStore(), maxPixelSize: 10) } }
+        async let other = Self.answer(from: previewer) { care in care.inTurn { CardRenderer.thumbnail(of: .front, in: picture, assets: AssetStore(), maxPixelSize: 10) } }
+        #expect(await one != nil)
+        #expect(await other != nil)
+        #expect(await slow == nil)
+    }
+
+    /// Before the extension ends itself, everything it was asked for has an answer, whether its turn had come or not.
+    @Test func everyoneIsAnsweredBeforeTheEnd() async throws {
+        let answers = Flag(), end = DispatchSemaphore(value: 0)
+        let atTheEnd = await withCheckedContinuation { (ended: CheckedContinuation<Int, Never>) in
+            let previewer = BadgePreviewer(seconds: 0.2, patience: 0.2) { ended.resume(returning: answers.raised) }
+            previewer.picture(answer: { _ in answers.raise() }) { care in care.inTurn { end.wait(); return nil } }
+            usleep(100_000)
+            for _ in 0..<20 { previewer.picture(answer: { _ in answers.raise() }) { care in care.inTurn { nil } } }
+        }
+        end.signal()
+        #expect(atTheEnd == 21)
+    }
+
     /// Groups in groups take the stack, which the queue's own threads have little of.
     @Test func groupsAsDeepAsTheyGoAreDrawn() async throws {
         var layer = RenderProbe.rectangle(.black, CGRect(x: 5, y: 5, width: 40, height: 20))
@@ -252,12 +338,52 @@ struct BadgePreviewHostileTests {
         #expect(await Self.answer(from: previewer) { BadgePreview.icon(of: deeper, fitting: box, care: $0) } == nil)
     }
 
+    // MARK: Reading
+
+    @Test func onlyFilesAreRead() throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "BadgePreviewTests-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let file = folder.appending(path: "a"), empty = folder.appending(path: "b"), pipe = folder.appending(path: "c"), link = folder.appending(path: "d"), closed = folder.appending(path: "e")
+        var random = ZipTestRandom(seed: 9)
+        let bytes = random.bytes(3_000_000)
+        try bytes.write(to: file)
+        try Data().write(to: empty)
+        try bytes.write(to: closed)
+        #expect(mkfifo(pipe.path, 0o600) == 0 && chmod(closed.path, 0) == 0)
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: file)
+        #expect(BadgePreviewer.read(file) == bytes && BadgePreviewer.read(link) == bytes)
+        // Opening a pipe would wait for somebody to write into it.
+        for url in [empty, pipe, folder, closed, folder.appending(path: "gone")] { #expect(BadgePreviewer.read(url) == nil, "\(url.lastPathComponent)") }
+        // One that's cut short after it was opened, by a download that starts over, say, is damaged and no more.
+        let read = try #require(BadgePreviewer.read(file))
+        #expect(truncate(file.path, 100) == 0)
+        #expect(read.count == bytes.count && read.reduce(0) { $0 &+ Int($1) } >= 0)
+    }
+
     // MARK: Memory
+
+    /// A layer that takes ever more memory isn't waited for.
+    @Test func oneThatTakesTooMuchMemoryIsGivenUp() async throws {
+        let stuck = Flag(), end = DispatchSemaphore(value: 0)
+        let memory = RenderCare.Memory(tidiesAt: .max, givesUpAt: .max, endsAt: RenderCare.memoryUsed + 64 << 20)
+        let previewer = BadgePreviewer(seconds: 600, patience: 600, memory: memory) { stuck.raise() }
+        let picture = await Self.answer(from: previewer) { _ in
+            var large = [UInt8](repeating: 1, count: 256 << 20)
+            large[4096] = 2
+            end.wait()
+            return large[4096] == 1 ? nil : CardRenderer.thumbnail(of: .front, in: BadgePreviewTests.card(), assets: AssetStore(), maxPixelSize: 10)
+        }
+        #expect(picture == nil)
+        for _ in 0..<600 where stuck.raised == 0 { try await Task.sleep(for: .milliseconds(50)) }
+        #expect(stuck.raised == 1)
+        end.signal()
+    }
 
     /// What's kept is everyone's who draws in the program, so only one that does nothing else lets go of it. These tests share theirs, so here
     /// it's only counted.
     @Test func onlyAProgramOfItsOwnLetsGoOfWhatsKept() {
-        let turn = NSLock()
+        let turn = RenderTurn()
         func care(_ memory: RenderCare.Memory?, _ gone: Flag) -> RenderCare { RenderCare(seconds: 100, memory: memory, turn: turn) { gone.raise() } }
         let shared = Flag(), own = Flag(), tight = Flag(), full = Flag()
         #expect(care(nil, shared).inTurn { 1 } == 1)
@@ -268,12 +394,11 @@ struct BadgePreviewHostileTests {
         #expect(care(.init(tidiesAt: 0, givesUpAt: .max), tight).inTurn { tight.raised } == 1)
         #expect(care(.init(tidiesAt: 0, givesUpAt: 0), full).inTurn { 1 } == nil)
         #expect(full.raised >= 1)
-        // The next one gets its turn, but doesn't wait for it past its time.
-        #expect(turn.try())
-        #expect(RenderCare(seconds: 0.05, turn: turn).inTurn { 1 } == nil)
-        turn.unlock()
-        #expect(turn.try())
-        turn.unlock()
+        // The next one gets its turn, until there are no more.
+        #expect(turn.take())
+        turn.giveBack()
+        #expect(turn.end() && !turn.end() && !turn.take())
+        #expect(RenderCare(seconds: 100, turn: turn).inTurn { 1 } == nil)
     }
 
     @Test func storedPicturesAreReadWhereTheyLie() throws {

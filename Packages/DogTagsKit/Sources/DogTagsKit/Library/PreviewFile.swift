@@ -15,8 +15,8 @@ enum PreviewLimits {
     static let letters = 5_000
     /// The most one picture may take up in the file, or expand to if it's compressed there, in bytes.
     static let storedPicture = 512 << 20, packedPicture = 32 << 20
-    /// The most pixels a picture may have, however little it takes up in the file.
-    static let picturePixels = 120_000_000.0
+    /// The most one picture may take to unpack, in bytes, however little it takes up in the file: a photo of 120 million pixels.
+    static let unpackedPicture = 480_000_000.0
     /// The longest edge of the bitmaps pictures are drawn from.
     static let drawnPicture = 3000
     /// The same three for the picture of the card that's kept in the file, which DogTags makes 512 pixels long.
@@ -71,11 +71,13 @@ struct PreviewFile {
     }
 
     /// Whether some JSON has no more values, and goes no deeper, than a design needs. Each value takes far longer to make sense of than to
-    /// pass over here, so a file full of them could keep Finder waiting.
+    /// pass over here, so a file full of them could keep Finder waiting. Only what's written a byte to a letter can be gone through like this,
+    /// as DogTags writes it. In JSON of two or four bytes to a letter there's always a zero, and in no other.
     static func isModest(_ json: Data) -> Bool {
         json.withUnsafeBytes { bytes in
             var values = 0, depth = 0, isInString = false, isEscaped = false
             for byte in bytes {
+                if byte == 0 { return false }
                 if isInString {
                     if isEscaped {
                         isEscaped = false
@@ -122,8 +124,7 @@ struct PreviewFile {
             guard let entry = archive.entry(BadgeFile.assetFolder + id.rawValue) ?? archive.entry(BadgeFile.photoFolder + id.rawValue), !entry.isDirectory else { continue }
             guard entry.uncompressedSize <= (entry.method == 0 ? PreviewLimits.storedPicture : PreviewLimits.packedPicture) else { return nil }
             guard let bytes = try? archive.readInPlace(entry) else { continue }
-            let size = RenderPictureSource.read(bytes, fileExtension: id.fileExtension)
-            guard size.isPDF || size.size.width * size.size.height <= PreviewLimits.picturePixels else { return nil }
+            guard Self.unpackedSize(of: RenderPictureSource.read(bytes, fileExtension: id.fileExtension)) <= PreviewLimits.unpackedPicture else { return nil }
             // By what they are, as `BadgeFile` reads them: drawing keeps pictures by their names, and two files can give two the same one.
             let named = AssetStore.id(for: bytes, fileExtension: id.fileExtension)
             if named != id { renamed[id] = named }
@@ -134,6 +135,17 @@ struct PreviewFile {
         return (design, AssetStore(files: files))
     }
 
+    /// About the most macOS takes to unpack a picture, in bytes; 0 for a PDF, which has no pixels of its own. Photos are unpacked a part at a
+    /// time. Other kinds can be unpacked whole, in all the bits they have to a color, and some take that twice.
+    static func unpackedSize(of picture: RenderPictureSource) -> Double {
+        guard case let .bitmap(source, index) = picture.kind else { return 0 }
+        let pixels = Double(picture.size.width) * Double(picture.size.height), kind = CGImageSourceGetType(source) as String? ?? ""
+        if ["public.jpeg", "public.heic", "public.heif", "public.avif"].contains(kind) { return pixels * 4 }
+        let properties = CGImageSourceCopyPropertiesAtIndex(source, index, nil) as? [CFString: Any]
+        let depth = max((properties?[kCGImagePropertyDepth] as? NSNumber)?.doubleValue ?? 0, 8)
+        return pixels * depth / 8 * (kind == "public.png" ? 4 : 8)
+    }
+
     /// How many groups are in one another at the most.
     private static func depth(of layers: [Layer]) -> Int {
         layers.map { $0.group.map { 1 + depth(of: $0.layers) } ?? 0 }.max() ?? 0
@@ -142,13 +154,13 @@ struct PreviewFile {
     // MARK: The picture kept in the file
 
     /// The picture of the front that DogTags keeps in the file, no longer than `longEdge` pixels; nil when there's none the shape of the
-    /// card, or with `isEnough`, when it's smaller than that.
+    /// card, or with `isEnough`, when it's smaller than that. DogTags keeps a PNG with 8 bits to a color, so nothing else is tried.
     func ownPreview(longEdge: Int, isEnough: Bool) -> CGImage? {
         guard let entry = archive.entry(BadgeFile.previewEntry), entry.uncompressedSize <= PreviewLimits.ownPreviewSize,
               entry.method == 0 || entry.uncompressedSize <= PreviewLimits.packedPicture, let bytes = try? archive.readInPlace(entry),
-              let source = CGImageSourceCreateWithData(bytes as CFData, [kCGImageSourceShouldCache: false] as CFDictionary), CGImageSourceGetCount(source) > 0,
-              let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
-              let width = (properties[kCGImagePropertyPixelWidth] as? NSNumber)?.doubleValue,
+              let source = CGImageSourceCreateWithData(bytes as CFData, [kCGImageSourceShouldCache: false] as CFDictionary), CGImageSourceGetType(source) as String? == "public.png",
+              CGImageSourceGetCount(source) > 0, let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+              (properties[kCGImagePropertyDepth] as? NSNumber)?.intValue ?? 8 <= 8, let width = (properties[kCGImagePropertyPixelWidth] as? NSNumber)?.doubleValue,
               let height = (properties[kCGImagePropertyPixelHeight] as? NSNumber)?.doubleValue,
               Self.isShaped(width, height, as: size), max(width, height) <= PreviewLimits.ownPreviewEdge, !isEnough || max(width, height) >= Double(longEdge) else { return nil }
         let options: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceThumbnailMaxPixelSize: longEdge,
