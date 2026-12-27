@@ -122,10 +122,11 @@ struct NewSectorKeySheet: View {
                 if let made = model.made {
                     GridRow {
                         Text("Key:")
-                        Text(made.writtenOut).font(.body.monospaced()).textSelection(.enabled).lineLimit(1).minimumScaleFactor(0.7).accessibilityLabel("The new key: \(made.writtenOut)")
+                        // Never cut short: it's what gets written down.
+                        Text(made.writtenOut).font(.body.monospaced()).textSelection(.enabled).fixedSize().accessibilityLabel("The new key: \(made.writtenOut)")
                     }
                     GridRow {
-                        Color.clear.gridCellUnsizedAxes([.horizontal, .vertical])
+                        Color.clear.frame(width: 1, height: 1)
                         HStack {
                             Toggle("I’ve written it down", isOn: $model.isWrittenDown)
                             Spacer()
@@ -147,7 +148,7 @@ struct NewSectorKeySheet: View {
                         .focused($focused, equals: .digits)
                     }
                     GridRow {
-                        Color.clear.gridCellUnsizedAxes([.horizontal, .vertical])
+                        Color.clear.frame(width: 1, height: 1)
                         HStack {
                             Toggle("Show the key", isOn: $model.showsDigits)
                             if model.canMake {
@@ -164,7 +165,7 @@ struct NewSectorKeySheet: View {
             FieldNote(model.note.words, isProblem: model.note.isProblem).frame(maxWidth: .infinity, minHeight: 34, alignment: .topLeading)
             Label(model.keys.isTemporary ? "It’s kept until DogTags quits."
                 : "It’s kept in this Mac’s Keychain, never in the badge. DogTags doesn’t back it up, so keep it written down somewhere safe."
-                    + (model.kind == .file ? " If it’s lost, nobody can get it back, and what’s on the cards can’t be changed any more." : ""), systemImage: "lock")
+                    + (model.kind == .file ? " If it’s lost, nobody can get it back, and DogTags can’t write to the cards that have it any more." : ""), systemImage: "lock")
                 .fixedSize(horizontal: false, vertical: true)
             if let problem = model.problem { PhotoProblemText(message: problem) }
             HStack {
@@ -229,7 +230,7 @@ struct SectorKeysList: View {
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("Badges that use it can’t write their cards on this Mac until it’s typed in again. DogTags has no copy."
-                + (chosen.flatMap(keys.key)?.kind == .file ? " If nobody has it written down, what’s on cards that have it can’t be changed any more." : ""))
+                + " If nobody else has it, it’s gone for good\(chosen.flatMap(keys.key)?.kind == .file ? ", and DogTags can’t write to the cards that have it any more" : "").")
         }
     }
 }

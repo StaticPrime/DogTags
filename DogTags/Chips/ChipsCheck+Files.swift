@@ -269,17 +269,21 @@ extension ChipsCheck {
         _ = await wait { sitting.model.phase == .finished }
 
         // Keys of each card's own.
-        guard let encoding = try? await ChipEncoding(fileBench(keys, hasOwnKeys: true)) else { return check("a badge with each card's own keys can be encoded", false) }
-        let ana = design.data.records[0], own = card("04AA0000000005", .ev3), reader = ChipReaders.Reader(name: "Desk Reader")
+        let ownDesign = await fileBench(keys, hasOwnKeys: true), people = ownDesign.data.records
+        guard let encoding = try? await ChipEncoding(ownDesign) else { return check("a badge with each card's own keys can be encoded", false) }
+        let own = card("04AA0000000005", .ev3), reader = ChipReaders.Reader(name: "Desk Reader")
+        func words() async -> Data? { await own.chip.desfire?.applications[doors]?.files[1]?.bytes.prefix(5) }
         desk.takeAway()
         desk.put(own)
-        check("a card can have keys of its own", all(await caught { _ = try await encoding.encode(ana, on: reader) } == nil, await own.words(inFile: 1, of: doors, with: readKey.bytes) == nil, await own.chip.desfire?.applications[doors]?.files[1]?.bytes.prefix(5) == Data("E-001".utf8)))
-        check("and be written again with them", all(await caught { _ = try await encoding.encode(design.data.records[1], on: reader) } == nil, await own.refusedKeys() == 0))
+        let trouble = await caught { _ = try await encoding.encode(people[0], on: reader) }
+        check("a card can have keys of its own", all(trouble == nil, await own.words(inFile: 1, of: doors, with: readKey.bytes) == nil, await words() == Data("E-001".utf8)), "\(String(describing: trouble))")
+        let again = await caught { _ = try await encoding.encode(people[1], on: reader) }
+        check("and be written again with them", all(again == nil, await words() == Data("E-002".utf8), await own.refusedKeys() == 0), "\(String(describing: again))")
         // Somebody with nothing to write.
         var sparse = design
         sparse.data.records[0][sparse.data.field(named: "ID Number")!.id] = ""
-        let people = ChipPeople(sparse)
-        check("a file somebody has nothing for stays as it was, which is known", people.leavesSomething(for: sparse.data.records[0]) && !people.leavesSomething(for: sparse.data.records[1]) && people.recipe.writes)
+        let some = ChipPeople(sparse)
+        check("a file somebody has nothing for stays as it was, which is known", some.leavesSomething(for: sparse.data.records[0]) && !some.leavesSomething(for: sparse.data.records[1]) && some.recipe.writes)
         for key in keys.keys { try? await keys.delete(key.id) }
     }
 

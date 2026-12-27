@@ -101,7 +101,7 @@ enum ChipsSnapshots {
         let shown = screen == .cardRefused ? SmartCardSheetModel(design: design, shown: nil, keys: SectorKeys(store: keys.store)) : model
         let sheet = SmartCardSheet.present(on: window, model: shown) { _ in }
         try? await Task.sleep(for: .milliseconds(600))
-        if screen.rawValue.hasPrefix("cardSector") || screen.rawValue.hasPrefix("cardFileP") || screen == .cardRefused || screen == .cardProblems {
+        if screen.rawValue.hasPrefix("cardSector") || screen.rawValue.hasPrefix("cardFile") || screen == .cardRefused || screen == .cardProblems {
             // Down to what's at the end.
             if let scroll = Support.views(NSScrollView.self, in: sheet.window.contentView).max(by: { $0.frame.height < $1.frame.height }), let content = scroll.documentView {
                 scroll.contentView.scroll(to: NSPoint(x: 0, y: max(content.frame.height - scroll.contentView.bounds.height, 0)))
