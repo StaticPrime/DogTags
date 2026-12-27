@@ -154,13 +154,13 @@ struct PreviewFile {
     // MARK: The picture kept in the file
 
     /// The picture of the front that DogTags keeps in the file, no longer than `longEdge` pixels; nil when there's none the shape of the
-    /// card, or with `isEnough`, when it's smaller than that.
+    /// card, or with `isEnough`, when it's smaller than that. DogTags keeps a PNG with 8 bits to a color, so nothing else is tried.
     func ownPreview(longEdge: Int, isEnough: Bool) -> CGImage? {
         guard let entry = archive.entry(BadgeFile.previewEntry), entry.uncompressedSize <= PreviewLimits.ownPreviewSize,
               entry.method == 0 || entry.uncompressedSize <= PreviewLimits.packedPicture, let bytes = try? archive.readInPlace(entry),
-              let source = CGImageSourceCreateWithData(bytes as CFData, [kCGImageSourceShouldCache: false] as CFDictionary), CGImageSourceGetCount(source) > 0,
-              let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
-              let width = (properties[kCGImagePropertyPixelWidth] as? NSNumber)?.doubleValue,
+              let source = CGImageSourceCreateWithData(bytes as CFData, [kCGImageSourceShouldCache: false] as CFDictionary), CGImageSourceGetType(source) as String? == "public.png",
+              CGImageSourceGetCount(source) > 0, let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+              (properties[kCGImagePropertyDepth] as? NSNumber)?.intValue ?? 8 <= 8, let width = (properties[kCGImagePropertyPixelWidth] as? NSNumber)?.doubleValue,
               let height = (properties[kCGImagePropertyPixelHeight] as? NSNumber)?.doubleValue,
               Self.isShaped(width, height, as: size), max(width, height) <= PreviewLimits.ownPreviewEdge, !isEnough || max(width, height) >= Double(longEdge) else { return nil }
         let options: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceThumbnailMaxPixelSize: longEdge,

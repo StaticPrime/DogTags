@@ -153,6 +153,18 @@ struct BadgePreviewHostileTests {
         #expect(Double(10_900 * 10_900 * 4) <= PreviewLimits.unpackedPicture && Double(10_900 * 10_900 * 8) > PreviewLimits.unpackedPicture)
     }
 
+    /// DogTags keeps a PNG. Anything else by that name isn't its own, and macOS knows a hundred kinds that take who knows how long.
+    @Test func theFilesOwnPictureIsAPNG() throws {
+        let image = try #require(CGImageSourceCreateWithData(Self.green as CFData, nil).flatMap { CGImageSourceCreateImageAtIndex($0, 0, nil) })
+        for kind in ["public.tiff", "com.compuserve.gif", "public.jpeg", "public.png"] {
+            let data = NSMutableData(), destination = try #require(CGImageDestinationCreateWithData(data, kind as CFString, 1, nil))
+            CGImageDestinationAddImage(destination, image, nil)
+            #expect(CGImageDestinationFinalize(destination))
+            let icon = try BadgePreviewTests.icon(BadgePreviewTests.file(BadgePreviewTests.card(), preview: data as Data), 128)
+            #expect(icon.pixel(100, 60).isClose(to: kind == "public.png" ? RenderPixel(0, 204, 0) : RenderPixel(0x20, 0x50, 0xC0), tolerance: 6), "\(kind)")
+        }
+    }
+
     @Test func aPictureThatExpandsTooMuchIsNotUnpacked() throws {
         let packed = Data(count: PreviewLimits.packedPicture + 1), name = String(repeating: "a", count: 64) + ".tiff"
         let design = RenderProbe.design([FormatTestFile.imageLayer("Packed", AssetID(rawValue: name), x: 0, y: 0, width: 85, height: 53)])
