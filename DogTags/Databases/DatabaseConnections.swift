@@ -148,6 +148,8 @@ final class DatabaseConnections {
     /// Taking passwords away that may be left over.
     @ObservationIgnored private var cleaning: Task<Void, Never>?
     @ObservationIgnored private var undoing: [any NSObjectProtocol] = []
+    /// What the open badges were linked to just before Undo or Redo.
+    @ObservationIgnored private var linked: Set<UUID> = []
 
     init(preferences: PreferenceBox, passwords: any DatabasePasswords) {
         self.preferences = preferences
@@ -213,10 +215,12 @@ final class DatabaseConnections {
         return (connection, problem)
     }
 
-    /// Notes that a connection has just been used, and where a file has been moved to. One that has been forgotten meanwhile stays forgotten.
+    /// Notes that a connection has just been used, and where a file has been moved to. One that has been forgotten meanwhile stays forgotten, and
+    /// a server is reached the way somebody has chosen meanwhile.
     func wasUsed(_ id: UUID, at place: DatabasePlace) {
         guard var connection = connection(id) else { return }
-        (connection.place, connection.used) = (place, Date())
+        if case .file = place { connection.place = place }
+        connection.used = Date()
         put(connection)
     }
 
@@ -285,16 +289,19 @@ final class DatabaseConnections {
         links[id] = link
         removed[id] = nil
         write(link, for: id, in: Self.linksKey)
+        // Another badge can have been the last to use it, and have let go of it while this one's columns were chosen.
+        if let gone = removed.values.first(where: { $0.connection?.id == link.connection }) { bringBack(gone) }
+        watchForUndo()
         // One that was replaced, when nothing else uses it.
         if let old, old != link.connection, linkCount(of: old) == 0, let connection = connection(old) { take(connection) }
     }
 
-    /// Lets go of a link, and of its connection when nothing else uses that.
-    func forget(link id: UUID) {
+    /// Lets go of a link, and of its connection when nothing else uses that, unless it's to stay to choose from.
+    func forget(link id: UUID, keepsConnection: Bool = false) {
         guard let link = links.removeValue(forKey: id) else { return }
         write(KeptDatabaseLink?.none, for: id, in: Self.linksKey)
         var gone = Removed(link: link)
-        if linkCount(of: link.connection) == 0, let connection = connection(link.connection) {
+        if !keepsConnection, linkCount(of: link.connection) == 0, let connection = connection(link.connection) {
             gone.connection = connection
             gone.password = take(connection)
         }
@@ -307,6 +314,11 @@ final class DatabaseConnections {
         guard links[id] == nil, let gone = removed.removeValue(forKey: id) else { return }
         links[id] = gone.link
         write(gone.link, for: id, in: Self.linksKey)
+        bringBack(gone)
+    }
+
+    /// Puts back the connection that went with a link, and its password.
+    private func bringBack(_ gone: Removed) {
         guard let connection = gone.connection, self.connection(connection.id) == nil else { return }
         put(connection)
         guard let password = gone.password else { return }
@@ -317,17 +329,26 @@ final class DatabaseConnections {
         }
     }
 
-    /// Undo and Redo bring links back without a word to anybody.
+    /// Undo and Redo change what badges are linked to without a word to anybody: links come back, and others are let go of.
     private func watchForUndo() {
         guard undoing.isEmpty else { return }
-        undoing = [Notification.Name.NSUndoManagerDidUndoChange, .NSUndoManagerDidRedoChange].map { name in
-            NotificationCenter.default.addObserver(forName: name, object: nil, queue: nil) { [weak self] _ in
-                MainActor.assumeIsolated {
-                    guard let self, !self.removed.isEmpty else { return }
-                    for source in BadgeWindowController.all.compactMap(\.controller.data.source) { self.restore(source.id) }
-                }
-            }
+        func watch(_ name: Notification.Name, _ work: @escaping @MainActor (DatabaseConnections) -> Void) {
+            undoing.append(NotificationCenter.default.addObserver(forName: name, object: nil, queue: nil) { [weak self] _ in MainActor.assumeIsolated { if let self { work(self) } } })
         }
+        for name in [Notification.Name.NSUndoManagerWillUndoChange, .NSUndoManagerWillRedoChange] { watch(name) { $0.linked = $0.openLinks } }
+        // How an undone link was connected to stays to choose from, as after an import. Redo does again what was done at first, an Unlink too.
+        watch(.NSUndoManagerDidUndoChange) { $0.follow(keepsConnections: true) }
+        watch(.NSUndoManagerDidRedoChange) { $0.follow(keepsConnections: false) }
+    }
+
+    private var openLinks: Set<UUID> { Set(BadgeWindowController.all.compactMap(\.controller.data.source?.id)) }
+
+    private func follow(keepsConnections: Bool) {
+        let now = openLinks
+        // First those that come back, which may use the same connection.
+        for id in now { restore(id) }
+        for id in linked.subtracting(now) { forget(link: id, keepsConnection: keepsConnections) }
+        linked = []
     }
 
     /// Waits until everything that was begun with passwords is done.

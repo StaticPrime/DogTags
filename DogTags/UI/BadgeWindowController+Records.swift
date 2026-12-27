@@ -249,12 +249,13 @@ extension BadgeWindowController {
     /// Brings the records up to date with a linked file. One that has just been located is remembered, once it's been read.
     func recordsRefresh(from file: URL, source: LinkedSource, isLocated: Bool = false) async {
         guard let read = await recordsRead(file, encoding: source.encoding) else { return }
-        await recordsRefresh(with: read, source: source, remember: isLocated ? { try LinkedFiles.remember(file, for: source.id) } : nil)
+        await recordsRefresh(with: read, source: source, remember: isLocated ? { try LinkedFiles.remember(file, for: $0.id) } : nil)
     }
 
     /// Brings the records up to date with what has just been read. `remember` keeps the way to it, when that's new, once the records are in the
-    /// badge. `leftOut` names a database's columns that hold no text, when that hasn't been said before.
-    func recordsRefresh(with read: ReadTable, source: LinkedSource, leftOut: [String] = [], remember: (() throws -> Void)? = nil) async {
+    /// badge. `leftOut` names a database's columns that hold no text, when that hasn't been said before. With `isOther` it's something else that was
+    /// read from now on, which makes it another link: Undo goes back to this one, and to what it leads to.
+    func recordsRefresh(with read: ReadTable, source: LinkedSource, isOther: Bool = false, leftOut: [String] = [], remember: ((LinkedSource) throws -> Void)? = nil) async {
         // It can be unlinked while it's read.
         guard controller.data.source?.id == source.id else { return }
         var source = source
@@ -268,17 +269,17 @@ extension BadgeWindowController {
         guard let table = sheet, var options = realigned else {
             // Its columns, or its sheet, aren't the ones it was linked with.
             // (It says there which columns are left out.)
-            recordsAsk(about: read, purpose: .remapping(source)) { [weak self] outcome in self?.recordsKeepRefresh(outcome, remember: remember) }
+            recordsAsk(about: read, purpose: .remapping(source)) { [weak self] outcome in self?.recordsKeepRefresh(outcome, isOther: isOther, remember: remember) }
             return
         }
         let data = controller.data, updated = options
         do {
             var outcome = try await recordsWork("Refreshing from “\(read.fileName)”…") { Self.recordsOutcome(of: table, options: updated, data: data) }
             // Something was typed while it was worked out.
-            guard controller.data == data else { return await recordsRefresh(with: read, source: source, leftOut: leftOut, remember: remember) }
+            guard controller.data == data else { return await recordsRefresh(with: read, source: source, isOther: isOther, leftOut: leftOut, remember: remember) }
             if outcome.result.removed > 0 {
                 let answer = await recordsAskAboutMissing(outcome, before: data, fileName: read.fileName)
-                guard controller.data == data else { return await recordsRefresh(with: read, source: source, leftOut: leftOut, remember: remember) }
+                guard controller.data == data else { return await recordsRefresh(with: read, source: source, isOther: isOther, leftOut: leftOut, remember: remember) }
                 switch answer {
                 case .alertSecondButtonReturn: break
                 case .alertFirstButtonReturn:
@@ -292,7 +293,7 @@ extension BadgeWindowController {
             source.options = updated
             source.refreshed = Date()
             outcome.data.source = source
-            recordsKeepRefresh(outcome, leftOut: leftOut, remember: remember)
+            recordsKeepRefresh(outcome, isOther: isOther, leftOut: leftOut, remember: remember)
         } catch {}
     }
 
@@ -303,15 +304,19 @@ extension BadgeWindowController {
     }
 
     /// Puts what a refresh made in the badge, as one undo step.
-    private func recordsKeepRefresh(_ outcome: ImportSheetModel.Outcome, leftOut: [String] = [], remember: (() throws -> Void)?) {
+    private func recordsKeepRefresh(_ outcome: ImportSheetModel.Outcome, isOther: Bool, leftOut: [String] = [], remember: ((LinkedSource) throws -> Void)?) {
+        var outcome = outcome
+        let old = controller.data.source
+        if isOther { outcome.data.source?.id = UUID() }
         controller.editData("Refresh Records") { $0 = outcome.data }
         recordsShowTab()
         if let source = outcome.data.source {
             LinkedFiles.note(ImportSummary.outcome(outcome.result), for: source)
-            do { try remember?() } catch {
+            do { try remember?(source) } catch {
                 return commandsShowProblem("The records are up to date, but DogTags can’t remember where “\(source.fileName)” is.", detail: error.localizedDescription)
             }
         }
+        if isOther, let old { recordsForget(old) }
         recordsTellAfterwards(outcome.result, leftOut: leftOut)
     }
 
@@ -345,7 +350,7 @@ extension BadgeWindowController {
     }
 
     /// Forgets the way to what the badge was linked to, unless a copy of the badge that's open still goes there. Undo brings it back.
-    private func recordsForget(_ source: LinkedSource) {
+    func recordsForget(_ source: LinkedSource) {
         guard !Self.all.contains(where: { $0 !== self && $0.controller.data.source?.id == source.id }) else { return }
         if source.database == nil { LinkedFiles.forget(source.id) } else { DatabaseConnections.shared.forget(link: source.id) }
     }

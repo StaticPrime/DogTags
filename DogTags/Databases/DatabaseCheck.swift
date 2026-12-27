@@ -12,6 +12,9 @@ import Security
 /// `Tools/database-files.swift`, which has to be running: `-DTDatabaseOutside choose`, and then `-DTDatabaseOutside again` for what's left of
 /// that after DogTags has quit.
 ///
+/// `servers` is the only part that needs real servers: PostgreSQL, MySQL, MariaDB and SQL Server on this Mac, from `Tools/database-servers.swift`,
+/// which has to be running. Without it that part says it wasn't run. `-DTDatabaseServers postgres,mysql` picks some of them.
+///
 /// `-DTDatabaseSnapshots all` pictures every state instead, light and dark, each PNG as base64 after `DTDatabaseSnapshotsData name.png: `.
 ///
 /// Nobody's server, Keychain or preferences are touched.
@@ -32,7 +35,7 @@ enum DatabaseCheck {
                     await counter.run([("form", checkForm), ("kept", checkKept), ("keychain", checkKeychain), ("names", checkNames), ("reader", checkReader),
                                        ("connecting", checkConnecting), ("refusals", checkRefusals), ("choosing", checkChoosing), ("query", checkQuery), ("linking", checkLinking), ("importing", checkImporting),
                                        ("refresh", checkRefresh), ("missing", checkMissing), ("trouble", checkTrouble), ("unlinking", checkUnlinking), ("earlier", checkEarlier),
-                                       ("canceling", checkCanceling), ("closing", checkClosing), ("hostile", checkHostile), ("many", checkMany), ("looks", checkLooks), ("folder", checkFolder), ("file", checkFile), ("outside", checkOutside),
+                                       ("canceling", checkCanceling), ("closing", checkClosing), ("hostile", checkHostile), ("many", checkMany), ("looks", checkLooks), ("folder", checkFolder), ("file", checkFile), ("outside", checkOutside), ("undoing", checkUndoing), ("hurrying", checkHurrying), ("typing", checkTyping), ("servers", checkServers),
                                        ("untouched", checkUntouched)],
                                       only: defaults.string(forKey: "DTDatabaseOnly"))
                 }
@@ -275,6 +278,13 @@ enum DatabaseCheck {
         let typed = model()
         for character in "postgres://ana@db.example.com/hr" { typed.host.append(character) }
         check("one that's typed out isn't interrupted", typed.host == "postgres://ana@db.example.com/hr" && typed.canConnect)
+        let open = model()
+        for character in "postgres://ana:p@db.example.com/hr?sslmode=disable" { open.host.append(character) }
+        open.connect()
+        check("one that does without privacy isn't gone on with before what that means is shown", open.working == nil && open.security == .none && open.host == "db.example.com" && open.password == "p" && open.problem?.contains("Privacy") == true, open.working ?? "")
+        open.connect()
+        check("and is, once that's been seen", open.working != nil && open.problem == nil)
+        open.stop()
         let nonsense = model()
         nonsense.host = "https://example.com/hr"
         nonsense.connect()
@@ -311,6 +321,11 @@ enum DatabaseCheck {
         (safer.security, safer.host) = (.unchecked, "DB.Example.com")
         let (same, _) = await connections.remember(.server(safer), password: .same)
         check("the same database is the same connection, however it's encrypted", same.id == first.id && connections.connections.count == 1 && connections.connections[0].place == .server(safer))
+        // Somebody chose to have it checked while a refresh went on that began before.
+        _ = await connections.remember(.server(address), as: first.id, password: .same)
+        connections.wasUsed(first.id, at: .server(safer))
+        check("a refresh that began before doesn't put back how it was reached then", connections.connection(first.id)?.place == .server(address), "\(String(describing: connections.connection(first.id)?.place))")
+        _ = await connections.remember(.server(safer), as: first.id, password: .same)
         var other = address
         other.database = "people"
         let (second, _) = await connections.remember(.server(other), password: .ask)
@@ -469,7 +484,7 @@ enum DatabaseCheck {
         let timed = await caught { _ = try await patient.rows(of: staff, within: 0.2) }
         hung.change { $0.reading = .answers }
         let afresh = try? await patient.rows(of: staff)
-        check("a server that's stuck is left, and asked afresh", timed as? DatabaseError == .timedOut && afresh != nil && hung.log.targets.count == 2)
+        check("a server that's stuck is left, and asked afresh", timed is DatabaseReader.Slow && afresh != nil && hung.log.targets.count == 2)
         patient.close()
         DatabaseDoor.standIn.withLock { $0 = nil }
     }

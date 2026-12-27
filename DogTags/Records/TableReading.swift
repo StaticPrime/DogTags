@@ -98,21 +98,27 @@ extension ReadTable {
 
 extension BadgeWindowController {
     /// Does slow work off the main thread. If it takes more than a moment, a sheet says what's going on, with Cancel, which stops
-    /// the waiting at once: `CancellationError`.
+    /// the waiting at once: `CancellationError`. So does closing the badge.
     func recordsWork<Value: Sendable>(_ message: String, _ work: @escaping @Sendable () async throws -> Value) async throws -> Value {
         let (results, answer) = AsyncStream.makeStream(of: Result<Value, any Error>.self)
         let task = Task.detached(priority: .userInitiated) {
             do { answer.yield(.success(try await work())) } catch { answer.yield(.failure(error)) }
             answer.finish()
         }
+        let stop = {
+            task.cancel()
+            answer.yield(.failure(CancellationError()))
+            answer.finish()
+        }
         let waiting = Task { [weak self] in
             try await Task.sleep(for: .milliseconds(600))
-            guard let window = self?.window, window.attachedSheet == nil else { return nil as PhotoSheet? }
-            return PhotoSheet.present(on: window, title: message, cleanUp: {
-                task.cancel()
-                answer.yield(.failure(CancellationError()))
-                answer.finish()
-            }) { close in
+            guard let self, document != nil else {
+                // Closed meanwhile: a sheet would bring the window back.
+                stop()
+                return nil as PhotoSheet?
+            }
+            guard let window, window.attachedSheet == nil else { return nil }
+            return PhotoSheet.present(on: window, title: message, cleanUp: stop) { close in
                 PhotoProgressView(message: message, cancel: close)
             }
         }
@@ -120,6 +126,8 @@ extension BadgeWindowController {
         for await first in results { result = first; break }
         waiting.cancel()
         if let sheet = try? await waiting.value { sheet.close() }
+        // Nor does anything that's said or asked about it come up over a badge that has been closed.
+        guard document != nil else { throw CancellationError() }
         return try result.get()
     }
 }

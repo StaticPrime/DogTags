@@ -69,10 +69,12 @@ extension BadgeWindowController {
     private func databaseRefresh(_ source: LinkedSource, with answer: DatabaseAnswer) async {
         // It can be unlinked, or closed, while it's read. (Asking for a link that was let go of would bring it back.)
         guard document != nil, controller.data.source?.id == source.id else { return }
+        let known = DatabaseConnections.shared.link(source.id)
+        // Another table or query than before, or, where nothing's known of before or it's reached another way, than what the badge calls it.
+        let isOther = known.map { $0.content != answer.content } == true || (known?.connection != answer.connection && source.fileName != answer.name)
         // What's left out is said once, and again only when there's more of it.
-        let told = DatabaseConnections.shared.link(source.id)?.skippedColumns ?? []
-        await recordsRefresh(with: ReadTable(answer), source: source, leftOut: answer.rows.skippedColumns.filter { !told.contains($0) }) {
-            DatabaseConnections.shared.remember(answer.link, for: source.id)
+        await recordsRefresh(with: ReadTable(answer), source: source, isOther: isOther, leftOut: answer.rows.skippedColumns.filter { known?.skippedColumns.contains($0) != true }) {
+            DatabaseConnections.shared.remember(answer.link, for: $0.id)
         }
     }
 

@@ -215,8 +215,15 @@ final class DatabaseSheetModel {
     /// Signs in, then lists what's there to read, or reads it when that's known already.
     func connect() {
         guard working == nil, step == .connection else { return }
-        if DatabaseAddress.looksPasted(host), kind != .sqlite, !takeWholeAddress() {
-            return show("DogTags can’t read that address. Type its parts instead: the server’s name goes under Address.", at: .host)
+        if DatabaseAddress.looksPasted(host), kind != .sqlite {
+            let before = security
+            guard takeWholeAddress() else {
+                return show("DogTags can’t read that address. Type its parts instead: the server’s name goes under Address.", at: .host)
+            }
+            // Nobody has seen yet what one that does without privacy gives up.
+            if security != before, security != .checked {
+                return show("This address asks for less privacy. See under Privacy what that gives up, then choose Connect to go on.", at: .host)
+            }
         }
         guard let place else { return }
         let typed = password, chosen = chosen, usesKept = usesKeptPassword, remembers = remembersPassword, isServer = place.kind != .sqlite

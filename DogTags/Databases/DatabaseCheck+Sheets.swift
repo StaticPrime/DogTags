@@ -179,6 +179,14 @@ extension DatabaseCheck {
         check("one that can't be read says why, in its place", await wait(3) { words(in: sheet).contains("permission denied for table visitors") } && model.problem == nil, words(in: sheet))
         returnKey(in: sheet)
         check("and again when it's gone on with", await wait(5) { model.problem?.contains("permission denied") == true && model.working == nil })
+        database.change { $0.reading = .refuses(.timedOut) }
+        list.selectRowIndexes([0], byExtendingSelection: false)
+        await model.settle()
+        check("one that takes too long isn't put down to its address", await wait(3) { words(in: sheet).contains("took too long") } && !words(in: sheet).contains("address"), words(in: sheet))
+        returnKey(in: sheet)
+        check("nor when it's gone on with", await wait(5) { model.problem?.contains("took too long") == true && model.working == nil } && model.problem?.contains("address") == false, model.problem ?? "nothing")
+        list.selectRowIndexes([1], byExtendingSelection: false)
+        await model.settle()
         database.change { $0.reading = .refusesOnce(.lost) }
         returnKey(in: sheet)
         check("a connection that's cut halfway says so", await wait(5) { model.problem?.contains("was lost") == true && model.working == nil }, model.problem ?? "nothing")
