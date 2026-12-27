@@ -25,10 +25,10 @@ import Testing
     }
 
     /// Does what an import does. `opened` is told of the session.
-    private static func talk(to address: DatabaseAddress, _ opened: (any DatabaseSession) -> Void = { _ in }) async -> Outcome {
+    private static func talk(to address: DatabaseAddress, timeout: Double = 20, _ opened: (any DatabaseSession) -> Void = { _ in }) async -> Outcome {
         var outcome = Outcome()
         do {
-            let session = try await Databases.open(address, password: "made up", timeout: 20)
+            let session = try await Databases.open(address, password: "made up", timeout: timeout)
             opened(session)
             do { _ = try await session.tables() } catch { outcome.problems.append(error) }
             let table = DatabaseTable(schema: address.kind == .postgreSQL ? "public" : address.kind == .sqlServer ? "dbo" : nil, name: "people")
@@ -88,8 +88,9 @@ import Testing
         let turns = server.turns
         #expect(turns.count > 2)
         for parts in [1 << 20, 1] {
-            let said = try await PostgresStandIn { _, line in try await Self.play(turns, speaksFirst: server.speaksFirst, patience: 20, lingering: 20, in: parts, line) }
-            let outcome = await Self.talk(to: Self.address(server, port: said.port))
+            let said = try await PostgresStandIn { _, line in try await Self.play(turns, speaksFirst: server.speaksFirst, patience: 600, lingering: 600, in: parts, line) }
+            // Nothing here waits unless something's wrong, and signing in alone has taken 20 seconds beside all the other tests.
+            let outcome = await Self.talk(to: Self.address(server, port: said.port), timeout: 600)
             guard server != .postgreSQLPassword else {
                 // Nobody has the same proof twice.
                 #expect(outcome.problems.count == 1)
