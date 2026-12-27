@@ -471,11 +471,13 @@ import Testing
     // MARK: Problems
 
     @Test(arguments: [
-        ("42P01", "relation \"stafff\" does not exist", "Perhaps you meant \"staff\"", "relation \"stafff\" does not exist. Perhaps you meant \"staff\""), ("42501", "permission denied for table staff", nil, "permission denied for table staff"),
-        ("25006", "cannot execute UPDATE in a read-only transaction", nil, "cannot execute UPDATE in a read-only transaction"), ("22P02", "invalid input syntax for type integer: \"Ana Silva\"", nil, nil), ("22012", "division by zero", nil, "The query divides by zero."),
-        ("P0001", "Ana Silva isn't here", nil, nil), ("23514", "row (Ana Silva)", "Ana Silva", nil), ("XX000", "Ana Silva", nil, nil), ("", "Ana Silva", nil, nil),
-    ] as [(String, String, String?, String?)]) func whatIsInTheRowsIsNeverInAProblem(code: String, message: String, hint: String?, expected: String?) async throws {
-        let server = try await Self.answering { _ in Line.Answer(columns: [("a", 25)], rows: [["x"]], refusal: Line.refusal(code, message, hint: hint)) }
+        ("42P01", "relation \"stafff\" does not exist", "Perhaps you meant \"staff\"", "relation \"stafff\" does not exist. Perhaps you meant \"staff\"", false), ("42501", "permission denied for table staff", nil, "permission denied for table staff", true),
+        ("25006", "cannot execute UPDATE in a read-only transaction", nil, "cannot execute UPDATE in a read-only transaction", true), ("22P02", "invalid input syntax for type integer: \"Ana Silva\"", nil, nil, true), ("22012", "division by zero", nil, "The query divides by zero.", true),
+        ("P0001", "Ana Silva isn't here", nil, nil, true), ("23514", "row (Ana Silva)", "Ana Silva", nil, true), ("XX000", "Ana Silva", nil, nil, true), ("", "Ana Silva", nil, nil, true),
+        // What names::regclass, names::tsquery and current_setting(names) are refused for.
+        ("42P01", "relation \"Ana Silva\" does not exist", nil, nil, true), ("42601", "syntax error in tsquery: \"Ana Silva\"", nil, nil, true), ("42704", "unrecognized configuration parameter \"Ana Silva\"", nil, nil, true),
+    ] as [(String, String, String?, String?, Bool)]) func whatIsInTheRowsIsNeverInAProblem(code: String, message: String, hint: String?, expected: String?, hasStarted: Bool) async throws {
+        let server = try await Self.answering { _ in Line.Answer(columns: hasStarted ? [("a", 25)] : [], rows: [["x"]], refusal: Line.refusal(code, message, hint: hint)) }
         let session = try await Self.open(server)
         guard case let .refused(words) = await Self.problem({ try await session.rows(of: .query("SELECT 1"), mostRows: nil) }) else { Issue.record("not refused"); return }
         if let expected { #expect(words == expected) }
