@@ -112,10 +112,20 @@ enum DatabaseCheck {
         return true
     }
 
-    /// A field by what it's called.
-    static func field(_ name: String, in window: NSWindow?) -> NSTextField? {
-        Support.views(NSTextField.self, in: window?.contentView).first { $0.isEditable && ($0.accessibilityLabel() == name || $0.accessibilityTitle() == name || $0.placeholderString == name) }
+    /// The fields for a server, in their order.
+    static let fieldNames = ["Address", "Port", "Database", "User Name", "Password"]
+
+    /// Everything that can be typed in, by name. SwiftUI gives its names to VoiceOver and not to the fields themselves, so those go by their order,
+    /// which the names are checked against with the sheet's looks.
+    private static func fields(in window: NSWindow?) -> [(name: String, field: NSTextField)] {
+        let all = Support.views(NSTextField.self, in: window?.contentView).filter { $0.isEditable || $0 is NSSecureTextField }
+        let named = all.compactMap { field in field.accessibilityLabel().flatMap { $0.isEmpty ? nil : ($0, field) } }
+        let others = all.filter { $0.accessibilityLabel()?.isEmpty ?? true }
+        return named + (others.count == fieldNames.count ? Array(zip(fieldNames, others)) : [])
     }
+
+    /// A field by what it's called.
+    static func field(_ name: String, in window: NSWindow?) -> NSTextField? { fields(in: window).first { $0.name == name }?.field }
 
     /// Puts the keyboard in a field, as a click does, and types over what's there.
     @discardableResult
@@ -135,7 +145,7 @@ enum DatabaseCheck {
     static func keyboardField(in window: NSWindow?) -> String? {
         guard let editor = window?.firstResponder as? NSTextView else { return nil }
         guard let field = editor.delegate as? NSTextField else { return editor.accessibilityLabel() }
-        return field.accessibilityLabel() ?? field.accessibilityTitle()
+        return fields(in: window).first { $0.field === field }?.name
     }
 
     static func words(in window: NSWindow?) -> String { ControlDriver.words(in: window?.contentView) }

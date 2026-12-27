@@ -76,10 +76,11 @@ private struct DatabaseConnectionForm: View {
         VStack(alignment: .leading, spacing: 12) {
             VStack(alignment: .leading, spacing: 3) {
                 Text(model.title).font(.headline).lineLimit(1).truncationMode(.middle).accessibilityAddTraits(.isHeader)
-                Text("DogTags only reads from it, and connects only when you ask.").font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                // What went wrong has its place.
+                if model.problem == nil { Text("DogTags only reads from it, and connects only when you ask.").font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
             }
-            if let problem = model.problem { FieldNote(problem, isProblem: true).frame(maxWidth: .infinity, alignment: .leading) }
-            Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 8, verticalSpacing: 9) {
+            if let problem = model.problem { FieldNote(problem, isProblem: true).lineLimit(5).help(problem).frame(maxWidth: .infinity, alignment: .leading) }
+            Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 8, verticalSpacing: 8) {
                 if !model.connections.connections.isEmpty {
                     row("Connection:") { earlier }
                 }
@@ -100,17 +101,11 @@ private struct DatabaseConnectionForm: View {
         }
     }
 
+    /// A label, and what it's for, as wide as the sheet.
     private func row(_ title: String, @ViewBuilder content: () -> some View) -> some View {
         GridRow {
             Text(title).gridColumnAlignment(.trailing).accessibilityHidden(true)
-            content()
-        }
-    }
-
-    private func note(_ words: String, isProblem: Bool = false) -> some View {
-        GridRow {
-            Color.clear.gridCellUnsizedAxes([.horizontal, .vertical])
-            FieldNote(words, isProblem: isProblem)
+            VStack(alignment: .leading, spacing: 5, content: content).frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 
@@ -123,36 +118,38 @@ private struct DatabaseConnectionForm: View {
                 ForEach(model.connections.connections) { Text(names[$0.id] ?? "").tag(UUID?.some($0.id)) }
             }
             .labelsHidden()
-            .frame(maxWidth: 380, alignment: .leading)
-            .fixedSize(horizontal: false, vertical: true)
-            if model.chosen != nil { Button("Forget…", action: askToForget).help("Take this connection, and its password, off this Mac") }
+            if model.chosen != nil { Button("Forget…", action: askToForget).fixedSize().help("Take this connection, and its password, off this Mac") }
+            Spacer(minLength: 0)
         }
+    }
+
+    /// A field with a name for VoiceOver: what's beside it is only to look at.
+    private func field(_ name: String, _ text: Binding<String>, _ place: DatabaseSheetModel.Place, example: String = "") -> some View {
+        TextField(name, text: text, prompt: Text(example)).labelsHidden().accessibilityLabel(name).focused($focused, equals: place)
     }
 
     @ViewBuilder private var serverRows: some View {
         row("Address:") {
             HStack(spacing: 8) {
-                TextField("Address", text: $model.host, prompt: Text(model.kind == .sqlServer ? "db.example.com or db.example.com\\HR" : "db.example.com"))
-                    .labelsHidden()
-                    .focused($focused, equals: .host)
+                field("Address", $model.host, .host, example: model.kind == .sqlServer ? "db.example.com or db.example.com\\HR" : "db.example.com")
                     .help("A whole address can be pasted here, such as postgres://name@db.example.com/hr")
                 Text("Port:").accessibilityHidden(true)
-                TextField("Port", text: $model.port, prompt: Text(model.kind.usualPort.map(String.init) ?? "")).labelsHidden().focused($focused, equals: .port).frame(width: 64)
+                field("Port", $model.port, .port, example: model.kind.usualPort.map(String.init) ?? "").frame(width: 64)
             }
+            if let problem = model.portProblem { FieldNote(problem, isProblem: true) }
         }
-        if let problem = model.portProblem { note(problem, isProblem: true) }
-        row("Database:") { TextField("Database", text: $model.database).labelsHidden().focused($focused, equals: .database) }
-        row("User Name:") { TextField("User Name", text: $model.user).labelsHidden().focused($focused, equals: .user) }
+        row("Database:") { field("Database", $model.database, .database) }
+        row("User Name:") { field("User Name", $model.user, .user) }
         row("Password:") {
-            VStack(alignment: .leading, spacing: 6) {
-                SecureField("Password", text: $model.password, prompt: Text(model.usesKeptPassword ? "In the Keychain" : "")).labelsHidden().focused($focused, equals: .password)
-                Toggle("Remember password in the Keychain", isOn: $model.remembersPassword)
+            HStack(spacing: 10) {
+                SecureField("Password", text: $model.password, prompt: Text(model.usesKeptPassword ? "In the Keychain" : "")).labelsHidden().accessibilityLabel("Password").focused($focused, equals: .password)
+                Toggle("Remember in the Keychain", isOn: $model.remembersPassword).fixedSize().accessibilityLabel("Remember password in the Keychain")
             }
         }
         row("Privacy:") {
             Picker("Privacy", selection: $model.security) { ForEach(DatabaseSecurity.allCases, id: \.self) { Text($0.title).tag($0) } }.labelsHidden().fixedSize()
+            FieldNote(model.security.explanation, isProblem: model.security != .checked)
         }
-        note(model.security.explanation, isProblem: model.security == .none)
     }
 
     @ViewBuilder private var fileRow: some View {
@@ -160,13 +157,15 @@ private struct DatabaseConnectionForm: View {
             HStack(spacing: 8) {
                 Text(model.file.map { DatabaseNames.shown($0.name) } ?? "None Chosen").foregroundStyle(model.file == nil ? .secondary : .primary).lineLimit(1).truncationMode(.middle)
                     .help(model.file?.path ?? "")
-                Button("Choose…", action: chooseFile).accessibilityLabel("Choose a File")
+                Button("Choose…", action: chooseFile).fixedSize().accessibilityLabel("Choose a File")
             }
+            FieldNote("The file is only read, never changed.")
         }
-        note("The file is only read, never changed.")
         if model.asksForFolder {
-            row("") { Button("Choose Its Folder…", action: chooseFolder) }
-            note("In the folder, DogTags can read the changes beside the file too, whether or not another app has it open. It reads nothing else there.")
+            row("") {
+                Button("Choose Its Folder…", action: chooseFolder)
+                FieldNote("In the folder, DogTags can read the changes beside the file too, whether or not another app has it open. It reads nothing else there.")
+            }
         }
     }
 
@@ -219,8 +218,8 @@ nonisolated extension DatabaseSecurity {
 
     var explanation: String {
         switch self {
-        case .checked: "Nobody on the way can read what’s sent, and the server has to prove who it is with a certificate this Mac trusts."
-        case .unchecked: "For a server with a certificate it made itself. Somebody in between could answer instead of it, and get the password and everybody’s records."
+        case .checked: "Nobody in between can read what’s sent, and the server has to prove who it is."
+        case .unchecked: "Somebody in between could answer instead of the server, and get the password and everybody’s records. It’s for servers with a certificate they made themselves."
         case .none: "Anybody on the network between can read the password and everybody’s records. Choose this only for a server on this Mac, or on a network nobody else uses."
         }
     }
@@ -247,8 +246,8 @@ private struct DatabaseContentsChooser: View {
                 .fixedSize()
                 .accessibilityLabel("What to Read")
             }
-            if let problem = model.problem { FieldNote(problem, isProblem: true) }
-            if let notice = model.notice { FieldNote(notice, isProblem: true) }
+            if let problem = model.problem { FieldNote(problem, isProblem: true).lineLimit(3).help(problem) }
+            if let notice = model.notice { FieldNote(notice, isProblem: true).lineLimit(3).help(notice) }
             Group {
                 switch model.choice {
                 case .table:

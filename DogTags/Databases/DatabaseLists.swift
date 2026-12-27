@@ -62,8 +62,12 @@ struct DatabaseTableList: NSViewRepresentable {
             let id = NSUserInterfaceItemIdentifier("Table"), item = items[row]
             let cell = tableView.makeView(withIdentifier: id, owner: nil) as? NSTableCellView ?? Self.makeCell(id)
             cell.imageView?.image = NSImage(systemSymbolName: item.table.isView ? "eye" : "tablecells", accessibilityDescription: nil)
+            // Words with a look of their own don't take the field's way to end a line that's too long.
+            let line = NSMutableParagraphStyle()
+            line.lineBreakMode = .byTruncatingTail
             let words = NSMutableAttributedString(string: item.name)
             if !item.schema.isEmpty { words.append(NSAttributedString(string: "  \(item.schema)", attributes: [.foregroundColor: NSColor.secondaryLabelColor, .font: NSFont.systemFont(ofSize: NSFont.smallSystemFontSize)])) }
+            words.addAttribute(.paragraphStyle, value: line, range: NSRange(location: 0, length: words.length))
             cell.textField?.attributedStringValue = words
             cell.toolTip = item.schema.isEmpty ? item.name : "\(item.name), in \(item.schema)"
             cell.textField?.setAccessibilityLabel("\(item.name), \(item.table.isView ? "view" : "table")\(item.schema.isEmpty ? "" : ", in \(item.schema)")")
@@ -81,6 +85,7 @@ struct DatabaseTableList: NSViewRepresentable {
             let cell = NSTableCellView(), image = NSImageView(), text = NSTextField(labelWithString: "")
             cell.identifier = id
             text.lineBreakMode = .byTruncatingTail
+            text.maximumNumberOfLines = 1
             text.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
             image.contentTintColor = .secondaryLabelColor
             image.setAccessibilityElement(false)
@@ -144,7 +149,9 @@ struct RowsPreview: NSViewRepresentable {
             table.addTableColumn(column)
         }
         table.reloadData()
-        table.scroll(.zero)
+        // Under the headings, not behind them.
+        if !rows.isEmpty { table.scrollRowToVisible(0) }
+        if !columns.isEmpty { table.scrollColumnToVisible(0) }
     }
 
     final class Coordinator: NSObject, NSTableViewDataSource, NSTableViewDelegate {

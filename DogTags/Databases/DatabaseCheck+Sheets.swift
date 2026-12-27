@@ -26,7 +26,7 @@ extension DatabaseCheck {
         }
         check("the sheet opens, and nothing's connected to", database.log.targets.isEmpty && memory.readCount == 0)
         check("the command waits while it's up", !bench.window.validateMenuItem(link))
-        check("the keyboard's in the address", keyboardField(in: sheet) == "Address", keyboardField(in: sheet) ?? "nowhere")
+        check("the keyboard's in the address", await wait(3) { keyboardField(in: sheet) == "Address" }, keyboardField(in: sheet) ?? "nowhere")
         check("nobody's connected before, so there's nothing to choose from", !isOnScreen("Connection", in: sheet) && !isOnScreen("Forget…", in: sheet))
         returnKey(in: sheet)
         try? await Task.sleep(for: .milliseconds(200))
@@ -336,7 +336,8 @@ extension DatabaseCheck {
         check("it has a title for VoiceOver", sheet.title == "Link to Database")
         for name in ["Connection", "Kind", "Privacy", "Forget…", "Connect", "Cancel"] { check("VoiceOver finds \(name)", isOnScreen(name, in: sheet), words(in: sheet)) }
         check("and Remember password", isOnScreen("Remember password in the Keychain", in: sheet))
-        for name in ["Address", "Port", "Database", "User Name", "Password"] { check("VoiceOver has a name for \(name)", field(name, in: sheet) != nil) }
+        let named = ControlDriver.elements(in: sheet.contentView).filter { $0.role == "AXTextField" }.map(\.name)
+        check("VoiceOver has a name for each field", named == fieldNames, "\(named)")
         for security in DatabaseSecurity.allCases {
             model.security = security
             check("“\(security.title)” says what it means", await wait(3) { words(in: sheet).contains(security.explanation) })
@@ -351,7 +352,7 @@ extension DatabaseCheck {
         model.choose(nil)
         model.choose(shared.connections[0].id)
         model.connect()
-        check("a certificate the server made itself is told, and what getting in without costs", await wait(5) { words(in: sheet).contains("somebody in between could answer instead") } && model.security == .checked, words(in: sheet))
+        check("a certificate the server made itself is told, and what getting in without costs", await wait(5) { words(in: sheet).contains("see under Privacy what doing without gives up") } && model.security == .checked, words(in: sheet))
         try? await Task.sleep(for: .milliseconds(200))
         fits("with that, it")
         database.change { $0.opening = .answers }

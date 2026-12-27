@@ -74,7 +74,7 @@ nonisolated enum DatabaseNames {
         }
         var words = tidy(error.localizedDescription)
         if case DatabaseError.untrusted = error {
-            words += " Many servers have a certificate they made themselves, MySQL and MariaDB ones most of all. Ask whoever looks after this one to have this Mac trust it. Choosing “\(DatabaseSecurity.unchecked.title)” gets in without, but then somebody in between could answer instead, and get the password and everybody’s records."
+            words += " MySQL and MariaDB servers often have one they made themselves. Ask whoever looks after it to have this Mac trust it, or see under Privacy what doing without gives up."
         }
         if case let .server(address)? = place, case DatabaseError.cantReach = error, isNearby(address.host), !words.contains("Local Network") {
             words += " If macOS asked whether DogTags may find devices on your network, it has to be allowed to, in System Settings ▸ Privacy & Security ▸ Local Network."
