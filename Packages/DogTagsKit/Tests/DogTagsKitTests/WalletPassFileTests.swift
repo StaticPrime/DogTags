@@ -149,7 +149,11 @@ struct WalletPassFileTests {
     @Test(arguments: [("Asia/Kolkata", "2027-06-30", "+05:30"), ("America/New_York", "2027-06-30", "-04:00"), ("America/New_York", "2027-12-31", "-05:00"),
                       // The clocks change in the night before, and in the night after.
                       ("Europe/Berlin", "2027-03-28", "+02:00"), ("Europe/Berlin", "2027-03-27", "+01:00"), ("Europe/Berlin", "2027-10-30", "+02:00"),
-                      ("Europe/Berlin", "2027-10-31", "+01:00"), ("Pacific/Kiritimati", "2027-01-01", "+14:00"), ("America/St_Johns", "2027-01-01", "-03:30")])
+                      ("Europe/Berlin", "2027-10-31", "+01:00"),
+                      // They go back at midnight, so the day's last hour comes twice; and forward, so the next day begins at one.
+                      ("America/Santiago", "2027-04-03", "-04:00"), ("America/Nuuk", "2027-10-30", "-02:00"), ("America/Santiago", "2027-09-04", "-04:00"),
+                      ("Africa/Cairo", "2027-10-28", "+02:00"),
+                      ("Pacific/Kiritimati", "2027-01-01", "+14:00"), ("America/St_Johns", "2027-01-01", "-03:30")])
     func aPassIsGoodToTheEndOfItsLastDay(_ zone: String, _ day: String, _ offset: String) throws {
         let context = RecordSamples.context(zone: zone), text = try #require(try Self.json(S.pass, for: S.record("Bo", "", "", "7", day), context: context)["expirationDate"] as? String)
         #expect(text == "\(day)T23:59:59\(offset)")

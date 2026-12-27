@@ -203,9 +203,11 @@ extension WalletPassFile {
     /// The last second of a day somewhere, with how far that is from Greenwich then: "2026-12-24T23:59:59+01:00".
     static func lastMoment(of day: CivilDate, in zone: TimeZone) -> String {
         let end = Double(day.daysSince1970 + 1) * 86_400 - 1
-        // The offset depends on the moment and the moment on the offset, so the first guess is put right once.
-        var offset = zone.secondsFromGMT(for: Date(timeIntervalSince1970: end))
-        offset = zone.secondsFromGMT(for: Date(timeIntervalSince1970: end - Double(offset)))
+        func offset(at seconds: Double) -> Int { zone.secondsFromGMT(for: Date(timeIntervalSince1970: seconds)) }
+        // The clocks can change that night, so it's one of the offsets around then. When they go back at midnight the last hour comes twice, and
+        // the day is over after the second, which is the one farther behind Greenwich.
+        let near = [offset(at: end + 86_400), offset(at: end - 86_400)]
+        let offset = near.filter { offset(at: end - Double($0)) == $0 }.min() ?? near[0]
         let minutes = abs(offset) / 60
         func two(_ number: Int) -> String { number < 10 ? "0\(number)" : "\(number)" }
         return "\(day.stored)T23:59:59\(offset < 0 ? "-" : "+")\(two(minutes / 60)):\(two(minutes % 60))"
