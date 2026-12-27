@@ -548,6 +548,22 @@ import Testing
         }
     }
 
+    /// The server is asked about a query's columns first. Whoever cancels by then doesn't have the query run any more.
+    @Test func whatIsCanceledEarlyIsntRun() async throws {
+        let server = try await Self.answering { query in
+            if query == "SELECT 1" { Thread.sleep(forTimeInterval: 0.3) }
+            return query.contains("staff") ? Self.staff : Line.Answer(columns: [("a", 25)], rows: [["x"]])
+        }
+        let session = try await Self.open(server)
+        let reading = Task { try await session.rows(of: .query("SELECT 1"), mostRows: nil) }
+        try await waits(for: "the question before") { server.noted.contains { $0.hasPrefix("run: BEGIN") } }
+        reading.cancel()
+        await #expect(throws: CancellationError.self) { try await reading.value }
+        #expect(try await session.rows(of: .query("SELECT * FROM staff"), mostRows: nil).table.rows.count == 3)
+        #expect(!server.noted.contains { $0.hasPrefix("rows") && $0.hasSuffix("SELECT 1") })
+        server.stop()
+    }
+
     /// A server that doesn't stop is hung up on, and reached again for the next question.
     @Test func aServerThatGoesOnIsHungUpOn() async throws {
         let server = try await Self.answering(canStop: false) { query in

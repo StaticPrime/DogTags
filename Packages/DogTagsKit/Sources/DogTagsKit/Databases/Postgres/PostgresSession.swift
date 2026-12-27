@@ -350,6 +350,8 @@ actor PostgresSession: DatabaseSession {
                 """
             if isPart { sent += " LIMIT \(most)" }
         }
+        // The request to stop may have come and gone while the server was asked about the columns. It would run the query all the same.
+        try Task.checkCancellation()
         ask(PostgresRequest.rows(of: sent, mostRows: most))
         var cells = [TableCell](repeating: .empty, count: columns.count), taken = 0
         try await heard(areRows: true) { message in
