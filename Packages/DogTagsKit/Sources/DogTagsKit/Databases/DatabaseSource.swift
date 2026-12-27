@@ -132,7 +132,7 @@ public enum DatabaseError: Error, Hashable, Sendable {
     case notEncrypted
     /// Its certificate isn't one this Mac trusts, or is another server's.
     case untrusted(String)
-    /// It wants a way of signing in, or a version, DogTags doesn't have.
+    /// It wants a way of signing in, or a version, DogTags doesn't have, or a file can't be read. It's in sentences of its own.
     case unsupported(String)
     case noSuchDatabase(String)
     /// The query was refused, with what the server said.
