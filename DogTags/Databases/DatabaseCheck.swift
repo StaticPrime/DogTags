@@ -86,13 +86,13 @@ enum DatabaseCheck {
 
     /// Leaves nothing for the part after.
     static func clear(_ bench: Bench? = nil) async {
+        memory.refuse(nil)
         if let bench {
             if let source = bench.controller.data.source { shared.forget(link: source.id) }
             bench.end()
         }
         for connection in shared.connections { shared.forget(connection: connection.id) }
         await shared.settle()
-        memory.refuse(nil)
         DatabaseDoor.standIn.withLock { $0 = nil }
     }
 
@@ -150,8 +150,12 @@ enum DatabaseCheck {
 
     static func words(in window: NSWindow?) -> String { ControlDriver.words(in: window?.contentView) }
 
-    static func returnKey(in window: NSWindow?) { if let window { FieldsCheck.post("\r", 36, in: window) } }
-    static func escape(in window: NSWindow?) { if let window { FieldsCheck.post("\u{1B}", 53, in: window) } }
+    /// (In a moment: a button is enabled in the drawing after.)
+    private static func post(_ characters: String, _ code: UInt16, in window: NSWindow?) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) { [weak window] in if let window { FieldsCheck.post(characters, code, in: window) } }
+    }
+    static func returnKey(in window: NSWindow?) { post("\r", 36, in: window) }
+    static func escape(in window: NSWindow?) { post("\u{1B}", 53, in: window) }
 
     /// Opens Link to Database as its menu item does.
     static func open(_ bench: Bench) async -> (sheet: NSWindow, model: DatabaseSheetModel)? {
@@ -345,6 +349,14 @@ enum DatabaseCheck {
         let (unkept, why) = await connections.remember(.server(third), password: .keep("s3cret"))
         check("a password that can't be kept is asked for", unkept.password == .asked && why?.contains("couldn’t be kept") == true && connections.connection(unkept.id) != nil, why ?? "")
         passwords.refuse(nil)
+        third.host = "fourth.example.com"
+        let count = passwords.count, (replaced, _) = await connections.remember(.server(third), password: .keep("old"))
+        passwords.refuse(.denied)
+        _ = await connections.remember(.server(third), password: .keep("new"))
+        passwords.refuse(nil)
+        connections.forget(connection: replaced.id)
+        await connections.settle()
+        check("one that couldn't be replaced isn't left behind", passwords.count == count && connections.connection(replaced.id) == nil, "\(passwords.count)")
         try? passwords.remove(first.id)
         let gone = await caught { _ = try await connections.password(for: connections.connection(first.id)!) }
         check("one that has gone is asked for", gone as? DatabasePasswordProblem == .gone)

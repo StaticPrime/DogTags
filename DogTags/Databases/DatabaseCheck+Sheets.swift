@@ -143,8 +143,9 @@ extension DatabaseCheck {
               "\(model.selected?.name ?? "nothing") \(database.log.asked)")
         list.selectRowIndexes([0], byExtendingSelection: false)
         await model.settle()
+        await wait(3) { firstRows(in: sheet)?.numberOfRows == 3 }
         let rows = firstRows(in: sheet)
-        check("its first rows show", await wait(3) { firstRows(in: sheet)?.numberOfRows == 3 } && rows?.tableColumns.map(\.title) == ["Full Name", "Level", "ID Number"], "\(rows?.tableColumns.map(\.title) ?? [])")
+        check("its first rows show", rows?.numberOfRows == 3 && rows?.tableColumns.map(\.title) == ["Full Name", "Level", "ID Number"], "\(rows?.tableColumns.map(\.title) ?? [])")
         check("a value is what it is", (rows?.view(atColumn: 0, row: 1, makeIfNecessary: true) as? NSTextField)?.stringValue == "Bo Chen")
         check("columns with pictures are said to be left out", words(in: sheet).contains("“photo” is left out: it holds pictures"), words(in: sheet))
         check("it can't be changed or chosen from", rows?.selectedRowIndexes.isEmpty == true && rows.map { $0.delegate?.tableView?($0, shouldSelectRow: 0) } == .some(false))
@@ -193,12 +194,11 @@ extension DatabaseCheck {
             check("it connects", false)
             return await clear(bench)
         }
-        guard let choice = Support.views(NSSegmentedControl.self, in: sheet.contentView).first else {
-            check("there's a choice between a table and a query", false)
-            return await clear(bench)
+        await press("Query", in: sheet)
+        if !(await wait(2) { model.choice == .query }), let choice = Support.views(NSSegmentedControl.self, in: sheet.contentView).first {
+            choice.selectedSegment = 1
+            choice.sendAction(choice.action, to: choice.target)
         }
-        choice.selectedSegment = 1
-        choice.sendAction(choice.action, to: choice.target)
         guard await wait(5, until: { queryView(in: sheet) != nil }), let view = queryView(in: sheet) else {
             check("a query can be typed", false)
             return await clear(bench)
@@ -227,10 +227,11 @@ extension DatabaseCheck {
         check("anything but a SELECT is refused", await wait(3) { words(in: sheet).contains("Type one SELECT, and nothing else") }, words(in: sheet))
         await press("Continue", in: sheet)
         check("and not gone on with", await wait(5) { model.problem?.contains("Type one SELECT") == true } && bench.sheet === sheet)
+        // (It's gone again before it's drawn.)
         model.query = "SELECT " + String(repeating: "1, ", count: 400_000)
         model.read()
-        check("nor is a book", await wait(5) { model.problem?.contains("too long") == true && model.working == nil })
         model.query = text
+        check("nor is a book", await wait(5) { model.problem?.contains("too long") == true && model.working == nil })
         await press("Continue", in: sheet)
         let importing = await importSheet(bench, besides: nil)
         check("a query goes on to its columns", importing?.file.fileName == "Query in hr" && importing?.plan?.columns.count == 3)

@@ -346,7 +346,7 @@ extension BadgeWindowController {
 
     /// Forgets the way to what the badge was linked to, unless a copy of the badge that's open still goes there. Undo brings it back.
     private func recordsForget(_ source: LinkedSource) {
-        guard !Self.all.contains(where: { $0 !== self && $0.window?.isVisible == true && $0.controller.data.source?.id == source.id }) else { return }
+        guard !Self.all.contains(where: { $0 !== self && $0.controller.data.source?.id == source.id }) else { return }
         if source.database == nil { LinkedFiles.forget(source.id) } else { DatabaseConnections.shared.forget(link: source.id) }
     }
 

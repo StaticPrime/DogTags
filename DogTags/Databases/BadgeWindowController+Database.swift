@@ -5,8 +5,8 @@ import DogTagsKit
 // in `+Records`. Nothing here connects to anything unless somebody has just chosen a command that does.
 
 extension BadgeWindowController {
-    /// Every badge window.
-    static var all: [BadgeWindowController] { NSApp.windows.compactMap { $0.windowController as? BadgeWindowController } }
+    /// Every badge that's open, its window put away or not.
+    static var all: [BadgeWindowController] { NSApp.windows.compactMap { $0.windowController as? BadgeWindowController }.filter { $0.document != nil } }
 
     /// Brings records in from a database, and remembers it to refresh from if that's wanted.
     @objc func dtLinkDatabase(_ sender: Any?) {
@@ -67,6 +67,7 @@ extension BadgeWindowController {
     }
 
     private func databaseRefresh(_ source: LinkedSource, with answer: DatabaseAnswer) async {
+        guard document != nil else { return }
         // What's left out is said once, and again only when there's more of it.
         let told = DatabaseConnections.shared.link(source.id)?.skippedColumns ?? []
         await recordsRefresh(with: ReadTable(answer), source: source, leftOut: answer.rows.skippedColumns.filter { !told.contains($0) }) {
@@ -84,7 +85,7 @@ extension BadgeWindowController {
 
     private func databaseCantRefresh(_ source: LinkedSource, link: KeptDatabaseLink, at place: DatabasePlace, _ error: any Error) {
         // It can be unlinked, or its window closed, while it's read.
-        guard let window, window.isVisible, window.attachedSheet == nil, controller.data.source?.id == source.id else { return }
+        guard let window, document != nil, window.attachedSheet == nil, controller.data.source?.id == source.id else { return }
         let why = DatabaseNames.words(for: error, at: place)
         // What's missing is asked for at once.
         if error as? DatabaseError == .changesBesideFile, case let .file(file) = place, !file.isByFolder { return databaseAskAgain(source, link: link, why: why, asksForFolder: true) }

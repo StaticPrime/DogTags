@@ -145,6 +145,8 @@ final class DatabaseConnections {
     @ObservationIgnored private var removed: [UUID: Removed] = [:]
     /// Passwords on their way back into the Keychain, by connection.
     @ObservationIgnored private var returning: [UUID: Task<Void, Never>] = [:]
+    /// Taking passwords away that may be left over.
+    @ObservationIgnored private var cleaning: Task<Void, Never>?
     @ObservationIgnored private var undoing: [any NSObjectProtocol] = []
 
     init(preferences: PreferenceBox, passwords: any DatabasePasswords) {
@@ -249,8 +251,17 @@ final class DatabaseConnections {
     private func take(_ connection: KeptConnection) -> Task<String?, Never>? {
         connections.removeAll { $0.id == connection.id }
         write(KeptConnection?.none, for: connection.id, in: Self.connectionsKey)
-        guard connection.password == .kept else { return nil }
+        guard connection.password != .none else { return nil }
         let before = returning.removeValue(forKey: connection.id)
+        guard connection.password == .kept else {
+            // One that couldn't be replaced by a new one may be there still.
+            cleaning = Task { [passwords, last = cleaning] in
+                await last?.value
+                await before?.value
+                try? await run { try passwords.remove(connection.id) }
+            }
+            return nil
+        }
         return Task { [passwords] in
             await before?.value
             return try? await run {
@@ -322,6 +333,7 @@ final class DatabaseConnections {
     /// Waits until everything that was begun with passwords is done.
     func settle() async {
         for task in returning.values { await task.value }
+        await cleaning?.value
         for gone in removed.values { _ = await gone.password?.value }
         try? await run {}
     }
