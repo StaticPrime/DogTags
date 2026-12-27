@@ -120,9 +120,7 @@ final class PostgresStandIn: @unchecked Sendable {
     func note(_ text: String) { lock.withLock { notes.append(text) } }
     var noted: [String] { lock.withLock { notes } }
     /// Waits until a script has seen something.
-    func waits(for note: String) async throws {
-        while !noted.contains(note) { try await Task.sleep(for: .milliseconds(5)) }
-    }
+    func waits(for note: String) async throws { try await DogTagsKitTests.waits(for: note) { noted.contains(note) } }
 
     private func take(_ connection: NWConnection, _ script: @escaping @Sendable (PostgresStandIn, PostgresStandInLine) async throws -> Void) {
         let line = PostgresStandInLine(connection)
@@ -183,6 +181,13 @@ final class PostgresStandInLine: @unchecked Sendable {
         }
         defer { buffer.removeFirst(count) }
         return Array(buffer.prefix(count))
+    }
+
+    /// All that has come, or what comes next.
+    func some() async throws -> [UInt8] {
+        if buffer.isEmpty { buffer = try await bytes(1) + buffer }
+        defer { buffer = [] }
+        return buffer
     }
 
     /// Whether the other side hangs up without another word.

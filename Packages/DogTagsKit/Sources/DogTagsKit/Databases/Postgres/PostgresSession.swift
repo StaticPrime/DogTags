@@ -251,14 +251,14 @@ actor PostgresSession: DatabaseSession {
         while owed > 0 { _ = try await message() }
     }
 
-    /// Reads what comes back, up to when the server is done with it. Throws what it refused.
-    private func heard(_ take: (PostgresMessage) throws -> Void) async throws {
+    /// Reads what comes back, up to when the server is done with it. Throws what it refused. `areRows`: they're those of the query itself.
+    private func heard(areRows: Bool = false, _ take: (PostgresMessage) throws -> Void) async throws {
         var refusal: PostgresNotice?
         while true {
             let message = try await message()
             switch message {
             case .ready:
-                if let refusal { throw PostgresProblem.reading(refusal) }
+                if let refusal { throw PostgresProblem.reading(refusal, hasStarted: areRows) }
                 return
             case let .refusal(notice):
                 // It hangs up after one of these.
@@ -351,9 +351,11 @@ actor PostgresSession: DatabaseSession {
                 """
             if isPart { sent += " LIMIT \(most)" }
         }
+        // The request to stop may have come and gone while the server was asked about the columns. It would run the query all the same.
+        try Task.checkCancellation()
         ask(PostgresRequest.rows(of: sent, mostRows: most))
         var cells = [TableCell](repeating: .empty, count: columns.count), taken = 0
-        try await heard { message in
+        try await heard(areRows: true) { message in
             switch message {
             case var .row(row):
                 // A server that sends more than it was asked for may never stop.

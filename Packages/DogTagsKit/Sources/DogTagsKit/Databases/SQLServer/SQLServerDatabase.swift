@@ -186,5 +186,6 @@ extension TDSRefusal {
     }
 
     /// The messages with a value out of a row in them, as SQL Server's own list of its messages (sys.messages) has them.
-    private static let quoting: Set<Int> = [168, 220, 232, 244, 245, 248, 2628, 6926, 6927, 6930, 6931, 6937, 6938, 9819, 16508, 16509, 40503, 43103]
+    private static let quoting: Set<Int> = [168, 220, 232, 244, 245, 248, 506, 572, 573, 2628, 6522, 6549, 6603, 6926, 6927, 6930, 6931, 6937, 6938, 9818, 9819, 9820, 13607, 13609, 16508,
+                                            16509, 40503, 43103]
 }

@@ -471,11 +471,13 @@ import Testing
     // MARK: Problems
 
     @Test(arguments: [
-        ("42P01", "relation \"stafff\" does not exist", "Perhaps you meant \"staff\"", "relation \"stafff\" does not exist. Perhaps you meant \"staff\""), ("42501", "permission denied for table staff", nil, "permission denied for table staff"),
-        ("25006", "cannot execute UPDATE in a read-only transaction", nil, "cannot execute UPDATE in a read-only transaction"), ("22P02", "invalid input syntax for type integer: \"Ana Silva\"", nil, nil), ("22012", "division by zero", nil, "The query divides by zero."),
-        ("P0001", "Ana Silva isn't here", nil, nil), ("23514", "row (Ana Silva)", "Ana Silva", nil), ("XX000", "Ana Silva", nil, nil), ("", "Ana Silva", nil, nil),
-    ] as [(String, String, String?, String?)]) func whatIsInTheRowsIsNeverInAProblem(code: String, message: String, hint: String?, expected: String?) async throws {
-        let server = try await Self.answering { _ in Line.Answer(columns: [("a", 25)], rows: [["x"]], refusal: Line.refusal(code, message, hint: hint)) }
+        ("42P01", "relation \"stafff\" does not exist", "Perhaps you meant \"staff\"", "relation \"stafff\" does not exist. Perhaps you meant \"staff\"", false), ("42501", "permission denied for table staff", nil, "permission denied for table staff", true),
+        ("25006", "cannot execute UPDATE in a read-only transaction", nil, "cannot execute UPDATE in a read-only transaction", true), ("22P02", "invalid input syntax for type integer: \"Ana Silva\"", nil, nil, true), ("22012", "division by zero", nil, "The query divides by zero.", true),
+        ("P0001", "Ana Silva isn't here", nil, nil, true), ("23514", "row (Ana Silva)", "Ana Silva", nil, true), ("XX000", "Ana Silva", nil, nil, true), ("", "Ana Silva", nil, nil, true),
+        // What names::regclass, names::tsquery and current_setting(names) are refused for.
+        ("42P01", "relation \"Ana Silva\" does not exist", nil, nil, true), ("42601", "syntax error in tsquery: \"Ana Silva\"", nil, nil, true), ("42704", "unrecognized configuration parameter \"Ana Silva\"", nil, nil, true),
+    ] as [(String, String, String?, String?, Bool)]) func whatIsInTheRowsIsNeverInAProblem(code: String, message: String, hint: String?, expected: String?, hasStarted: Bool) async throws {
+        let server = try await Self.answering { _ in Line.Answer(columns: hasStarted ? [("a", 25)] : [], rows: [["x"]], refusal: Line.refusal(code, message, hint: hint)) }
         let session = try await Self.open(server)
         guard case let .refused(words) = await Self.problem({ try await session.rows(of: .query("SELECT 1"), mostRows: nil) }) else { Issue.record("not refused"); return }
         if let expected { #expect(words == expected) }
@@ -546,6 +548,22 @@ import Testing
         }
     }
 
+    /// The server is asked about a query's columns first. Whoever cancels by then doesn't have the query run any more.
+    @Test func whatIsCanceledEarlyIsntRun() async throws {
+        let server = try await Self.answering { query in
+            if query == "SELECT 1" { Thread.sleep(forTimeInterval: 0.3) }
+            return query.contains("staff") ? Self.staff : Line.Answer(columns: [("a", 25)], rows: [["x"]])
+        }
+        let session = try await Self.open(server)
+        let reading = Task { try await session.rows(of: .query("SELECT 1"), mostRows: nil) }
+        try await waits(for: "the question before") { server.noted.contains { $0.hasPrefix("run: BEGIN") } }
+        reading.cancel()
+        await #expect(throws: CancellationError.self) { try await reading.value }
+        #expect(try await session.rows(of: .query("SELECT * FROM staff"), mostRows: nil).table.rows.count == 3)
+        #expect(!server.noted.contains { $0.hasPrefix("rows") && $0.hasSuffix("SELECT 1") })
+        server.stop()
+    }
+
     /// A server that doesn't stop is hung up on, and reached again for the next question.
     @Test func aServerThatGoesOnIsHungUpOn() async throws {
         let server = try await Self.answering(canStop: false) { query in
@@ -572,8 +590,8 @@ import Testing
     /// Somebody looks at the list of tables for a while before they choose one. Nothing was asked meanwhile, so the server wasn't silent.
     @Test func aSessionThatWasLeftAloneStillAnswers() async throws {
         let server = try await Self.answering { _ in Self.staff }
-        let session = try await Self.open(server, patience: 4)
-        try await Task.sleep(for: .seconds(4.5))
+        let session = try await Self.open(server, patience: 15)
+        try await Task.sleep(for: .seconds(15.5))
         #expect(try await session.rows(of: .query("SELECT 1"), mostRows: nil).table.rows.count == 3)
         #expect(server.noted.filter { $0 == "start" }.count == 1)
         server.stop()
