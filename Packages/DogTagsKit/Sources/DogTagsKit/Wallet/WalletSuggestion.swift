@@ -72,15 +72,22 @@ extension WalletPass {
         return WalletCode(kind: kind, words: barcode.value, showsWords: barcode.showsText && barcode.symbology.canShowText, signing: barcode.signing)
     }
 
+    /// What cards say in large letters of the person rather than of who gives them out.
+    private static let kinds: Set<String> = ["access all areas", "all access", "all areas", "attendee", "backstage", "contractor", "crew", "employee", "exhibitor", "faculty",
+                                             "guest", "id card", "library card", "member", "membership card", "organizer", "press", "season pass", "security", "speaker",
+                                             "sponsor", "staff", "student", "teacher", "temporary", "vip", "visitor", "volunteer"]
+
     /// The name of whoever gives the badge out: the text in a layer called that, or else the largest on the front that's the same for everybody.
+    /// Nothing, for the person to fill in, when all it says is what kind of badge it is.
     private static func organization(from texts: [(layer: CardLayer, text: TextContent)]) -> String {
         let fixed = texts.compactMap { text -> (name: String, layer: CardLayer, size: Double)? in
             let string = WalletPassFile.oneLine(text.text.string)
-            guard FieldTokens.tokens(in: string).isEmpty, (2...60).contains(string.count), string.contains(where: \.isLetter), !string.hasSuffix(":") else { return nil }
+            guard FieldTokens.tokens(in: string).isEmpty, (2...60).contains(string.count), string.contains(where: \.isLetter), !string.hasSuffix(":"),
+                  !kinds.contains(string.lowercased()) else { return nil }
             return (string, text.layer, text.text.font.size)
         }
         func isCalled(_ words: [String], _ layer: Layer) -> Bool { words.contains { layer.name.localizedCaseInsensitiveContains($0) } }
-        let named = fixed.first { isCalled(["organization", "organisation", "company", "school", "club"], $0.layer.layer) }
+        let named = fixed.first { isCalled(["organization", "organisation", "company", "school", "club", "library", "event"], $0.layer.layer) }
         let front = fixed.filter { $0.layer.side == .front && !isCalled(["label", "caption", "heading"], $0.layer.layer) }
         return (named ?? front.max { $0.size < $1.size })?.name ?? ""
     }
