@@ -10,7 +10,7 @@ struct PassPicture: View {
     var showsBack = false
 
     /// A phone's own measurements, which everything's drawn in before it's made to fit.
-    static let size = CGSize(width: 320, height: 420)
+    static let size = CGSize(width: 320, height: 440)
 
     var body: some View {
         Group { if showsBack { back } else { front } }

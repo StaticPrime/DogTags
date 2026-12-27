@@ -244,7 +244,7 @@ struct WalletPassSheet: View {
                 .accessibilityLabel(model.face.spoken(for: model.personName, showsBack: model.showsBack))
                 .accessibilityAddTraits(.isImage)
             VStack(spacing: 4) {
-                Text(model.personName.map { "\($0)’s pass, about as Wallet will show it" } ?? "About as Wallet will show it").foregroundStyle(.secondary)
+                Text(model.personName.map { "A picture of \($0)’s pass, about as Wallet will show it" } ?? "A picture of a pass, about as Wallet will show it").foregroundStyle(.secondary)
                 if let words = model.report?.words {
                     Label(words, systemImage: "exclamationmark.triangle.fill").labelStyle(PassNoteStyle())
                 }
