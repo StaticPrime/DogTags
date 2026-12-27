@@ -37,7 +37,7 @@ extension PassCheck {
         check("the organization's name comes from the card", await wait(until: { fields(in: sheet).first?.stringValue == "Riverside Community Center" }), "\(fields(in: sheet).map(\.stringValue))")
         let words = words(in: sheet)
         check("whose pass it is, is said, and that it's a likeness", words.contains("A picture of Ana Silva’s pass, about as Wallet will show it") && words.contains("Picture of the front of Ana Silva’s pass"), words)
-        check("so is what a pass is and isn't, once", ["DogTags sends nothing.", "It doesn’t open doors that a card is held up to.", "replaces the one they have, once they open the new file"].allSatisfy { words.components(separatedBy: $0).count == 2 }, words)
+        check("so is what a pass is and isn't, once", ["DogTags sends nothing.", "It doesn’t open doors that a card is held up to.", "replaces the one they have, once they open the new file", "they get a second pass beside the first"].allSatisfy { words.components(separatedBy: $0).count == 2 }, words)
         check("nothing asks for a name that's there", !words.contains("No pass can be made without it."))
         await type("", in: sheet, field: 0)
         check("without the organization's name, it says that no pass can be made", await wait(until: { Self.words(in: sheet).contains("Type your organization’s name. No pass can be made without it.") }), Self.words(in: sheet))

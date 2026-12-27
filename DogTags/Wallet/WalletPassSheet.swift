@@ -227,7 +227,7 @@ struct WalletPassSheet: View {
             Toggle("Let people send their pass to somebody else", isOn: $model.pass.canBeShared)
                 .help("Without this, Wallet doesn’t offer to share it. Somebody can still show a picture of their screen.")
             FieldNote("File ▸ Export Wallet Passes makes a file for each person. You give it to them, by AirDrop or mail, and they open it on their iPhone. DogTags sends nothing.")
-            FieldNote("Making somebody’s pass again replaces the one they have, once they open the new file. So does one made from a copy of this badge, with the same certificate. Nothing else changes a pass you’ve given out.")
+            FieldNote("Making somebody’s pass again replaces the one they have, once they open the new file. So does one made from a copy of this badge. With a certificate for another Pass Type ID, or once their record’s been deleted and added again, they get a second pass beside the first. Nothing else changes a pass you’ve given out.")
             FieldNote("It’s a pass to show and to scan. It doesn’t open doors that a card is held up to.")
         }
     }
