@@ -382,8 +382,10 @@ private struct QueryShape {
         "readtext", "reconfigure", "restore", "return", "revert", "revoke", "rollback", "save", "set", "setuser", "shutdown", "tran", "transaction", "trigger",
         "truncate", "updatetext", "use", "waitfor", "while", "writetext", "receive",
     ]
-    /// What reads from somewhere else than the database, or keeps others out of it, in SQL Server.
-    private static let reaching: Set<String> = ["openrowset", "openquery", "opendatasource", "updlock", "xlock", "tablockx"]
+    /// What reads from somewhere else than the database in SQL Server.
+    private static let reaching: Set<String> = ["openrowset", "openquery", "opendatasource"]
+    /// What keeps others from changing a table there for as long as it's read.
+    private static let locking: Set<String> = ["holdlock", "repeatableread", "serializable", "tablock", "tablockx", "updlock", "xlock"]
     /// Functions of PostgreSQL's own, and of what comes with it, that do something though the session only reads, by how their names start. Some
     /// read the server's own files, and some run a query that's in a string, where nobody has looked at it.
     private static let acting = [
@@ -406,7 +408,7 @@ private struct QueryShape {
     /// Whether a word means something here in any kind of database.
     static func isKeyword(_ word: String) -> Bool {
         word == "with" || joining.contains(word) || queries.contains(word) || changing.contains(word) || starting.contains(word) || reaching.contains(word)
-            || acting.contains { word.hasPrefix($0) }
+            || locking.contains(word) || acting.contains { word.hasPrefix($0) }
     }
 
     func check() throws {
@@ -427,7 +429,7 @@ private struct QueryShape {
                 continue
             }
             if token.kind == .word { try check(token.text, at: place, in: &level, isInside: !levels.isEmpty) }
-            if calls(token, at: place) { throw DatabaseError.notASelect }
+            if calls(token, at: place) || locks(token, at: place) { throw DatabaseError.notASelect }
             level.isEmpty = false
             levels.append(level)
         }
@@ -498,6 +500,12 @@ private struct QueryShape {
         (word == "for" && token(place + 1)?.isWord("share") == true) || (word == "lock" && token(place + 1)?.isWord("in") == true && token(place - 1)?.isMark(".") != true)
     }
 
+    /// Whether it's one of those as SQL Server also takes them, quoted and alone in parentheses: "FROM staff ([TABLOCKX])".
+    private func locks(_ token: QueryToken, at place: Int) -> Bool {
+        kind == .sqlServer && token.kind == .quotedName && self.token(place - 1)?.isMark("(") == true && self.token(place + 1)?.isMark(")") == true
+            && Self.locking.contains(token.text.trimmed.lowercased())
+    }
+
     /// INSERT() and REPLACE() change text, not tables.
     private func isFunction(_ word: String) -> Bool { word == "insert" || word == "replace" }
 
@@ -513,7 +521,7 @@ private struct QueryShape {
         case "send": return next?.isWord("on") == true && token(place + 2)?.isWord("conversation") == true
         // "{call …}" runs a procedure.
         case "call": return token(place - 1)?.isMark("{") == true
-        default: return Self.starting.contains(word) || Self.reaching.contains(word)
+        default: return Self.starting.contains(word) || Self.reaching.contains(word) || Self.locking.contains(word)
         }
     }
 

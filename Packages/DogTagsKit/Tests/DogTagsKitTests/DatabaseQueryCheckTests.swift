@@ -185,6 +185,7 @@ struct DatabaseQueryCheckTests {
         "WITH XMLNAMESPACES ('u' AS n) SELECT 1", "WITH a AS (SELECT 1 x) SELECT * FROM a OPTION (MAXRECURSION 5)", "SELECT {d '2026-12-27'}, {fn NOW()}",
         "SELECT @@VERSION, name AS [begin] FROM sys.databases", "SELECT * FROM hr.dbo.staff AS s WITH (INDEX(ix), READPAST)", "SELECT send, throw, enable FROM t",
         "SELECT ALL a FROM b", "SELECT a'b' FROM c", "SELECT DISTINCT a FROM b INTERSECT SELECT 1",
+        "SELECT * FROM a WITH (READUNCOMMITTED), b WITH (ROWLOCK, NOWAIT), c ([NOLOCK])", "SELECT [XLOCK], MAX(a.[TabLock]) FROM a ORDER BY [XLOCK]",
     ]) func sqlServerReads(query: String) throws {
         #expect(try DatabaseQueryCheck.check(query, for: .sqlServer) == query)
     }
@@ -211,7 +212,9 @@ struct DatabaseQueryCheckTests {
     @Test(arguments: [
         "SELECT * INTO #x FROM y", "SELECT £INTO x FROM y", "SELECT $INTO x FROM y", "SELECT $.DELETE FROM y", "SELECT 0xINTO x FROM y", "SELECT 1einto x FROM y", "SELECT * FROM OPENROWSET('a', 'b', 'c')",
         "SELECT * FROM OPENROWSET(BULK 'x', SINGLE_CLOB) t", "SELECT * FROM OPENQUERY(x, 'DROP TABLE y')", "SELECT * FROM OPENDATASOURCE('a', 'b').c.d.e", "SELECT NEXT VALUE FOR dbo.s",
-        "SELECT * FROM x WITH (TABLOCKX)", "SELECT * FROM x WITH (ROWLOCK, UPDLOCK)", "SELECT {call sp_who}", "VALUES (1)", "TABLE staff", "SELECT [unfinished", "sp_who", "SELECT 'a\\'; DROP TABLE x --'",
+        "SELECT * FROM x WITH (TABLOCKX)", "SELECT * FROM x WITH (ROWLOCK, UPDLOCK)", "SELECT * FROM x WITH (TABLOCK)", "SELECT * FROM x WITH (HoldLock)",
+        "SELECT * FROM x WITH (NOLOCK), y WITH (SERIALIZABLE)", "SELECT * FROM x (REPEATABLEREAD)", "SELECT * FROM x ([TabLockX])", "SELECT * FROM x (\"XLOCK \") AS y", "SELECT * FROM x OPTION (TABLE HINT(x, TABLOCK))",
+        "SELECT {call sp_who}", "VALUES (1)", "TABLE staff", "SELECT [unfinished", "sp_who", "SELECT 'a\\'; DROP TABLE x --'",
         "SELECT 'a' ' DROP TABLE x --", "SELECT 1 WITH a AS (SELECT 1 b) SELECT * FROM a",
     ]) func sqlServerRefuses(query: String) {
         #expect(Self.isRefused(query, .sqlServer), "\(query)")
