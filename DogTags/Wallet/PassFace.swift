@@ -24,9 +24,9 @@ nonisolated struct PassFace: Equatable, Sendable {
 
     /// `pass` has the person's own details in it already.
     init(_ pass: WalletPass) {
-        organization = pass.organization
-        title = pass.title
-        lines = pass.layout.shown.mapValues { $0.map { Line(id: $0.id, label: Self.short($0.label), words: Self.short($0.words, isLong: $0.place == .back)) } }
+        organization = Self.oneLine(pass.organization)
+        title = Self.oneLine(pass.title)
+        lines = pass.layout.shown.mapValues { $0.map { Line(id: $0.id, label: Self.oneLine($0.label), words: $0.place == .back ? String($0.words.prefix(1_000)) : Self.oneLine($0.words)) } }
         code = pass.code
         symbol = pass.code.flatMap { try? BarcodeEncoder.encode($0.message(), as: $0.kind.symbology) }
         background = pass.background
@@ -35,8 +35,8 @@ nonisolated struct PassFace: Equatable, Sendable {
         canBeShared = pass.canBeShared
     }
 
-    /// As much as there's any use drawing.
-    private static func short(_ words: String, isLong: Bool = false) -> String { String(words.prefix(isLong ? 1_000 : 200)) }
+    /// Words of several lines on one, as a pass has them on its front, and as many as there's any use drawing.
+    static func oneLine(_ words: String) -> String { words.prefix(200).split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }.joined(separator: " ") }
 
     /// Everything on it in words, for whoever can't see the picture.
     func spoken(for name: String?, showsBack: Bool) -> String {
@@ -65,4 +65,10 @@ extension WalletEntry.Place {
         case .back: "Back"
         }
     }
+}
+
+extension WalletCode {
+    /// Whether scanners may take its letters for others. Nothing in a pass tells them which letters a code is written in. They take a QR code for any,
+    /// but these for the letters of Western Europe.
+    nonisolated var mayBeMisread: Bool { (kind == .aztec || kind == .pdf417) && words.unicodeScalars.contains { $0.value > 255 } }
 }

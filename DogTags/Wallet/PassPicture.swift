@@ -138,7 +138,7 @@ private struct PassCodePicture: View {
                     .frame(width: code.kind.isSquare ? 126 : 250, height: code.kind.isSquare ? 126 : 56)
             }
             if code.showsWords, !code.words.isBlank {
-                Text(code.words.prefix(200)).font(.system(size: 12)).foregroundStyle(.black).lineLimit(1).truncationMode(.middle).frame(maxWidth: code.kind.isSquare ? 200 : 250)
+                Text(PassFace.oneLine(code.words)).font(.system(size: 12)).foregroundStyle(.black).lineLimit(1).truncationMode(.middle).frame(maxWidth: code.kind.isSquare ? 200 : 250)
             }
         }
         .padding(10)

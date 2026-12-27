@@ -11,6 +11,8 @@ final class WalletPassSheetModel {
     var pass: WalletPass { didSet { if pass != oldValue { pass = Self.within(pass) } } }
     /// How it comes out for everyone, once that's been looked at.
     private(set) var report: PassReport?
+    /// Whose code scanners may misread: the first person's, once everybody's been looked at. It has no name when there are no records.
+    private var misread: (name: String?, code: WalletCode)?
     /// The pictures on the pass, once they're read: by which one it was made from.
     private(set) var logo: (asset: AssetID, image: CGImage)?
     private(set) var photo: (key: RecordPictureKey, image: CGImage)?
@@ -53,10 +55,7 @@ final class WalletPassSheetModel {
         self.context = context
         let real = shown ?? design.data.records.first
         person = real ?? design.data.exampleRecord(context: context)
-        personName = real.map { person in
-            let title = design.data.title(of: person, context: context)
-            return title.count > 40 ? title.prefix(39) + "…" : title
-        }
+        personName = real.map { Self.name(of: $0, in: design.data, context: context) }
         let layers = design.sides.flatMap { design[$0].allLayers }
         usualSigning = design.pass?.code?.signing ?? layers.lazy.compactMap { $0.barcode?.signing }.first
         var seen = Set<AssetID>()
@@ -64,6 +63,11 @@ final class WalletPassSheetModel {
             guard let image = layer.image, assets[image.asset] != nil, seen.insert(image.asset).inserted else { return nil }
             return (layer.name, image.asset)
         }
+    }
+
+    private static func name(of person: BadgeRecord, in data: BadgeData, context: ValueContext) -> String {
+        let title = data.title(of: person, context: context)
+        return title.count > 40 ? title.prefix(39) + "…" : title
     }
 
     /// The pass without more than anybody types: a book can be pasted.
@@ -177,6 +181,12 @@ final class WalletPassSheetModel {
         }
     }
 
+    /// What's no problem for making passes, and may be one for reading them.
+    var codeNote: String? {
+        guard let code = pass.code, let misread, misread.code == code else { return nil }
+        return "\(misread.name.map { "\($0)’s" } ?? "The") code has letters that some scanners misread in this kind. A QR Code is safer."
+    }
+
     // MARK: The photo and the day it runs out
 
     var photoFields: [DataField] { data.fields.filter { $0.kind == .picture } }
@@ -195,10 +205,15 @@ final class WalletPassSheetModel {
 
     var expiryProblem: String? {
         guard let id = pass.expiryField else { return nil }
-        guard let field = data.field(id: id) else { return "The date it runs out on isn’t a field of this badge any more. Choose another." }
-        guard field.isDate else { return "“\(field.name)” isn’t for dates any more. Choose another." }
+        guard let field = data.field(id: id) else { return "The date it runs out on isn’t a field of this badge any more. \(Self.choice)" }
+        guard field.isDate else { return "“\(field.name)” isn’t for dates any more. \(Self.choice)" }
         return problem { $0 == .noExpiry || $0 == .hasRunOut }
     }
+
+    private static let choice = "No pass can be made until you choose another, or that it doesn’t run out."
+
+    /// What no date comes to, which is easy to choose without thinking of somebody who leaves.
+    var expiryNote: String? { pass.expiryField == nil ? "Without a date, people’s passes are good forever." : nil }
 
     // MARK: The logo
 
@@ -294,14 +309,17 @@ final class WalletPassSheetModel {
 
     /// Looks at everybody's pass, a moment after the typing pauses.
     func check() async {
-        guard !data.records.isEmpty else { return }
         try? await Task.sleep(for: .milliseconds(250))
         // It isn't called one that can't be made while its key is still being read.
         guard !Task.isCancelled, !isWaitingForKey else { return }
-        let people = PassPeople(result, data: data, assets: assets, context: context), records = data.records
-        let work = Task.detached(priority: .userInitiated) { try await people.troubles(of: records, progress: WorkProgress(total: records.count)) }
+        let people = PassPeople(result, data: data, assets: assets, context: context), records = data.records, everybody = records.isEmpty ? [person] : records, code = pass.code
+        let work = Task.detached(priority: .userInitiated) {
+            (troubles: try await people.troubles(of: records, progress: WorkProgress(total: records.count)), misread: try await people.firstMisread(of: everybody))
+        }
         let found = await withTaskCancellationHandler { try? await work.value } onCancel: { work.cancel() }
-        if let found, !Task.isCancelled { report = PassReport(found, of: records.count) }
+        guard let found, !Task.isCancelled else { return }
+        if !records.isEmpty { report = PassReport(found.troubles, of: records.count) }
+        misread = code.flatMap { code in found.misread.map { (records.isEmpty ? nil : Self.name(of: $0, in: data, context: context), code) } }
     }
 
     // MARK: Fields in the words

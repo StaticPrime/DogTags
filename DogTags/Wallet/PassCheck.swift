@@ -393,6 +393,28 @@ enum PassCheck {
         undated.pass!.expiryField = UUID()
         let lost = WalletPassSheetModel(design: undated, shown: nil, assets: assets())
         check("a date field that's gone isn't let go of without a word", lost.lostDayField != nil && lost.expiryProblem?.contains("isn’t a field") == true && lost.result.expiryField == undated.pass!.expiryField)
+        await lost.check()
+        check("and nobody's pass can be made then", lost.report?.impossible == 3 && lost.expiryProblem?.contains("No pass can be made") == true && lost.expiryNote == nil, lost.report?.words ?? "nil")
+        lost.pass.expiryField = nil
+        await lost.check()
+        check("until it's said that it doesn't run out, which is forever", lost.expiryProblem == nil && lost.expiryNote?.contains("good forever") == true && lost.report?.impossible == 0, "\(lost.expiryNote ?? "nil"), \(lost.report?.words ?? "nil")")
+        let removed = design.removingField(design.pass!.expiryField!)
+        check("the same when its field is taken out of the badge", WalletPassSheetModel(design: removed, shown: nil, assets: assets()).lostDayField == design.pass!.expiryField)
+        var pictured = design
+        if let index = pictured.data.fields.firstIndex(where: { $0.id == design.pass!.expiryField }) { pictured.data.fields[index].kind = .picture }
+        check("and when it's for pictures now", WalletPassSheetModel(design: pictured, shown: nil, assets: assets()).expiryProblem?.contains("isn’t for dates any more. No pass can be made") == true)
+
+        // Letters that not every scanner takes for what they are.
+        let polish = WalletPassSheetModel(design: Self.design([["José Ruiz", "Garden", "E-1", "2028-06-30"], ["Bo Łódzki", "Garden", "E-2", "2028-06-30"]]) { pass, _ in pass.code = WalletCode(kind: .pdf417, words: "{Full Name}") }, shown: nil, assets: assets())
+        await polish.check()
+        check("a code that scanners may misread is noticed, and is no problem", polish.codeNote == "Bo Łódzki’s code has letters that some scanners misread in this kind. A QR Code is safer." && polish.codeProblems.isEmpty && polish.report?.impossible == 0, "\(polish.codeNote ?? "nil"), \(polish.codeProblems)")
+        polish.codeKind = .qr
+        check("a QR code isn't one", polish.codeNote == nil)
+        polish.codeKind = .aztec
+        polish.pass.code?.words = "{ID Number} é"
+        await polish.check()
+        check("nor are the letters of Western Europe", polish.codeNote == nil)
+        check("words on several lines are on one in the picture", PassFace.oneLine("North Hall\r\n Second Floor\u{0B}") == "North Hall Second Floor")
         model.pass.background = .white
         check("white on white is noticed", model.colorProblem?.contains("hard to read") == true)
         (model.pass.ink, model.pass.labelInk) = (.black, .black)

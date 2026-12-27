@@ -76,6 +76,14 @@ extension PassCheck {
         _ = await wait { window.attachedSheet == nil }
         await FieldsCheck.endEvent()
         check("and with nothing changed changes nothing", bench.design == after)
+        bench.window.dtEditPass(nil)
+        if let sheet = await opened(bench), let until = ControlDriver.control("Good until", in: sheet.contentView) {
+            check("a pass that runs out isn't said to be good forever", !Self.words(in: sheet).contains("good forever"))
+            _ = await ControlDriver.choose(["It Doesn’t Run Out"], from: until)
+            check("one that doesn't is", await wait(until: { Self.words(in: sheet).contains("Without a date, people’s passes are good forever.") }), Self.words(in: sheet))
+            escape(sheet)
+        } else { check("the day it runs out has a menu", false, ControlDriver.outline(of: window.attachedSheet?.contentView)) }
+        _ = await wait { window.attachedSheet == nil }
 
         // A logo from a file, by the panel's stand-in.
         let folder = Support.folder("DTPassCheckLogo"), file = folder.appendingPathComponent("Logo.png"), usual = PassPanels.usual

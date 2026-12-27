@@ -112,6 +112,7 @@ struct WalletPassSheet: View {
             .textFieldStyle(.roundedBorder)
             if let problem = model.logoProblem { FieldNote(problem, isProblem: true) }
             if let problem = model.expiryProblem { FieldNote(problem, isProblem: true) }
+            if let note = model.expiryNote { FieldNote(note) }
             if let note = model.photoNote { FieldNote(note) }
         }
     }
@@ -212,6 +213,7 @@ struct WalletPassSheet: View {
                 }
                 if model.isWaitingForKey { FieldNote("Getting the key it’s signed with…") }
                 ForEach(model.codeProblems, id: \.self) { FieldNote($0, isProblem: true) }
+                if let note = model.codeNote { FieldNote(note) }
             }
         }
     }
@@ -225,7 +227,7 @@ struct WalletPassSheet: View {
             Toggle("Let people send their pass to somebody else", isOn: $model.pass.canBeShared)
                 .help("Without this, Wallet doesn’t offer to share it. Somebody can still show a picture of their screen.")
             FieldNote("File ▸ Export Wallet Passes makes a file for each person. You give it to them, by AirDrop or mail, and they open it on their iPhone. DogTags sends nothing.")
-            FieldNote("Making somebody’s pass again replaces the one they have, once they open the new file. Nothing else changes a pass you’ve given out.")
+            FieldNote("Making somebody’s pass again replaces the one they have, once they open the new file. So does one made from a copy of this badge, with the same certificate. Nothing else changes a pass you’ve given out.")
             FieldNote("It’s a pass to show and to scan. It doesn’t open doors that a card is held up to.")
         }
     }

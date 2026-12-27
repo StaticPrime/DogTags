@@ -38,6 +38,16 @@ nonisolated struct PassPeople: Sendable {
         }
         return found
     }
+
+    /// The first of them whose code scanners may misread, for its kind. It's for work off the main thread.
+    @concurrent func firstMisread(of records: [BadgeRecord]) async throws -> BadgeRecord? {
+        guard let kind = design.pass?.code?.kind, kind == .aztec || kind == .pdf417 else { return nil }
+        for record in records {
+            try Task.checkCancellation()
+            if autoreleasepool(invoking: { pass(for: record).code?.mayBeMisread == true }) { return record }
+        }
+        return nil
+    }
 }
 
 nonisolated extension PersonProblems {
