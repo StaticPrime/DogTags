@@ -20,8 +20,11 @@ enum WalletSamples {
         let keys: [String: SecKey]
         /// The first with its key, behind the password "throwaway".
         let archive: Data
+        /// What `openssl` makes of `signed` with each of the first two, and the other certificate that belongs in it.
+        let references: [String: Data]
     }
 
+    static let signed = Data(#"{"pass.json":"ef3f648e787a16ac49fff2c0daa8615e1fa15df9"}"#.utf8)
     static let passType = "pass.com.example.badge", team = "TEAM123456"
 
     static func certificates() throws -> Certificates { try made.get() }
@@ -69,6 +72,13 @@ enum WalletSamples {
         try certificate("other", "/UID=\(team)/CN=Example Development: Ana Silva/OU=\(team)/O=Harbor Museum/C=US", by: "authority", "pass", number: 6)
         try run("pkcs12", "-export", "-inkey", "pass.key", "-in", "pass.pem", "-passout", "pass:throwaway", "-out", "pass.p12")
 
+        try signed.write(to: file("signed"))
+        var references: [String: Data] = [:]
+        for name in ["pass", "curve"] {
+            references[name] = try openssl(["cms", "-sign", "-binary", "-nosmimecap", "-md", "sha256", "-signer", "\(name).pem", "-inkey", "\(name).key",
+                                            "-certfile", "authority.pem", "-in", "signed", "-outform", "der"], in: folder)
+        }
+
         func der(_ name: String) throws -> Data { try openssl(["x509", "-in", "\(name).pem", "-outform", "der"], in: folder) }
         var certificates: [String: SecCertificate] = [:], keys: [String: SecKey] = [:]
         for name in ["pass", "curve", "other"] { certificates[name] = SecCertificateCreateWithData(nil, try der(name) as CFData) }
@@ -80,7 +90,7 @@ enum WalletSamples {
         keys["curve"] = key(shared + own, kSecAttrKeyTypeECSECPrimeRandom)
         return Certificates(root: try Data(contentsOf: file("root.pem")), authority: try #require(CertificateParts(try der("authority"))),
                             stranger: try #require(CertificateParts(try der("stranger"))), certificates: certificates, keys: keys,
-                            archive: try Data(contentsOf: file("pass.p12")))
+                            archive: try Data(contentsOf: file("pass.p12")), references: references)
     }
 
     private static func key(_ data: Data, _ kind: CFString) -> SecKey? {

@@ -117,6 +117,27 @@ struct WalletCertificateTests {
         #expect(throws: S.ToolFailure.self) { try S.openssl(arguments, in: folder) }
     }
 
+    /// The parts with nothing more in them, in order. The ways things are hashed may have an empty part after their names or not.
+    private func parts(of item: DogTagsKit.DERItem) throws -> [Data] {
+        guard item.tag & 0x20 != 0 else { return item.whole == DER.null ? [] : [item.whole] }
+        return try #require(item.items).flatMap(parts)
+    }
+
+    /// Someone else's idea of the same signature: the same parts in the same order, and with RSA, which signs the same thing in the same way each
+    /// time, the same signature. And it's written in the one way the standard allows, so taking it apart and writing it again changes nothing.
+    @Test(arguments: ["pass", "curve"]) func opensslWritesTheSame(_ name: String) throws {
+        let theirs = try #require(try S.certificates().references[name]), dated = try #require(theirs.range(of: DER.Name.signingTime)).upperBound
+        let date = try #require(DERItem.first(in: Data(theirs[dated...]))?.items?.first?.date), ours = try S.signer(name).signature(for: S.signed, on: date)
+        var expected = try parts(of: try #require(DERItem.first(in: theirs))), found = try parts(of: try #require(DERItem.first(in: ours)))
+        if name == "curve" { (expected, found) = (expected.dropLast(), found.dropLast()) }
+        #expect(found == expected && found.count > 50)
+
+        let folder = try S.temporaryFolder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try ours.write(to: folder.appendingPathComponent("signature"))
+        #expect(try S.openssl(["cms", "-cmsout", "-inform", "der", "-in", "signature", "-outform", "der"], in: folder) == ours)
+    }
+
     /// The way the app has one: a certificate and its key together, from a file with a password. It's in memory only: no keychain has it.
     @Test func anIdentitySigns() throws {
         guard #available(macOS 15, *) else { return }
