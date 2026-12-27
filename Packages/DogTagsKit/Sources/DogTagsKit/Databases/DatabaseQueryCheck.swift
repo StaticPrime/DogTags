@@ -157,6 +157,16 @@ private struct QueryReader {
             tokens.append(QueryToken(kind: .string))
         case "$" where kind == .postgreSQL:
             try dollar()
+        case "@" where kind == .mySQL:
+            variable()
+        case "\\" where kind == .mySQL:
+            // "\N" is NULL to MariaDB and older servers, and ends there: "\NINTO" is two words.
+            guard peek(1) == "N" else { throw DatabaseError.notASelect }
+            keep(2)
+            tokens.append(QueryToken(kind: .mark, text: "\\N"))
+        case "[" where kind == .mySQL:
+            // MariaDB can be set up to take names in brackets, where a quote is only a quote. Nothing else has one outside a string.
+            throw DatabaseError.notASelect
         case ";":
             // It isn't sent.
             isEnded = true
@@ -225,6 +235,14 @@ private struct QueryReader {
             keep(1)
         }
         throw DatabaseError.notASelect
+    }
+
+    /// One of MySQL's `@variables`. Dots are part of its name, the last one too: in "@x. INTO", INTO isn't a name after a dot.
+    private mutating func variable() {
+        keep(1)
+        guard peek() != "@" else { return tokens.append(QueryToken(kind: .mark, text: "@")) }
+        while let next = peek(), next == "." || isPartOfWord(next) { keep(1) }
+        tokens.append(QueryToken(kind: .mark, text: "@"))
     }
 
     /// Whether the dot here is a number's: ".5", but not the one in MySQL's `staff.2024`, where names may start with digits.
@@ -372,6 +390,12 @@ private struct QueryShape {
         "pg_reload_", "pg_replication_", "pg_rotate_", "pg_start_backup", "pg_stat_reset", "pg_stop_backup", "pg_switch_", "pg_terminate_",
         "pg_try_advisory_", "pg_wal_replay_",
     ]
+    /// The same for MySQL and MariaDB, and for what's often added to them.
+    private static let actingInMySQL = [
+        "asynchronous_connection_failover_", "audit_api_message_emit", "audit_log_", "firewall_group_", "get_lock", "group_replication_", "keyring_",
+        "mroonga_command", "mysql_firewall_", "nextval", "read_firewall_", "service_get_", "set_firewall_", "setval", "spider_", "sys_eval", "sys_exec",
+        "sys_set", "version_tokens_",
+    ]
 
     /// Whether a word means something here in any kind of database.
     static func isKeyword(_ word: String) -> Bool {
@@ -438,6 +462,8 @@ private struct QueryShape {
             guard let joint = token(before), joint.kind == .word, Self.joining.contains(joint.text) else { throw DatabaseError.notASelect }
         } else if changes(word, at: place) || (kind == .sqlServer && starts(word, at: place, isInside: isInside)) {
             throw DatabaseError.notASelect
+        } else if kind == .mySQL, locks(word, at: place) {
+            throw DatabaseError.notASelect
         } else if word == "next", token(place + 1)?.isWord("value") == true, token(place + 2)?.isWord("for") == true {
             // Moves a sequence on.
             throw DatabaseError.notASelect
@@ -459,6 +485,11 @@ private struct QueryShape {
         case .sqlite:
             return word != "merge" && !(word == "replace" && next?.isMark("(") == true)
         }
+    }
+
+    /// Whether it keeps others from changing the rows it reads, in MySQL: FOR SHARE, or LOCK IN SHARE MODE.
+    private func locks(_ word: String, at place: Int) -> Bool {
+        (word == "for" && token(place + 1)?.isWord("share") == true) || (word == "lock" && token(place + 1)?.isWord("in") == true && token(place - 1)?.isMark(".") != true)
     }
 
     /// INSERT() and REPLACE() change text, not tables.
@@ -483,7 +514,7 @@ private struct QueryShape {
         guard token.kind == .word || token.kind == .quotedName, self.token(place + 1)?.isMark("(") == true else { return false }
         switch kind {
         case .postgreSQL: return Self.acting.contains { token.text.hasPrefix($0) }
-        case .mySQL: return token.text.lowercased() == "nextval" || token.text.lowercased() == "setval"
+        case .mySQL: return Self.actingInMySQL.contains { token.text.lowercased().hasPrefix($0) }
         case .sqlServer, .sqlite: return false
         }
     }
