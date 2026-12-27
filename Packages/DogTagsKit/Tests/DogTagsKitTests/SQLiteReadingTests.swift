@@ -215,4 +215,45 @@ import Testing
         #expect(await Self.problem { try await session.rows(of: .table(DatabaseTable(name: "slow")), mostRows: nil) } == SQLiteStop.late)
         #expect(ContinuousClock.now - start < .seconds(10))
     }
+
+    /// The names, tables and views in a file are whatever somebody put there, and not only what SQLite itself would have made.
+    @Test func whatASchemaSaysIsNoTrouble() async throws {
+        let folder = try SQLiteTestFolder(), whole = "CREATE TABLE staff (name TEXT); INSERT INTO staff VALUES ('Ana Silva'); "
+        let statements = [
+            "CREATE VIEW a AS SELECT * FROM b; CREATE VIEW b AS SELECT * FROM a;", "CREATE VIEW a AS SELECT * FROM nowhere;", "CREATE VIEW a AS SELECT load_extension('/tmp/x');",
+            "CREATE VIEW a AS SELECT * FROM pragma_journal_mode('delete');", "CREATE VIEW a AS SELECT * FROM pragma_user_version(7);", "CREATE VIEW a AS SELECT * FROM pragma_wal_checkpoint;",
+            "CREATE VIEW a AS SELECT * FROM fts3_tokenizer;", "CREATE VIEW a AS SELECT fts3_tokenizer('simple', x'4141414141414141');", "CREATE VIEW a AS SELECT randomblob(9223372036854775807);",
+            "CREATE VIEW a AS SELECT zeroblob(-1), char(1114112), printf('%.2147483647f', 1.0), printf('%*d', 2147483647, 1);", "CREATE TABLE a (x, y AS (hex(zeroblob(1000000000)))); INSERT INTO a (x) VALUES (1);",
+            "CREATE VIEW a AS SELECT abs(-9223372036854775807 - 1);", "CREATE VIEW a AS SELECT 1; CREATE TRIGGER t INSTEAD OF INSERT ON a BEGIN SELECT 1; END;",
+        ]
+        // What it says of a table isn't true, or no sense. The number is the page the table starts on.
+        let lies: [(page: UInt8, table: String)] = [(1, ""), (0, ""), (0x80, ""), (99, ""), (2, "CREATE TABLE other (x)"), (2, "nonsense"), (2, "CREATE TABLE staff (a, b, c)"), (2, "CREATE TABLE staff (a AS (a))"), (2, "CREATE VIEW staff AS SELECT 1"),
+                                                    (0, "CREATE VIEW staff AS SELECT 1"), (2, "CREATE TABLE staff (((((((((("), (0, "CREATE VIRTUAL TABLE a USING b"), (2, "CREATE TABLE staff (n INT, n)"), (2, "\u{0}"), (2, "DROP TABLE staff"), (2, "CREATE TABLE\u{0}staff (n)")]
+        let sql = "CREATE TABLE staff (name TEXT)"
+        for index in 0..<(statements.count + lies.count) {
+            let name = "\(index).db", app = try SQLiteTestApp(folder.file(name)), isLie = index >= statements.count
+            try app.run(whole)
+            if !isLie { try app.run(statements[index]) }
+            app.close()
+            if isLie {
+                let lie = lies[index - statements.count]
+                var bytes = try Data(contentsOf: folder.file(name))
+                let place = try #require(bytes.range(of: Data(sql.utf8)))
+                bytes[place.lowerBound - 1] = lie.page
+                if !lie.table.isEmpty { bytes.replaceSubrange(place, with: Data(lie.table.padding(toLength: sql.count, withPad: " ", startingAt: 0).utf8)) }
+                try bytes.write(to: folder.file(name))
+            }
+            let before = try Data(contentsOf: folder.file(name))
+            do {
+                let session = try await SQLiteSession.open(folder.file(name), patience: 20), listed = try await session.tables()
+                if !isLie { #expect(Self.texts(try await session.rows(of: .table(DatabaseTable(name: "staff")), mostRows: nil)) == [["name"], ["Ana Silva"]]) }
+                for table in listed + [DatabaseTable(name: "staff")] {
+                    do { _ = try await session.rows(of: .table(table), mostRows: nil) } catch { #expect(error is DatabaseError, "\(index): \(error)") }
+                }
+                await session.close()
+            } catch { #expect(isLie && error is DatabaseError, "\(index): \(error)") }
+            #expect(try Data(contentsOf: folder.file(name)) == before)
+            #expect(try folder.names().filter { $0.hasPrefix(name) } == [name])
+        }
+    }
 }
