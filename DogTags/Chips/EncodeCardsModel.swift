@@ -326,7 +326,7 @@ final class EncodeCardsModel {
         let person = people[index]
         // The number of the card that was refused last for being somebody else's, and of the one that's this person's all the same.
         var refused: Data?, given: Data?
-        var problem: EncodeProblem?, writesBlanks = false
+        var problem: EncodeProblem?, writesBlanks = false, isAnother = false
         while true {
             // What's wrong with the words is said before anybody reaches for a card.
             if let trouble = encoding.people.trouble(for: person.record) {
@@ -344,8 +344,11 @@ final class EncodeCardsModel {
                 if let there = arrival, there != seen {
                     seen = there
                     show(.working)
+                    // It was said of the card that's there, and of no other.
+                    let isAnotherCard = isAnother
+                    isAnother = false
                     do {
-                        let card = try await encoding.encode(person.record, on: reader, within: .seconds(2)) { reading, number in
+                        let card = try await encoding.encode(person.record, on: reader, within: .seconds(2), isAnother: isAnotherCard) { reading, number in
                             // Another can be put down in its place as the button's pressed, and nobody's said anything about that one.
                             if let given, reading.number == given { return }
                             refused = reading.number
@@ -386,6 +389,7 @@ final class EncodeCardsModel {
                 switch problem?.way {
                 case .writeAnyway: writesBlanks = true
                 case .giveCard: (given, seen) = (refused, nil)
+                case .isAnother: (isAnother, seen) = (true, nil)
                 case .tryAgain, .useCard: seen = nil
                 case nil: break
                 }

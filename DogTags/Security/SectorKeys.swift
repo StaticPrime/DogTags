@@ -2,9 +2,10 @@ import DogTagsKit
 import Foundation
 import Observation
 
-/// The keys to sectors of MIFARE Classic cards, for the app: which there are, by name, and the way to get one to write a card with.
+/// The keys to sectors of MIFARE Classic cards and files of MIFARE DESFire cards, for the app: which there are, by name, and the way to get one
+/// to write a card with.
 ///
-/// Nobody whose badges have no sectors ever has the Keychain read for them.
+/// Nobody whose badges have neither ever has the Keychain read for them.
 @Observable
 final class SectorKeys {
     static let shared = SectorKeys(store: KeyStores.isDebugLaunch ? MemorySectorKeyStore() : KeychainSectorKeyStore())
@@ -31,18 +32,31 @@ final class SectorKeys {
     var isTemporary: Bool { store.isTemporary }
     func key(_ id: UUID) -> SectorKey? { keys.first { $0.id == id } }
 
+    /// The keys on this Mac for one kind of card.
+    func keys(_ kind: SectorKey.Kind) -> [SectorKey] { keys.filter { $0.kind == kind } }
+
+    /// Whether a key a badge asks for is on this Mac. One that's for another kind of card isn't the one.
+    func has(_ key: SectorKey) -> Bool { self.key(key.id)?.kind == key.kind }
+
     /// The name of a key a recipe uses that isn't on this Mac; nil when they all are, or it isn't known yet.
     func missing(for recipe: ChipRecipe) -> String? {
         guard phase == .ready else { return nil }
-        return Self.kept(in: recipe).first { key($0.id) == nil }?.name
+        return Self.kept(in: recipe).first { !has($0) }?.name
     }
 
-    /// The keys a recipe's sectors are opened with, besides the factory's.
+    /// The same key, when it can be added here as the badge has it.
+    func addable(for recipe: ChipRecipe) -> SectorKey? {
+        guard phase == .ready, let missing = Self.kept(in: recipe).first(where: { !has($0) }), key(missing.id) == nil else { return nil }
+        return missing
+    }
+
+    /// The keys a recipe's sectors and files are opened with, besides the factory's.
     static func kept(in recipe: ChipRecipe) -> [SectorKey] {
-        recipe.sectors.compactMap { sector in
-            guard !sector.words.isEmpty, case let .kept(id, name) = sector.key else { return nil }
-            return SectorKey(id: id, name: name)
+        func keys(_ keys: [ChipSector.Key], _ kind: SectorKey.Kind) -> [SectorKey] {
+            keys.compactMap { if case let .kept(id, name) = $0 { SectorKey(id: id, name: name, kind: kind) } else { nil } }
         }
+        return keys(recipe.sectors.filter { !$0.words.isEmpty }.map(\.key), .sector)
+            + keys(recipe.applications.filter { $0.files.contains { !$0.words.isEmpty } }.flatMap(\.keys), .file)
     }
 
     // MARK: Reading them
@@ -74,7 +88,7 @@ final class SectorKeys {
         let secrets = try await run { [store] in
             try wanted.reduce(into: [UUID: SectorSecret]()) { secrets, key in
                 guard secrets[key.id] == nil else { return }
-                guard let secret = try store.secret(key.id) else { throw ChipError.missingKey(key.name) }
+                guard let secret = try store.secret(key.id), secret.kind == key.kind else { throw ChipError.missingKey(key.name) }
                 secrets[key.id] = secret
             }
         }
@@ -95,7 +109,7 @@ final class SectorKeys {
     /// Keeps a key. With `id`, it's one a badge asks for that isn't on this Mac.
     @discardableResult
     func add(_ secret: SectorSecret, named name: String, id: UUID = UUID()) async throws -> SectorKey {
-        let key = SectorKey(id: id, name: Self.tidy(name) ?? "Card Key")
+        let key = SectorKey(id: id, name: Self.tidy(name) ?? "Card Key", kind: secret.kind)
         try await run { [store] in try store.keep(key, secret) }
         try await refresh()
         return key
@@ -118,7 +132,7 @@ final class SectorKeys {
     }
 }
 
-/// Why sector keys can't be read or kept, in words.
+/// Why card keys can't be read or kept, in words.
 nonisolated struct SectorKeyProblem: Error, LocalizedError, Hashable {
     let error: KeyStoreError
 

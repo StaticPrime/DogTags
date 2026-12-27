@@ -16,7 +16,7 @@ extension DirectCheck {
         guard realModel("evolis", "quantum") != nil else { return }
         let parts: [(String, () async -> Void)] = [("options", checkStationOptions), ("batch", checkStationBatch), ("refused", checkRefusedChips), ("stops", checkStationStops),
                                                    ("readers", checkWrongReaders), ("trouble", checkStationTrouble), ("hand", checkStationByHand), ("numbers", checkNumbersKept),
-                                                   ("work", checkStationAtWork)]
+                                                   ("work", checkStationAtWork), ("files", checkFilesInPrinter)]
         // `-DTStationOnly trouble,readers` does some of them.
         let only = UserDefaults.standard.string(forKey: "DTStationOnly")?.components(separatedBy: ",")
         for (name, part) in parts where only?.contains(name) ?? true {
@@ -218,6 +218,35 @@ extension DirectCheck {
         check("only read: what's said is true", await bench.says("\(PrintBench.name(1))’s card had its chip read and then wasn’t printed.") && !bench.words.contains("written"), bench.words)
         check("only read: it's over", await all(bench.press("OK"), bench.says("Badges"), bench.press("Cancel"), bench.isOver(), isClean(bench)))
         bench.close()
+    }
+
+    /// Files on MIFARE DESFire cards. One whose keys are others is given a wrong one once, and isn't printed on.
+    private static func checkFilesInPrinter() async {
+        let keys = SectorKeys.shared, made = await ChipsCheck.fileBench(keys)
+        var design = chipBadge(people: 3)
+        design.chip?.messages = []
+        design.chip?.files = made.chip?.files ?? []
+        design.chip?.files[0].words = "Card {Number}"
+        let numbers = (1...3).map { Data([0x04, 0xDF, 0, 0, 0, 0, $0]) }, cards = numbers.enumerated().map { index, number in
+            var card = SimulatedDESFire(.ev3, number: number)
+            if index == 1 { card.applications[ChipsCheck.doors] = .init(keys: [.init(ChipsCheck.wrongKey.bytes)]) }
+            return CheckCard(card)
+        }
+        let bench = ChipBench(design, cards: cards)
+        check("files: it says to begin with one", await all(bench.start(), bench.says("begin with one you can spare")), bench.words)
+        check("files: it goes on without the card that has another key", await all(bench.print(), bench.says("1 card wasn’t printed.", "isn’t the one this card has")), bench.words)
+        check("files: it's over", await all(bench.press("OK"), bench.isOver()))
+        var written: [String?] = [], refused: [Int] = []
+        for card in cards {
+            written.append(await card.words(inFile: 1, of: ChipsCheck.doors, with: ChipsCheck.readKey.bytes))
+            refused.append(await card.refusedKeys())
+        }
+        check("files: everybody else's card is theirs", written == ["Card 0001", nil, "Card 0003"] && bench.printer.came.map { $0.job == nil } == [false, true, false], "\(written) \(bench.printer.came.map { $0.job == nil })")
+        check("files: the wrong key was tried once", refused == [0, 1, 0], "\(refused)")
+        check("files: the numbers are kept", bench.numbers == [ChipNumberFormat.decimal.text(for: numbers[0]), "", ChipNumberFormat.decimal.text(for: numbers[2])])
+        check("files: nothing's left behind", isClean(bench))
+        bench.close()
+        for key in keys.keys { try? await keys.delete(key.id) }
     }
 
     // MARK: Somebody stops it

@@ -9,13 +9,15 @@ struct ChipEncoding {
     let people: ChipPeople
     private let keys: OpenSectorKeys
     private let readers: ChipReaders
+    private let refused: RefusedKeys
 
     /// - Parameter design: The badge as it is now, with a `chip` that isn't empty.
     ///
     /// Throws `ChipError.missingKey` with the name of a key that isn't on this Mac, or a `SectorKeyProblem` when the Keychain says no.
-    init(_ design: BadgeDesign, context: ValueContext = ValueContext(), keys: SectorKeys = .shared, readers: ChipReaders = .shared) async throws {
+    init(_ design: BadgeDesign, context: ValueContext = ValueContext(), keys: SectorKeys = .shared, readers: ChipReaders = .shared, refused: RefusedKeys = .shared) async throws {
         people = ChipPeople(design, context: context)
         self.readers = readers
+        self.refused = refused
         self.keys = try await keys.open(for: people.recipe)
     }
 
@@ -38,13 +40,16 @@ struct ChipEncoding {
     /// - Parameters:
     ///   - record: Whose card it is; nil for a badge that's the same for everybody.
     ///   - patience: How long to wait for the card to be there. A printer takes some seconds to bring it.
+    ///   - isAnother: Whether somebody says that a card which doesn't tell which one it is isn't the one that refused a key before.
     ///   - approve: Told what the card is before anything's written to it. What it throws leaves the card as it was.
+    ///
+    /// A card that has refused one of the keys isn't given it again, however often it's put down.
     ///
     /// Throws `ChipError`, `ChipReaderError`, `ChipEncodingError` or what `approve` does; `EncodeWords.problem` says each in words. The badge
     /// isn't changed: `DesignController.keepChipNumber` puts the number in it, as an undo step.
     ///
     /// Canceled before the first byte's written, it stops there. After that it finishes the card, which takes a second or so.
-    func encode(_ record: BadgeRecord?, on reader: ChipReaders.Reader, within patience: Duration = .seconds(10),
+    func encode(_ record: BadgeRecord?, on reader: ChipReaders.Reader, within patience: Duration = .seconds(10), isAnother: Bool = false,
                 approve: (ChipReading, String?) throws -> Void = { _, _ in }) async throws -> Card {
         // What's wrong whichever card it is doesn't need one.
         if let trouble = people.trouble(for: record) { throw ChipEncodingError.words(trouble) }
@@ -59,11 +64,19 @@ struct ChipEncoding {
             }
             let recipe = people.recipe(for: card.record)
             if let trouble = recipe.problems.first { throw ChipEncodingError.words(trouble) }
+            if let known = refused.known(by: card.reading.number, writing: recipe, with: keys), card.reading.number != nil || !isAnother {
+                throw card.reading.number == nil ? ChipEncodingError.mayHaveRefused(known) : known
+            }
             try approve(card.reading, card.number)
             guard recipe.writes else { return card }
             try Task.checkCancellation()
-            // A task of its own isn't canceled with the one that waits for it, so no card's left half written by a window that closes.
-            try await Task { [keys] in try await session.write(recipe, key: keys.bytes) }.value
+            do {
+                // A task of its own isn't canceled with the one that waits for it, so no card's left half written by a window that closes.
+                try await Task { [keys] in try await session.write(recipe, key: keys.bytes) }.value
+            } catch let error as ChipError {
+                refused.note(error, by: card.reading.number, writing: recipe, with: keys)
+                throw error
+            }
             return card
         }
     }
@@ -74,6 +87,8 @@ nonisolated enum ChipEncodingError: Error, Hashable, Sendable {
     /// The badge asks for the chip's number, and the chip gives none of its own.
     case noNumber
     case words(ChipError)
+    /// A card that gives another number each time refused a key before, and this can be the same one.
+    case mayHaveRefused(ChipError)
 }
 
 extension DesignController {

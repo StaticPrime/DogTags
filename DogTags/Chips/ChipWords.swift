@@ -12,6 +12,9 @@ nonisolated enum ChipWords {
         return name.isEmpty ? "Card Reader" : name.count > 60 ? name.prefix(59) + "…" : name
     }
 
+    /// What has to be known before a stack of cards is written.
+    static let untriedFiles = "Nobody has tried DogTags with a real MIFARE DESFire card yet, so begin with one you can spare, and try it on your doors."
+
     /// Which cards have room for messages this long.
     static func fits(_ bytes: Int) -> String {
         let able = ChipRoom.phoneCards.filter { $0.room >= bytes }.map(\.title), unable = ChipRoom.phoneCards.filter { $0.room < bytes }.map(\.title)
@@ -35,6 +38,16 @@ extension ChipNumberFormat {
     }
 }
 
+extension ChipError {
+    /// Whether it's how the badge is set up that's wrong, whoever the card is for and whichever card it is.
+    nonisolated var isAboutRecipe: Bool {
+        switch self {
+        case .sectorsOverlap, .messagesAndSectors, .filesAndOthers, .badFile, .filesOverlap, .needsKey, .keysDiffer, .tooManyKeys: true
+        default: false
+        }
+    }
+}
+
 /// What's said while cards are encoded, besides that all's well.
 struct EncodeProblem: Equatable {
     /// What a button does about it, for a card that's on the reader or a person whose turn it is.
@@ -44,6 +57,8 @@ struct EncodeProblem: Equatable {
         case useCard
         /// The card was somebody else's, and becomes this person's.
         case giveCard
+        /// It isn't the card that refused a key, though it doesn't say so.
+        case isAnother
         case writeAnyway
 
         var title: String {
@@ -51,6 +66,7 @@ struct EncodeProblem: Equatable {
             case .tryAgain: "Try Again"
             case .useCard: "Use This Card"
             case .giveCard: "Use It Anyway"
+            case .isAnother: "It’s Another Card"
             case .writeAnyway: "Write It Anyway"
             }
         }
@@ -95,13 +111,16 @@ enum EncodeWords {
         case ChipEncodingError.noNumber:
             return EncodeProblem(title: "This card has no number of its own.", detail: "It gives another one each time it’s read, as some bank cards and phones do. Use another card.")
         case let ChipEncodingError.words(trouble): return words(trouble, for: name)
+        case ChipEncodingError.mayHaveRefused:
+            return EncodeProblem(title: "This may be the card whose key was wrong.",
+                                 detail: "It gives another number each time it’s read, so DogTags can’t tell. Cards can close for good after many wrong keys. Use another card, or say that this is one.", way: .isAnother)
         case let ChipError.missingKey(key): return words(ChipError.missingKey(CodeAnswer.shown(key)), for: name)
         case let problem as SectorKeyProblem:
             return EncodeProblem(title: "The card keys couldn’t be read.", detail: problem.localizedDescription, isAboutWords: true)
         case let error as ChipError:
             switch error {
             // No other card helps with these.
-            case .badLink, .sectorsOverlap, .messagesAndSectors: return words(error, for: name)
+            case _ where error.isAboutRecipe, .badLink: return words(error, for: name)
             default: break
             }
             // What went wrong, and then what to do about it.
@@ -112,10 +131,10 @@ enum EncodeWords {
         }
     }
 
-    /// Whether the same card can do better the second time.
+    /// Whether the same card can do better the second time. One that refused a key to its files never gets that key again.
     private static func isWorthTrying(_ error: ChipError) -> Bool {
         switch error {
-        case .cardGone, .notKept, .refused, .wrongKey: true
+        case .cardGone, .notKept, .refused, .wrongKey, .isWaiting: true
         default: false
         }
     }

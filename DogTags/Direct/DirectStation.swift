@@ -305,13 +305,13 @@ final class DirectStation {
             } catch let error as ChipEncodingError {
                 switch error {
                 case .noNumber: throw StationProblem.noNumber
-                case let .words(trouble): throw StationProblem.chip(trouble)
+                case let .words(trouble), let .mayHaveRefused(trouble): throw StationProblem.chip(trouble)
                 }
             }
         }
     }
 
-    /// Whether the same card can do better the next time.
+    /// Whether the same card can do better the next time. One that refused a key to its files would only count it again.
     private static func isWorthTrying(_ error: ChipError) -> Bool {
         switch error {
         case .cardGone, .notKept, .refused: true

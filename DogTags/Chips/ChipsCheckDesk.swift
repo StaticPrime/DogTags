@@ -95,6 +95,21 @@ nonisolated final class CheckCard: ChipChannel, @unchecked Sendable {
         greeting = chip.greeting
     }
 
+    /// A MIFARE DESFire card, as whoever had it before left it.
+    init(_ desfire: SimulatedDESFire, pace: Duration = .zero) {
+        (kind, condition, keys) = (.desfire, .new, [:])
+        self.pace = pace
+        chip = SimulatedChip(desfire)
+        greeting = chip.greeting
+    }
+
+    /// The words a door finds in a file with a key; nil when it can't read it.
+    func words(inFile file: Int, of application: Int, with key: Data?) async -> String? {
+        await chip.desfire?.contents(ofFile: file, in: application, with: key).map { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
+    }
+    /// How many times it was given a wrong key.
+    func refusedKeys() async -> Int { await chip.desfire?.refusedKeys ?? 0 }
+
     var isMute: Bool { condition == .mute }
     /// What a phone, or a door, would find on it.
     var written: [String] { lock.withLock { words } }
@@ -131,7 +146,9 @@ nonisolated final class CheckCard: ChipChannel, @unchecked Sendable {
             for (sector, key) in keys { await chip.setKeys(key, key, inSector: sector) }
         }
         if returns { await chip.putBack() }
-        let isWriting = command.count > 1 && command[command.startIndex + 1] == 0xD6
+        let instruction = command.dropFirst().first
+        // Pages and blocks; or applications, their keys, files, and what's in them.
+        let isWriting = kind == .desfire ? [0xCA, 0xC4, 0xCD, 0xDF, 0x3D].contains(instruction) : instruction == 0xD6
         // One that's worn out says it's written, and isn't.
         if isWriting, condition == .worn { return Data([0x90, 0x00]) }
         let answer = try await chip.send(command)

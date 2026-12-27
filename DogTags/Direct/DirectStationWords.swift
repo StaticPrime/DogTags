@@ -32,8 +32,9 @@ enum StationProblem: LocalizedError, Equatable {
     var stopsEverybody: Bool {
         switch self {
         case .silent, .noStation, .noReader, .alreadyThere, .unreached, .noCard, .otherReader, .anotherCard, .cardLeft, .sameCard, .inUse: true
-        case .chip(.sectorsOverlap), .chip(.messagesAndSectors), .chip(.missingKey): true
-        case .chip, .unreadable, .noNumber, .somebodyElses, .stripe, .notInBadge: false
+        case .chip(.missingKey): true
+        case let .chip(error): error.isAboutRecipe
+        case .unreadable, .noNumber, .somebodyElses, .stripe, .notInBadge: false
         }
     }
 
