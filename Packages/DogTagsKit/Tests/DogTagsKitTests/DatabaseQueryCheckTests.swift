@@ -93,6 +93,8 @@ struct DatabaseQueryCheckTests {
         let deep = String(repeating: "(", count: 50_000) + "SELECT 1" + String(repeating: ")", count: 50_000)
         #expect(try DatabaseQueryCheck.check(deep, for: .sqlite) == deep)
         #expect(Self.isRefused(String(repeating: "SELECT 1\nGO\n", count: 10_000), .sqlServer))
+        let calls = "SELECT " + (0..<400).map { _ in "[" + String(repeating: "é", count: 100) + "q](1)" }.joined(separator: ",")
+        #expect(try DatabaseQueryCheck.check(calls, for: .sqlServer) == calls)
     }
 
     /// Names may start with digits in MySQL. Nowhere else is it clear where a number ends.
@@ -218,6 +220,23 @@ struct DatabaseQueryCheckTests {
         "SELECT 'a' ' DROP TABLE x --", "SELECT 1 WITH a AS (SELECT 1 b) SELECT * FROM a",
     ]) func sqlServerRefuses(query: String) {
         #expect(Self.isRefused(query, .sqlServer), "\(query)")
+    }
+
+    /// Its own functions for files would read the server's, or another computer's, and it takes many letters for the plain ones.
+    @Test(arguments: [
+        "sys.dm_os_file_exists('/etc/passwd')", "sys.dm_os_enumerate_filesystem('/etc', '*')", "sys.fn_trace_gettable('/x', DEFAULT)", "::fn_trace_gettable('/x', 1)", "fn_get_audit_file ('/x', NULL, NULL)",
+        "sys.fn_xe_file_target_read_file('//other/x', NULL, NULL, NULL)", "fn_dump_dblog(NULL, NULL)", "fn_filelog('/x')", "master.sys.[FN_Trace_GetTable  ]('/x', 1)", "\"fn_filelog\"('/x')",
+        "ｆn_trace_gettable('/x', 1)", "[fn_trácé_gettable]('/x', 1)", "[fn_trace\u{FF3F}gettable]('/x', 1)", "[dm_os_\u{AD}file_exists]('/x')", "[dm_os_ﬁle_exists]('/x')", "[ꝺm_os_file_exists]('/x')",
+        "[fn_trace_get\u{651}able]('/x', 1)",
+    ]) func sqlServerRefusesFiles(function: String) {
+        #expect(Self.isRefused("SELECT * FROM \(function) AS t", .sqlServer), "\(function)")
+        #expect(Self.isRefused("SELECT * FROM staff s CROSS APPLY \(function) AS t", .sqlServer), "\(function)")
+    }
+
+    @Test(arguments: [
+        "dbo.fn_trace_gettables(1)", "dbo.größe_in_cm(b)", "dbo.fn_получить_сотрудников(1)", "dbo.fn_取得_社員名(1)", "[Staff Files](1)", "fn_helpcollations()", "hr.fn_get_prénom_complet(1)", "sys.fn_trace_gettable",
+    ]) func sqlServerReadsOtherFunctions(function: String) throws {
+        #expect(try DatabaseQueryCheck.check("SELECT * FROM \(function)", for: .sqlServer) == "SELECT * FROM \(function)")
     }
 
     @Test func aLastGoIsNotSent() throws {

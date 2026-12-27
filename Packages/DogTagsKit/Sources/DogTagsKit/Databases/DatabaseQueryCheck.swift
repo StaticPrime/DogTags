@@ -405,6 +405,12 @@ private struct QueryShape {
         "sys_set", "version_tokens_",
     ]
 
+    /// Functions of SQL Server's own that read files, the server's or what it can reach, which may be another computer's.
+    private static let actingInSQLServer = [
+        "dm_os_enumerate_filesystem", "dm_os_file_exists", "dm_xcs_enumerate_blobdirectory", "fn_dump_dblog", "fn_dump_dblog_xtp", "fn_filelog", "fn_full_dblog", "fn_get_audit_file",
+        "fn_get_audit_file_v2", "fn_ledger_retrieve_digests_from_url", "fn_trace_gettable", "fn_xcs_get_file_rowcount", "fn_xe_file_target_read_file",
+    ]
+
     /// Whether a word means something here in any kind of database.
     static func isKeyword(_ word: String) -> Bool {
         word == "with" || joining.contains(word) || queries.contains(word) || changing.contains(word) || starting.contains(word) || reaching.contains(word)
@@ -535,7 +541,8 @@ private struct QueryShape {
             // from anywhere.
             return (isCall || self.token(place - 1)?.isMark(".") == true) && (Self.actingByName.contains(token.text) || Self.acting.contains { token.text.hasPrefix($0) })
         case .mySQL: return isCall && Self.actingInMySQL.contains { Self.couldBe(token.text, $0, isStart: true, letters: 0...1) }
-        case .sqlServer, .sqlite: return false
+        case .sqlServer: return isCall && Self.actingInSQLServer.contains { Self.couldBe(token.text.trimmed, $0, isStart: false, letters: 0...4) }
+        case .sqlite: return false
         }
     }
 
@@ -546,20 +553,21 @@ private struct QueryShape {
             let name = name.lowercased()
             return isStart ? name.hasPrefix(known) : name == known
         }
-        let known = Array(known.unicodeScalars)
-        // How much of it could have been read.
-        var places: Set<Int> = [0]
+        // How much of it could have been read, a bit for each number of letters. None is longer than 63.
+        let whole: UInt64 = 1 << known.utf8.count
+        var places: UInt64 = 1
         for scalar in name.unicodeScalars {
-            if isStart, places.contains(known.count) { return true }
+            if isStart, places & whole != 0 { return true }
             if scalar.isASCII {
-                places = Set(places.filter { $0 < known.count && known[$0] == scalar.properties.lowercaseMapping.unicodeScalars.first }.map { $0 + 1 })
+                let letter = scalar.properties.lowercaseMapping.utf8.first
+                places = known.utf8.enumerated().reduce(0) { $1.element == letter ? $0 | (places & (1 << $1.offset)) << 1 : $0 }
             } else {
                 guard !otherLetters.contains(where: { $0.contains(scalar.value) }) else { return false }
-                places = Set(places.flatMap { place in letters.map { place + $0 } }.filter { $0 <= known.count })
+                places = letters.reduce(0) { $0 | places << $1 } & (whole << 1 - 1)
             }
-            if places.isEmpty { return false }
+            if places == 0 { return false }
         }
-        return places.contains(known.count)
+        return places & whole != 0
     }
 
     /// Letters that no server takes for plain ones: Greek, Cyrillic, Hebrew, Arabic, Devanagari, Thai, kana, Chinese and Korean.
