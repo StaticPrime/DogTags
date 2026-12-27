@@ -399,7 +399,7 @@ import os
                 $0.hidesIdentity = trouble == 3
             }
             // Whoever cancels doesn't wait for the server, which here would take until tomorrow.
-            let session = try await server.open(patience: MySQLPatience(silence: .seconds(86_400), stopping: trouble == 0 ? 1 : 86_400)), reading = Task { try await session.rows(of: .query("SELECT hangs"), mostRows: nil) }
+            let session = try await server.open(patience: MySQLPatience(silence: .seconds(86_400), stopping: 86_400)), reading = Task { try await session.rows(of: .query("SELECT hangs"), mostRows: nil) }
             try await server.waits(for: "execute")
             reading.cancel()
             await #expect(throws: CancellationError.self) { try await reading.value }
