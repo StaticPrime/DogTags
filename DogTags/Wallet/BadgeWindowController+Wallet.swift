@@ -61,10 +61,12 @@ struct PassExportFlow {
     }
 
     func export(_ chosen: [BadgeRecord], of run: BadgeRun, as saving: PassSaving) async {
+        // The one the sheet showed: another badge's window can choose another while this one's still asking.
+        let certificate = certificates.chosen
         // A code that's signed can't be made until its key is read.
         if run.design.pass?.code?.signing != nil, !SigningKeys.shared.isReady { guard await badge.keysAreReady() else { return } }
         guard let records = await withoutTrouble(chosen, in: run), !records.isEmpty else { return }
-        guard let signer = await signer(on: run.context.date) else { return }
+        guard let signer = await signer(certificate, on: run.context.date) else { return }
         guard let window = await freeWindow() else { return }
         let exporter = PassExporter(run: run, records: records, signer: signer, make: make)
         if records.count == 1 {
@@ -104,14 +106,16 @@ struct PassExportFlow {
     }
 
     /// What signs, tried out already. Asks what to do when it can't, before anybody's asked where to put files that wouldn't come.
-    private func signer(on date: Date) async -> PassSigner? {
-        while let chosen = certificates.chosen {
-            do { return try await certificates.signer(for: chosen, on: date) } catch {
+    private func signer(_ chosen: PassCertificate?, on date: Date) async -> PassSigner? {
+        var chosen = chosen
+        while let certificate = chosen {
+            do { return try await certificates.signer(for: certificate, on: date) } catch {
                 guard let window = await freeWindow() else { return nil }
                 let isWorthAnotherTry = Self.isRefusal(error)
                 guard await Self.cannotSign(error, isWorthAnotherTry: isWorthAnotherTry).beginSheetModal(for: window) == .alertFirstButtonReturn else { return nil }
                 if isWorthAnotherTry { continue }
-                guard let window = await freeWindow(), await PassCertificateSheets(certificates: certificates, panels: panels).choose(on: window) != nil else { return nil }
+                guard let window = await freeWindow() else { return nil }
+                chosen = await PassCertificateSheets(certificates: certificates, panels: panels).choose(on: window)
             }
         }
         return nil

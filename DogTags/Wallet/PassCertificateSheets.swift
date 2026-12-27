@@ -248,7 +248,7 @@ struct AddCertificateSheet: View {
                     PhotoProblemText(message: trouble)
                 } else {
                     Text(model.certificates.isTemporary ? "It’s kept until DogTags quits, with its private key."
-                         : "Adding it puts the certificate and its private key in your login Keychain. They stay there until you take them out with Keychain Access. DogTags never deletes them, and never puts them in a badge.")
+                         : "Adding it puts everything in the file in your login Keychain: this certificate with its private key, and any others there are. They stay there until you take them out with Keychain Access. DogTags never deletes them, and never puts them in a badge.")
                         .fixedSize(horizontal: false, vertical: true)
                 }
             } else {
@@ -325,6 +325,7 @@ struct CertificateHelpSheet: View {
                     }
                     paragraph(" In Keychain Access, select the certificate and its key, and export both as a .p12 file with a password. Add that file there. Whoever has it and the password can make passes in your name.", start: "On another Mac.")
                     paragraph(" A certificate is usually good for a year. Passes people have stay in their Wallets after that, but making more takes a new one. Get it for the same Pass Type ID: a pass with another doesn’t replace the one somebody has.", start: "When it runs out.")
+                    paragraph(" Passes signed with a certificate that Apple has revoked don’t work any more. DogTags can’t tell that one has been, because it asks nobody. Apple’s developer site can.", start: "When it’s revoked.")
                     paragraph("Apple may have changed its pages since this was written.").foregroundStyle(.secondary)
                 }
                 .padding(20)

@@ -6,7 +6,11 @@ import DogTagsKit
 
 extension PassCheck {
     private static func opened(_ bench: FieldsCheck.Bench, _ control: String = "Add Line") async -> NSWindow? {
-        guard await wait(until: { has(control, in: bench.window.window?.attachedSheet) }) else { return nil }
+        // What's checked in it would be left out without a word.
+        guard await wait(until: { has(control, in: bench.window.window?.attachedSheet) }) else {
+            check("the Wallet Pass sheet opens", false, said(in: bench.window.window?.attachedSheet))
+            return nil
+        }
         return bench.window.window?.attachedSheet
     }
 
@@ -20,6 +24,11 @@ extension PassCheck {
 
     static func escape(_ sheet: NSWindow) { FieldsCheck.press("\u{1B}", 53, in: sheet) }
     static func enter(_ sheet: NSWindow) { FieldsCheck.post("\r", 36, in: sheet) }
+    /// The same just after a sheet's changed: its buttons learn their keys a moment after what it says is there, sooner than anybody presses one.
+    private static func enterOnceReady(_ sheet: NSWindow) async {
+        try? await Task.sleep(for: .milliseconds(200))
+        enter(sheet)
+    }
 
     static func checkSheet() async {
         var plain = design()
@@ -37,7 +46,7 @@ extension PassCheck {
         check("the organization's name comes from the card", await wait(until: { fields(in: sheet).first?.stringValue == "Riverside Community Center" }), "\(fields(in: sheet).map(\.stringValue))")
         let words = words(in: sheet)
         check("whose pass it is, is said, and that it's a likeness", words.contains("A picture of Ana Silva’s pass, about as Wallet will show it") && words.contains("Picture of the front of Ana Silva’s pass"), words)
-        check("so is what a pass is and isn't, once", ["DogTags sends nothing.", "It doesn’t open doors that a card is held up to.", "replaces the one they have, once they open the new file"].allSatisfy { words.components(separatedBy: $0).count == 2 }, words)
+        check("so is what a pass is and isn't, once", ["DogTags sends nothing.", "It doesn’t open doors that a card is held up to.", "replaces the one they have, once they open the new file", "they get a second pass beside the first"].allSatisfy { words.components(separatedBy: $0).count == 2 }, words)
         check("nothing asks for a name that's there", !words.contains("No pass can be made without it."))
         await type("", in: sheet, field: 0)
         check("without the organization's name, it says that no pass can be made", await wait(until: { Self.words(in: sheet).contains("Type your organization’s name. No pass can be made without it.") }), Self.words(in: sheet))
@@ -159,7 +168,7 @@ extension PassCheck {
                 chosen = await sheets.choose(on: window)
                 isOver = true
             }
-            _ = await wait { has("Use", in: window.attachedSheet) }
+            if await !wait(until: { has("Use", in: window.attachedSheet) }) { check("the sheet to choose one opens", false, said(in: window.attachedSheet)) }
             return window.attachedSheet
         }
         check("the Keychain isn't looked through before", store.readCount == 0)
@@ -192,7 +201,7 @@ extension PassCheck {
             await press("How to Get One…", in: sheet)
             _ = await wait { sheet.attachedSheet != nil }
             let help = Self.words(in: sheet.attachedSheet)
-            check("it says how to get one, in Apple's order", ["Apple charges for it every year", "Pass Type ID", "Certificate Assistant", ".p12", "usually good for a year", "Apple may have changed"].allSatisfy(help.contains), help)
+            check("it says how to get one, in Apple's order", ["Apple charges for it every year", "Pass Type ID", "Certificate Assistant", ".p12", "usually good for a year", "DogTags can’t tell that one has been", "Apple may have changed"].allSatisfy(help.contains), help)
             if let help = sheet.attachedSheet { escape(help) }
             check("Escape closes that and no more", await wait(until: { sheet.attachedSheet == nil }) && window.attachedSheet === sheet)
             escape(sheet)
@@ -241,7 +250,10 @@ extension PassCheck {
         /// Opens the sheet that asks for the picked file's password.
         func add() async -> NSWindow? {
             await press("Add from File…", in: sheet)
-            guard await wait(until: { sheet.attachedSheet.map { fields(in: $0).count == 1 } == true }) else { return nil }
+            guard await wait(until: { sheet.attachedSheet.map { fields(in: $0).count == 1 } == true }) else {
+                check("the sheet for a file's password opens", false, said(in: sheet.attachedSheet))
+                return nil
+            }
             return sheet.attachedSheet
         }
         guard let adding = await add() else { return check("a file's password is asked for", false) }
@@ -254,8 +266,9 @@ extension PassCheck {
         enter(adding)
         check("the right one says who it's for", await wait(until: { Self.words(in: adding).contains("pass.org.example.kept") }), Self.words(in: adding))
         check("and what becomes of it, before anything's kept", (try? store.certificates())?.isEmpty == true && Self.words(in: adding).contains("kept until DogTags quits"), Self.words(in: adding))
-        check("the password isn't on screen any more", fields(in: adding).isEmpty)
-        enter(adding)
+        check("the password isn't on screen any more", await wait(until: { fields(in: adding).isEmpty }))
+        check("and undo has nothing of it", adding.undoManager?.canUndo != true && window.undoManager?.canUndo != true && !bench.undo.canUndo, "\(adding.undoManager?.undoActionName ?? "nil")")
+        await enterOnceReady(adding)
         check("then it's kept", await wait(until: { sheet.attachedSheet == nil }) && (try? store.certificates()) == [known])
         check("and chosen in the list", await wait(until: { Support.views(NSTableView.self, in: sheet.contentView).first?.selectedRow == 0 }))
 
@@ -264,7 +277,7 @@ extension PassCheck {
             await type("open sesame", in: adding, field: 0)
             enter(adding)
             check("one that's there already says so", await wait(until: { Self.words(in: adding).contains("in the Keychain already") }))
-            enter(adding)
+            await enterOnceReady(adding)
             _ = await wait { sheet.attachedSheet == nil }
             check("and isn't there twice", (try? store.certificates()) == [known])
         }
@@ -295,6 +308,17 @@ extension PassCheck {
         check("no file is no trouble", await wait(until: { asked == before + 1 }) && sheet.attachedSheet == nil)
         enter(sheet)
         check("the new one signs from now on", await wait(until: { chosen == known }) && certificates.chosen == known)
+        // What's said where it's the Keychain.
+        let (lasting, lastingStore, _) = Self.certificates([], chosen: nil, isTemporary: false)
+        lastingStore.setFile(Data("one".utf8), password: "", known, Signer(known.issuer))
+        picked = file
+        let adds = Task { await PassCertificateSheets(certificates: lasting, panels: panels).add(on: window) }
+        if await wait(until: { fields(in: window.attachedSheet).count == 1 }), let adding = window.attachedSheet {
+            enter(adding)
+            check("everything in the file goes in the Keychain, and it says so", await wait(until: { Self.words(in: adding).contains("puts everything in the file in your login Keychain") }), Self.words(in: adding))
+            escape(adding)
+        } else { check("the sheet for a file's password opens over a window", false) }
+        check("canceled, nothing's added", await adds.value == nil && (try? lastingStore.certificates())?.isEmpty == true)
         let model = AddCertificateModel(certificates: certificates, file: Data("one".utf8), name: "x")
         model.password = "open sesame"
         await model.look()

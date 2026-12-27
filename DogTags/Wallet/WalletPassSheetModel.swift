@@ -13,6 +13,8 @@ final class WalletPassSheetModel {
     private(set) var report: PassReport?
     /// Whose code scanners may misread: the first person's, once everybody's been looked at. It has no name when there are no records.
     private var misread: (name: String?, code: WalletCode)?
+    /// The lines that somebody's pass has no room for where they are, and whose: the first person's, once everybody's been looked at.
+    private var withoutRoom: [UUID: (name: String, place: WalletEntry.Place)] = [:]
     /// The pictures on the pass, once they're read: by which one it was made from.
     private(set) var logo: (asset: AssetID, image: CGImage)?
     private(set) var photo: (key: RecordPictureKey, image: CGImage)?
@@ -127,6 +129,9 @@ final class WalletPassSheetModel {
         let strays = strays(in: entry.words)
         guard strays.isEmpty else { return strays }
         if shownPass.layout.left.contains(where: { $0.id == entry.id }) { return ["There’s no room for this there, so Wallet leaves it off. Move it, or put it on the back."] }
+        if let other = withoutRoom[entry.id], other.place == entry.place {
+            return ["There’s no room for this on \(other.name)’s pass, so Wallet leaves it off there. Move it, or put it on the back."] + blanks(in: entry.words)
+        }
         return blanks(in: entry.words)
     }
 
@@ -314,11 +319,15 @@ final class WalletPassSheetModel {
         guard !Task.isCancelled, !isWaitingForKey else { return }
         let people = PassPeople(result, data: data, assets: assets, context: context), records = data.records, everybody = records.isEmpty ? [person] : records, code = pass.code
         let work = Task.detached(priority: .userInitiated) {
-            (troubles: try await people.troubles(of: records, progress: WorkProgress(total: records.count)), misread: try await people.firstMisread(of: everybody))
+            (troubles: try await people.troubles(of: records, progress: WorkProgress(total: records.count)), misread: try await people.firstMisread(of: everybody),
+             withoutRoom: try await people.firstWithoutRoom(of: records))
         }
         let found = await withTaskCancellationHandler { try? await work.value } onCancel: { work.cancel() }
         guard let found, !Task.isCancelled else { return }
         if !records.isEmpty { report = PassReport(found.troubles, of: records.count) }
+        withoutRoom = found.withoutRoom.reduce(into: [:]) { lines, one in
+            if let place = entry(one.key)?.place { lines[one.key] = (Self.name(of: one.value, in: data, context: context), place) }
+        }
         misread = code.flatMap { code in found.misread.map { (records.isEmpty ? nil : Self.name(of: $0, in: data, context: context), code) } }
     }
 

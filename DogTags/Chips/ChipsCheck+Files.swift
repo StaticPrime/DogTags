@@ -224,9 +224,14 @@ extension ChipsCheck {
         await type("Doors: New", in: asking, field: 0)
         await press("Make a New Key", in: asking)
         check("a key is made and shown", await wait(until: { ControlDriver.words(in: asking.contentView).contains("DogTags never shows it again.") && fields(in: asking).count == 1 }), ControlDriver.outline(of: asking.contentView))
-        check("and has to be written down first", PrintBench.button("Add Key", in: asking)?.isEnabled == false)
+        /// Nil when there's no such button. The sheet's asked itself: one on another sheet isn't found among the app's windows.
+        func canAdd() -> Bool? {
+            let button = ControlDriver.control("Add Key", in: asking.contentView)?.object
+            return button?.responds(to: #selector(NSAccessibilityProtocol.isAccessibilityEnabled)) == true ? button?.value(forKey: "accessibilityEnabled") as? Bool : nil
+        }
+        check("and has to be written down first", canAdd() == false)
         await press("I’ve written it down", in: asking)
-        check("then it can be added", await wait(until: { PrintBench.button("Add Key", in: asking)?.isEnabled == true }))
+        check("then it can be added", await wait(until: { canAdd() == true }))
         FieldsCheck.post("\r", 36, in: asking)
         check("and the file has it", await wait(until: { sheet.attachedSheet == nil && ControlDriver.elements(in: sheet.contentView).contains { $0.name == "Key that reads file 1: Doors: New" } }), ControlDriver.outline(of: sheet.contentView))
         check("what the doors need is said", await wait(until: { ControlDriver.words(in: sheet.contentView).contains("key 2 reads it, encrypted.") }), ControlDriver.words(in: sheet.contentView))
@@ -421,6 +426,92 @@ extension ChipsCheck {
         desk.put(same)
         let encoding = try? await ChipEncoding(design), trouble = await caught { for record in design.data.records.prefix(2) { _ = try await encoding?.encode(record, on: reader) } }
         check("the same words go over themselves", all(encoding != nil, trouble == nil, await words(same) == "Riverside"), "\(String(describing: trouble))")
+        for key in keys.keys { try? await keys.delete(key.id) }
+    }
+
+    /// The same cards where less is known of them: people with fewer files than others, a second go for the rest, and a card that's taken away
+    /// as somebody else's words go over it.
+    static func checkCardsByWords() async {
+        let keys = SectorKeys.shared, room = DataField(name: "Room")
+        var design = await fileBench(keys)
+        design.chip?.numberField = nil
+        if let other = try? await keys.add(wrongKey, named: "Doors: Other") { design.chip?.files[0].writeKey = .kept(other.id, name: other.name) }
+        func hidden(_ last: UInt8) -> CheckCard { CheckCard(SimulatedDESFire(.ev2, number: Data([4, 0xCE, 0, 0, 0, 0, last]), givesRandomNumbers: true)) }
+        func words(_ card: CheckCard, _ file: Int = 1) async -> String? { await card.words(inFile: file, of: doors, with: readKey.bytes) }
+
+        // Only the first has a room, so nobody else's card has the second file looked at.
+        var roomy = design
+        roomy.data.fields.append(room)
+        roomy.data.records[0][room.id] = "Room 4"
+        if var second = roomy.chip?.files[0] {
+            (second.id, second.file, second.words) = (UUID(), 2, "{Room}")
+            roomy.chip?.files.append(second)
+        }
+        if let sitting = await Sitting(roomy), await sitting.start() {
+            let first = hidden(1)
+            check("a card with two files is written", all(await sitting.encode(first, for: 0), await words(first) == "E-001", await words(first, 2) == "Room 4"), sitting.state)
+            _ = await sitting.says("is empty")
+            await sitting.pressReturn()
+            _ = await sitting.isAt(1, .waiting)
+            sitting.desk.put(first)
+            check("it's known when the next person has only one of them", await sitting.says("This card has what was written for Ana Silva."), sitting.state)
+            check("and has what it had", await words(first) == "E-001", sitting.state)
+            sitting.end()
+        } else { check("a batch with two files begins", false) }
+
+        // Stopped after the first, and gone on with.
+        if let sitting = await Sitting(design), await sitting.start() {
+            let first = hidden(2), desk = sitting.desk
+            _ = await sitting.encode(first, for: 0)
+            _ = await sitting.isAt(1, .waiting)
+            sitting.model.stop()
+            _ = await wait { sitting.model.phase == .finished }
+            let said = sitting.spoken.count
+            await sitting.model.doTheRest()
+            _ = await wait { sitting.spoken.count > said && sitting.model.stage == .waiting }
+            desk.put(first)
+            let isKnown = await sitting.says("This card has what was written for Ana Silva.")
+            check("a card's known in a second go too", isKnown, sitting.state)
+            check("and has what it had, with whoever it's for done", all(await words(first) == "E-001", sitting.outcomes[0] == .done), sitting.state)
+            // Taken away once some of the next person's is on it, however many commands that takes.
+            var isTouched = false
+            for steps in 4..<60 where !isTouched && isKnown {
+                first.leave(after: nil)
+                desk.takeAway()
+                desk.put(first)
+                _ = await sitting.says("This card has what was written for Ana Silva.")
+                first.leave(after: steps)
+                await sitting.pressReturn()
+                _ = await sitting.says("Put it back")
+                isTouched = await words(first) != "E-001"
+            }
+            check("taken away halfway, it isn't theirs any more", isTouched && sitting.outcomes[0] == .givenAway(to: "Bo Chen"), "\(isTouched) \(sitting.state)")
+            first.leave(after: nil)
+            desk.takeAway()
+            check("nor once it's done", all(await sitting.encode(first, for: 1), await words(first) == "E-002", sitting.outcomes[0] == .givenAway(to: "Bo Chen")), sitting.state)
+            sitting.end()
+        } else { check("a batch that's stopped begins", false) }
+
+        // The same with a card that has a number, and the next person skipped after all.
+        if let sitting = await Sitting(ChipsCheck.design()), await sitting.start() {
+            let first = CheckCard("04A1B2C3D4E5F6"), isDone = await sitting.encode(first, for: 0), before = first.writeCount
+            _ = await sitting.isAt(1, .waiting)
+            for steps in 2..<40 where isDone && first.writeCount == before {
+                first.leave(after: nil)
+                sitting.desk.takeAway()
+                sitting.desk.put(first)
+                _ = await sitting.says("This is Ana Silva’s card")
+                first.leave(after: steps)
+                await sitting.pressReturn()
+                _ = await sitting.says("Put it back")
+            }
+            first.leave(after: nil)
+            sitting.desk.takeAway()
+            sitting.model.skip()
+            _ = await sitting.isAt(2, .waiting)
+            check("a card with a number that's half written isn't anybody's", first.writeCount > before && sitting.outcomes.prefix(2) == [.givenAway(to: "Bo Chen"), .skipped], "\(first.writeCount - before) \(sitting.state)")
+            sitting.end()
+        } else { check("a batch with numbers begins", false) }
         for key in keys.keys { try? await keys.delete(key.id) }
     }
 }

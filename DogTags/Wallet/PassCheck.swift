@@ -26,7 +26,7 @@ enum PassCheck {
             Task {
                 if checks {
                     await counter.run([("certificates", checkCertificates), ("files", checkFiles), ("keychain", checkKeychain), ("people", checkPeople), ("face", checkFace), ("recipe", checkRecipe),
-                                       ("signing", checkSigning), ("sheet", checkSheet), ("small", checkSmallWindow), ("choosing", checkChoosing), ("adding", checkAdding), ("asking", checkAsking),
+                                       ("signing", checkSigning), ("sheet", checkSheet), ("small", checkSmallWindow), ("choosing", checkChoosing), ("adding", checkAdding), ("asking", checkAsking), ("contents", checkContents),
                                        ("export", checkExport), ("problems", checkProblems), ("refusals", checkRefusals), ("stopping", checkStopping), ("many", checkMany), ("untouched", checkUntouched)],
                                       only: defaults.string(forKey: "DTPassOnly"))
                 }
@@ -222,6 +222,8 @@ enum PassCheck {
         check("a certificate for something else is named", { if case let .notForPasses(name) = other { name.contains("Fixture Developer") } else { false } }(), "\(String(describing: other))")
         check("one without its key is no use", trouble(Fixtures.withoutKey, Fixtures.password) == .noPrivateKey, "\(String(describing: trouble(Fixtures.withoutKey, Fixtures.password)))")
         check("something else isn't a certificate", trouble(Data("hello".utf8), "x") == .unreadable && trouble(Data(), "x") == .unreadable, "\(String(describing: trouble(Data("hello".utf8), "x")))")
+        let two = try? PassCertificateFile.look(in: Fixtures.two, password: Fixtures.password)
+        check("of two in one file, it takes the one that hasn't run out", two?.id == found?.id && two?.trouble() == nil, "\(String(describing: two))")
         // Every way a file can be cut short or damaged.
         var isCaught = true
         for length in stride(from: 1, to: Fixtures.pass.count, by: 61) { if trouble(Fixtures.pass.prefix(length), Fixtures.password) == nil { isCaught = false } }
@@ -316,10 +318,8 @@ enum PassCheck {
         work.cancel()
         check("it stops when it's told to", await caught { _ = try await work.value } is CancellationError)
         // The names of the files.
-        let exporter = PassExporter(run: BadgeRun(design: Self.design(), assets: assets()), records: Self.design().data.records, signer: PassSigner(Signer(certificate().issuer)))
-        check("files are named after people, no two the same", exporter.files == ["Ana Silva.pkpass", "Bo Chen.pkpass", "Ana Silva 2.pkpass"] || exporter.files.isEmpty, "\(exporter.files)")
         let own = BadgeRun(design: Self.design(), assets: assets()), named = PassExporter(run: own, records: own.records(.all), signer: PassSigner(Signer(certificate().issuer)))
-        check("even two with one name", named.files == ["Ana Silva.pkpass", "Bo Chen.pkpass", "Ana Silva 2.pkpass"], "\(named.files)")
+        check("files are named after people, no two the same", named.files == ["Ana Silva.pkpass", "Bo Chen.pkpass", "Ana Silva 2.pkpass"], "\(named.files)")
     }
 
     // MARK: The picture
@@ -394,6 +394,16 @@ enum PassCheck {
         for _ in 0..<100 { model.addEntry() }
         check("there's an end to them", model.pass.entries.count == WalletPassSheetModel.mostEntries)
         check("empty ones aren't kept", model.result.entries.count == count + 2)
+
+        // A line that's empty for one person leaves its room to another, and theirs has none for it.
+        let roomy = WalletPassSheetModel(design: withoutPhotos([["Ana Silva", "", "E-001", "2028-06-30"], ["Bo Chen", "Kitchen", "E-002", "2028-06-30"]]) { pass, _ in
+            pass.entries += [WalletEntry(place: .bottom, label: "Site", words: "North"), WalletEntry(place: .bottom, label: "Floor", words: "Second")]
+        }, shown: nil, assets: assets())
+        await roomy.check()
+        let floor = roomy.pass.entries.last!
+        check("a line that others have no room for says so", roomy.shownPass.layout.left.isEmpty && roomy.problems(of: floor).first?.contains("no room for this on Bo Chen’s pass") == true, "\(roomy.problems(of: floor))")
+        roomy.change(floor.id) { $0.place = .back }
+        check("until it's put where there's room", roomy.problems(of: roomy.entry(floor.id)!).isEmpty)
 
         // The code.
         model.codeKind = nil
