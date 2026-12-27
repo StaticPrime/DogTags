@@ -252,9 +252,15 @@ struct DatabaseQueryCheckTests {
     }
 
     @Test func aLastGoIsNotSent() throws {
-        for end in ["\nGO", "\r\ngo\r\n", ";\n  Go  \n\n", " -- x\nGO", "\nGO -- end", "\nGO/* end */ -- it\n", "\nGO;", ";\nGO ; -- x"] { #expect(try DatabaseQueryCheck.check("SELECT 1" + end, for: .sqlServer) == "SELECT 1") }
+        for end in ["\nGO", "\r\ngo\r\n", ";\n  Go  \n\n", " -- x\nGO", "\nGO -- end", "\nGO/* end */ -- it\n", "\nGO;", ";\nGO ; -- x", "\rGO;\r\u{FEFF}",
+                    "\nGO\nGO", "\nGO;\r\nGO;\r\n", ";\nGO\n-- x\n/* y\n */ GO -- z\n\u{200B}\ngo", "\n\u{FEFF}GO\u{A0}\n\u{2028}GO;;"] {
+            #expect(try DatabaseQueryCheck.check("SELECT 1" + end, for: .sqlServer) == "SELECT 1") }
         #expect(try DatabaseQueryCheck.check("SELECT 1 go", for: .sqlServer) == "SELECT 1 go")
-        #expect(Self.isRefused("GO", .sqlServer))
+        for query in ["GO", "GO\nGO", "SELECT 1\nGO\nSELECT 2\nGO", "SELECT 1;\nGO GO", "SELECT 1;\nGO\n;GO", "SELECT 1;\nGO\nGOING", "SELECT 1;\nGO\nDROP TABLE x\nGO"] { #expect(Self.isRefused(query, .sqlServer), "\(query)") }
+        // However many there are, they're looked at once.
+        #expect(try DatabaseQueryCheck.check("SELECT 1" + String(repeating: "\nGO", count: 300_000), for: .sqlServer) == "SELECT 1")
+        #expect(Self.isRefused("SELECT 1;" + String(repeating: "\nGO", count: 300_000) + "\nx", .sqlServer))
+        _ = try DatabaseQueryCheck.check("SELECT 1" + String(repeating: "\nGO", count: 300_000) + "\nx", for: .sqlServer)
     }
 
     // MARK: SQLite
@@ -278,10 +284,13 @@ struct DatabaseQueryCheckTests {
     @Test func anythingCanBeTyped() throws {
         let pieces = ["SELECT", " ", "1", "a", "(", ")", "'", "\"", "`", "[", "]", ";", "--", "/*", "*/", "/*!", "\n", "\r", "$", "$$", "$a$", "E'", "\\", "\\'", "#", "@", ".", ",", "WITH", " AS ", "UNION", "INTO",
                       "DROP", "GO", "0x", "1e", "£", "é", "\u{A0}", "\u{FEFF}", "👩🏽‍🚀", "N'", "U&\"", "{", "-", "/", "*", "ﬁ", "\u{301}"]
+        // What a script may end with.
+        let ends = ["GO", "go", "\nGO", "\rGO", "\r\nGO\r\n", ";", "\n", "\r", " ", "\t", "\u{FEFF}", "\u{200B}", "\u{A0}", "\u{2028}", "\u{85}", "/* x */", "/*\n*/", "/* GO */", "-- GO\n", "--", "a"]
+        let known = ["SELECT 1 \rGO;\r\u{FEFF}", "SELECT 1\nGO\nGO", "SELECT 1 ((👩🏽‍🚀\nGO;", "SELECT 1\nGO;\nGO;", "SELECT 1\n/* a */GO/* b */;-- c\n\u{FEFF}"]
         var generator = SystemRandomNumberGenerator()
         for round in 0..<6_000 {
-            let start = round.isMultiple(of: 3) ? "" : "SELECT 1 "
-            let query = start + (0..<Int.random(in: 0...14, using: &generator)).map { _ in pieces.randomElement(using: &generator)! }.joined()
+            let start = round.isMultiple(of: 3) ? "" : "SELECT 1 ", parts = round.isMultiple(of: 2) ? pieces : ends
+            let query = round < known.count ? known[round] : start + (0..<Int.random(in: 0...14, using: &generator)).map { _ in parts.randomElement(using: &generator)! }.joined()
             for kind in DatabaseKind.allCases {
                 guard let sent = try? DatabaseQueryCheck.check(query, for: kind) else { continue }
                 #expect((try? DatabaseQueryCheck.check(sent, for: kind)) == sent, "\(kind): \(query.debugDescription)")

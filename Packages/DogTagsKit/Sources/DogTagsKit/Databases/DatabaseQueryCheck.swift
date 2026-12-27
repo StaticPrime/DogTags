@@ -49,6 +49,8 @@ private struct QueryReader {
     private var isEnded = false
     /// Whether nothing but space has come since the start of a line.
     private var isAtLineStart = true
+    /// Where something is that isn't a last GO: none before it is one either, which needn't be looked for again.
+    private var somethingElse = 0
     /// PostgreSQL goes on with an `E'…'` string on the next line, with its escapes.
     private var mayGoOnEscaping = false
 
@@ -116,17 +118,28 @@ private struct QueryReader {
         }
     }
 
-    /// Whether what's left is a line with only "GO" on it, and comments: scripts for SQL Server end with one, which is for the program that sends
-    /// them. With a semicolon after it, the server would take it for a name.
-    private func isLastGo(_ scalar: Unicode.Scalar) throws -> Bool {
-        guard kind == .sqlServer, isAtLineStart, scalar == "g" || scalar == "G", let next = peek(1), next == "o" || next == "O" else { return false }
-        var ahead = index + 2
+    /// Whether what's left are lines with only "GO" on them, and comments: scripts for SQL Server end with one, or several when they were put
+    /// together, which are for the program that sends them. The server would take one for a name, with a semicolon after it as well.
+    private mutating func isLastGo(_ scalar: Unicode.Scalar) throws -> Bool {
+        guard kind == .sqlServer, isAtLineStart, scalar == "g" || scalar == "G", index >= somethingElse else { return false }
+        var ahead = index, isAtStart = true
         while ahead < scalars.count {
-            if Self.isSpace(scalars[ahead]) || scalars[ahead] == ";" {
+            let next = scalars[ahead]
+            if next == "\n" || next == "\r" {
+                ahead += 1
+                isAtStart = true
+            } else if next == ";" {
+                ahead += 1
+                isAtStart = false
+            } else if Self.isSpace(next) {
                 ahead += 1
             } else if let end = try endOfComment(at: ahead) {
                 ahead = end
+            } else if isAtStart, next == "g" || next == "G", ahead + 1 < scalars.count, scalars[ahead + 1] == "o" || scalars[ahead + 1] == "O" {
+                ahead += 2
+                isAtStart = false
             } else {
+                somethingElse = ahead
                 return false
             }
         }
