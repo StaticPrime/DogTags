@@ -193,8 +193,15 @@ extension WalletPassFile {
 
     /// Text without the characters that only machines have a use for, its lines apart as they were.
     static func plain(_ text: String) -> String {
-        let lines = text.trimmed.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
-        return String(String.UnicodeScalarView(lines.unicodeScalars.map { $0 == "\t" ? " " : $0 }.filter { $0 == "\n" || $0.properties.generalCategory != .control }))
+        let scalars = text.replacingOccurrences(of: "\r\n", with: "\n").unicodeScalars.compactMap { scalar -> Unicode.Scalar? in
+            switch scalar {
+            case "\t": " "
+            // The other line breaks, such as the one some databases and spreadsheets have inside a value.
+            case "\n", "\r", "\u{0B}", "\u{0C}", "\u{85}", "\u{2028}", "\u{2029}": "\n"
+            default: scalar.properties.generalCategory == .control ? nil : scalar
+            }
+        }
+        return String(String.UnicodeScalarView(scalars)).trimmed
     }
 
     /// The same on one line, as the front of a pass has it.

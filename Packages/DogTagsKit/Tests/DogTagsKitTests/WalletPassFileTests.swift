@@ -113,6 +113,10 @@ struct WalletPassFileTests {
         let json = try Self.json(pass)
         #expect(json["organizationName"] as? String == "Harbor Museum" && Self.texts(json, "primaryFields") == ["Ana [1mSilva"])
         #expect(Self.texts(json, "backFields") == ["One\nTwo three\n\nFour"])
+        // Line breaks of other kinds don't run words together, and what has nothing else in it is as good as empty.
+        pass.entries = [WalletEntry(place: .main, words: "\u{7} \u{0}"), WalletEntry(place: .main, words: "Pier 3\u{0B}Harbor\u{85}Town"), WalletEntry(place: .back, words: "One\u{0B}Two\u{2028}Three")]
+        let broken = try Self.json(pass)
+        #expect(Self.texts(broken, "primaryFields") == ["Pier 3 Harbor Town"] && Self.texts(broken, "backFields") == ["One\nTwo\nThree"])
     }
 
     @Test func codesSayHowTheyAreWritten() throws {

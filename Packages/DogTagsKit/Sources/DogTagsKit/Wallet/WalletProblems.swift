@@ -56,7 +56,7 @@ extension ProblemFinder {
         var seen = Set<RecordProblem>()
         problems.removeAll { !seen.insert($0).inserted }
 
-        if own.pass.organization.trimmed.isEmpty {
+        if WalletPassFile.oneLine(own.pass.organization).isEmpty {
             add(.noOrganization, "\(title)’s Wallet pass can’t be made: it doesn’t say who gives it out.")
         }
         if own.isTooMuch { add(.tooMuch, "\(title)’s Wallet pass can’t be made: there’s too much on it. Shorten what’s on the back.") }
