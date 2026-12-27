@@ -71,7 +71,8 @@ enum DER {
         if content.count < 0x80 {
             data.append(UInt8(content.count))
         } else {
-            let bytes = withUnsafeBytes(of: UInt32(clamping: content.count).bigEndian) { $0.drop { $0 == 0 } }
+            // Its bytes from the largest, without the empty ones before them.
+            let bytes = [24, 16, 8, 0].map { UInt8(truncatingIfNeeded: content.count >> $0) }.drop { $0 == 0 }
             data.append(0x80 | UInt8(bytes.count))
             data.append(contentsOf: bytes)
         }

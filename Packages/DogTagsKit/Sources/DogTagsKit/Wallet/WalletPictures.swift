@@ -120,11 +120,14 @@ enum WalletPictures {
 
     /// Whether nothing shows through a bitmap.
     private static func isOpaque(_ context: CGContext) -> Bool {
-        guard let data = context.data else { return false }
-        // The alpha is the last of a dot's four bytes.
-        return (0..<context.height).allSatisfy { row in
-            let line = data.advanced(by: row * context.bytesPerRow).assumingMemoryBound(to: UInt8.self)
-            return (0..<context.width).allSatisfy { line[$0 * 4 + 3] == 255 }
+        // The dots are the bitmap's own memory, so it has to last until they've been looked at.
+        withExtendedLifetime(context) {
+            guard let data = context.data else { return false }
+            // The alpha is the last of a dot's four bytes.
+            return (0..<context.height).allSatisfy { row in
+                let line = data.advanced(by: row * context.bytesPerRow).assumingMemoryBound(to: UInt8.self)
+                return (0..<context.width).allSatisfy { line[$0 * 4 + 3] == 255 }
+            }
         }
     }
 
