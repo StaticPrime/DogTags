@@ -59,8 +59,8 @@ public final class WalletCertificate: WalletSigning, @unchecked Sendable {
 
     /// The signature says it was made on `date`, and the certificate has to be good then.
     ///
-    /// It's written out here, and only the last step is Security's: `CMSEncoder` doesn't tell a person who says no from any other failure, always
-    /// takes the time from the clock, and looks for certificates in the Keychain by itself.
+    /// It's written out here, and only the signing itself is Security's: `CMSEncoder` can't be given the date, and doesn't say which of its errors
+    /// means that the person said no, which has to be told from the others.
     public func signature(for manifest: Data, on date: Date) throws -> Data {
         try details.check(on: date)
         let digest = DER.sequence(DER.Name.sha256, DER.null)

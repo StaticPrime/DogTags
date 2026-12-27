@@ -194,10 +194,17 @@ struct WalletCertificateTests {
         #expect(DERItem.first(in: DER.date(Date(timeIntervalSince1970: .infinity)))?.date != nil)
     }
 
+    /// Written as the standard has them, byte for byte, on both sides of where another byte is needed. An optimized build once got these wrong.
     @Test func longItemsKeepTheirLength() throws {
-        for count in [0, 1, 127, 128, 255, 256, 65_535, 65_536] {
-            let item = try #require(DERItem.first(in: DER.bytes(Data(count: count)) + [1, 2, 3]))
-            #expect(item.content.count == count && item.tag == 4)
+        let heads: [(count: Int, head: [UInt8])] = [
+            (0, [0x04, 0x00]), (1, [0x04, 0x01]), (127, [0x04, 0x7F]), (128, [0x04, 0x81, 0x80]), (255, [0x04, 0x81, 0xFF]), (256, [0x04, 0x82, 0x01, 0x00]),
+            (65_535, [0x04, 0x82, 0xFF, 0xFF]), (65_536, [0x04, 0x83, 0x01, 0x00, 0x00]), (16_777_216, [0x04, 0x84, 0x01, 0x00, 0x00, 0x00]),
+        ]
+        for (count, head) in heads {
+            let content = Data(repeating: 0xA5, count: count), written = DER.bytes(content)
+            #expect(written == Data(head) + content, "\(count)")
+            let item = try #require(DERItem.first(in: written + [1, 2, 3]), "\(count)")
+            #expect(item.content == content && item.whole == written && item.tag == 4, "\(count)")
         }
     }
 }
