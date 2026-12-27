@@ -742,6 +742,11 @@ enum PrintCheck {
         check("files already there are asked about", window.attachedSheet != nil && each.existing(in: folder).count == 24)
         if let sheet = window.attachedSheet { window.endSheet(sheet, returnCode: .alertSecondButtonReturn) }
         _ = await wait(5) { window.attachedSheet == nil }
+        // A drop box: files can be put in it, and it doesn't say what's there.
+        try? FileManager.default.setAttributes([.posixPermissions: 0o300], ofItemAtPath: folder.path)
+        let unlisted = each.existing(in: folder).count
+        try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder.path)
+        check("in a folder that can't be looked into too", unlisted == 24, "\(unlisted)")
 
         // Pictures, one of them asked for again after the folder's emptied.
         for file in files() { try? FileManager.default.removeItem(at: folder.appendingPathComponent(file)) }

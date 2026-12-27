@@ -141,7 +141,11 @@ nonisolated struct BadgeExporter: Sendable {
 
     /// The files that would be written over in a folder.
     func existing(in folder: URL) -> [String] {
-        let there = Set((try? FileManager.default.contentsOfDirectory(atPath: folder.path))?.map(Self.key) ?? [])
+        guard let names = try? FileManager.default.contentsOfDirectory(atPath: folder.path) else {
+            // A drop box takes files and doesn't list them, but each can be asked for by its name.
+            return files.map(\.name).filter { FileManager.default.fileExists(atPath: folder.appendingPathComponent($0).path) }
+        }
+        let there = Set(names.map(Self.key))
         return files.map(\.name).filter { there.contains(Self.key($0)) }
     }
 
