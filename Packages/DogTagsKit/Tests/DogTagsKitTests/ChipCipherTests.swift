@@ -52,6 +52,8 @@ import Testing
         let own = ChipCipher.ownBytes(number: Self.bytes("04A1B2C3D4E5F6"), application: 0xF51800)
         #expect(own == Self.bytes("04A1B2C3D4E5F6 0018F5"))
         #expect(try ChipCipher.ownKey(from: Array(0xA0...0xAF), for: own) == Self.bytes("85E36792890CADA8D45B1CDCDC75A304"))
+        // And as libfreefare works it out from the same number and application.
+        #expect(try ChipCipher.ownKey(from: Array(0x10...0x1F), for: own) == Self.bytes("280E2ED0890C856BC9BEEC7758E9FCCD"))
         // Two whole blocks are the most, and there has to be something.
         #expect(try ChipCipher.ownKey(from: nistKey, for: [UInt8](repeating: 7, count: 31)) == Sim.mac([1] + [UInt8](repeating: 7, count: 31), nistKey, from: ChipCipher.zeros))
         for count in [0, 32] { #expect(throws: ChipError.refused(0)) { try ChipCipher.ownKey(from: nistKey, for: [UInt8](repeating: 7, count: count)) } }
@@ -85,6 +87,22 @@ import Testing
         try await card.changeKey(1, from: Self.factory, to: Array(0x10...0x1F), isSignedIn: false)
         try await card.write(Array("Ana Silva".utf8), to: 2, at: 0)
         #expect(try await card.read(0..<9, of: 2, isOpen: false) == Array("Ana Silva".utf8))
+    }
+
+    /// The key it was signed in to with changed, on that same real card, right after. That was published too.
+    @Test func aRealCardsOwnKeyChangeIsRight() throws {
+        let hidden = Self.bytes("E9F85E219496C2B58C1090DC3935FAE9 E840CF61B383D9531946256B1F110C10"), told = Self.bytes("00102030405060708090A0B0B0A09080 10")
+        var chain = DESFireCard.Chain(key: Self.bytes("F44B26F5C05DDD7110772281C4D066E8"))
+        #expect(try chain.hide(told + ChipCipher.sum([0xC4, 0] + told)) == hidden)
+        var card = SimulatedDESFire(number: ChipSamples.number)
+        card.applications[1] = .init(keys: [.new])
+        card.nextRandom = Self.bytes("C05DDD714FD788A6B7B754F3C4D066E8")
+        for (told, answer) in [("905A000003 010000 00", "9100"), ("90AA000001 00 00", "B969FDFE56FD91FC9DE6F6F213B8FD1E 91AF"),
+                               ("90AF000020 36AAD7DF6E436BA08D18613830A70D5A D43E3D3F4A8D47541EEE623A934E4774 00", "800DB680BC146BD121D6578F2D2E2059 9100")] {
+            #expect(card.answer(Self.bytes(told)) == Self.bytes(answer))
+        }
+        #expect(card.answer(Self.bytes("90C4000021 00") + hidden + [0]) == [0x91, 0x00])
+        #expect(card.applications[1]?.keys == [.init(Data(told[..<16]), version: 0x10)])
     }
 
     /// The simulated card says the same as the real one, byte by byte.
