@@ -6,8 +6,12 @@ struct TDSRefusal: Error {
     var message: TDSServerMessage
 }
 
-/// Asks a server to stop, at any moment and from anywhere, but never before a request has gone out or after its answer has ended.
+/// Asks a server to stop, at any moment and from anywhere, but never before a request has gone out or after its answer has ended. A server that
+/// goes on regardless is hung up on, so whoever asks next doesn't wait for it.
 private final class TDSBrake: Sendable {
+    /// How many seconds a server has to stop.
+    static let patience = 10.0
+
     private enum State: Sendable {
         case resting, running, braking, ended
     }
@@ -27,14 +31,20 @@ private final class TDSBrake: Sendable {
     }
 
     func stop() {
-        state.withLock { state in
+        let isAsked = state.withLock { state in
             switch state {
             case .resting: state = .ended
             case .running:
                 state = .braking
                 stream.send(TDSPackets.attention.joined().map { $0 })
+                return true
             case .braking, .ended: break
             }
+            return false
+        }
+        guard isAsked else { return }
+        DispatchQueue.global().asyncAfter(deadline: .now() + Self.patience) { [weak self] in
+            if let self, isStopping { stream.end(.timedOut) }
         }
     }
 
@@ -54,8 +64,6 @@ private final class TDSBrake: Sendable {
 actor TDSConnection {
     /// The longest a server may say nothing, and everything asked for at once may take, in seconds.
     private static let longestSilence = 120.0, longestRequest = 1800.0
-    /// How long a server has to stop when it's asked to.
-    private static let longestStop = 10.0
 
     /// What came of signing in.
     enum Entry: Sendable {
@@ -200,7 +208,7 @@ actor TDSConnection {
                 if !isStopping, brake?.isStopping == true {
                     isStopping = true
                     reader.passesRows = true
-                    end = min(end, .now + .seconds(Self.longestStop))
+                    end = min(end, .now + .seconds(TDSBrake.patience))
                 }
                 let left = ContinuousClock.now.duration(to: end)
                 guard left > .zero else { throw DatabaseError.timedOut }

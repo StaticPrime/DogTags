@@ -292,6 +292,20 @@ struct SQLServerConnectionTests {
         await #expect(throws: DatabaseError.lost) { try await session.rows(of: .query("SELECT 1"), mostRows: nil) }
     }
 
+    /// One that doesn't stop, or is gone, is given ten seconds. Whoever canceled has their answer long before.
+    @Test func aServerThatDoesntStopIsHungUpOn() async throws {
+        let server = try await ScriptedSQLServer { $0.answer = { _ in .deafness } }
+        let session = try await Self.open(server)
+        let reading = Task { try await session.rows(of: .query("SELECT slow"), mostRows: nil) }
+        try await waits(for: "SELECT slow") { !server.queries.isEmpty }
+        let start = ContinuousClock.now
+        reading.cancel()
+        await #expect(throws: CancellationError.self) { try await reading.value }
+        #expect(ContinuousClock.now - start < .seconds(5))
+        #expect(await Self.error { _ = try await session.rows(of: .query("SELECT 1"), mostRows: nil) } == .timedOut)
+        #expect(ContinuousClock.now - start < .seconds(60))
+    }
+
     @Test func closingEndsWhatsGoingOn() async throws {
         let server = try await ScriptedSQLServer { $0.answer = { _ in .deafness } }
         let session = try await Self.open(server)
