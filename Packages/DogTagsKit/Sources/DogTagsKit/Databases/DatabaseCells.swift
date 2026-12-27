@@ -49,13 +49,19 @@ extension TableCell {
     /// A column's yes or no, as spreadsheets' are read.
     static func truth(_ value: Bool) -> TableCell { TableCell(value ? "TRUE" : "FALSE") }
 
-    /// A number as a database writes one, without the zeros a fixed number of places leaves at its end. One that isn't a plain decimal number
-    /// ("NaN", "1e300") stays text.
+    /// A number as a database writes one, without the zeros a fixed number of places leaves at its end, and in full when it's written with an
+    /// exponent ("1e+20"). One that can't be written in full ("NaN", "1e300") stays text, and so does one with zeros in front, which is more
+    /// likely a badge's number than an amount.
     static func number(_ text: String) -> TableCell {
-        let digits = text.first == "-" ? text.dropFirst() : text[...]
-        let parts = digits.split(separator: ".", omittingEmptySubsequences: false)
-        guard (1...2).contains(parts.count), parts.allSatisfy({ !$0.isEmpty && $0.allSatisfy { $0.isASCII && $0.isNumber } }) else { return TableCell(text) }
-        guard parts.count == 2 else { return TableCell(text, kind: .number) }
+        let digits = text.utf8.first == UInt8(ascii: "-") ? text.utf8.dropFirst() : text.utf8[...]
+        let whole = digits.prefix { (0x30...0x39).contains($0) }, rest = digits[whole.endIndex...]
+        let isPlain = !whole.isEmpty && (rest.isEmpty || (rest.count > 1 && rest.first == UInt8(ascii: ".") && rest.dropFirst().allSatisfy { (0x30...0x39).contains($0) }))
+        guard isPlain else {
+            guard digits.count <= 64, digits.contains(where: { $0 | 0x20 == UInt8(ascii: "e") }), let plain = TableNumber.plain(text) else { return TableCell(text) }
+            return TableCell(plain, kind: .number)
+        }
+        guard whole.first != 0x30 || whole.count == 1 else { return TableCell(text) }
+        guard !rest.isEmpty else { return TableCell(text == "-0" ? "0" : text, kind: .number) }
         var short = text[...]
         while short.last == "0" { short.removeLast() }
         if short.last == "." { short.removeLast() }
@@ -63,10 +69,20 @@ extension TableCell {
     }
 
     /// A date, or a date and time ("2026-12-24 14:30"). One at midnight is only a date: it's how most databases without a type for dates keep
-    /// them.
+    /// them. A day no calendar has ("0000-00-00", "2026-02-30") is nothing.
     static func moment(year: Int, month: Int, day: Int, seconds: Int = 0) -> TableCell {
-        guard (1...9999).contains(year), (1...12).contains(month), (1...31).contains(day), (0..<86_400).contains(seconds) else { return .empty }
-        let date = TableDate.text(days: TableDate.days(year: year, month: month, day: day))
+        guard (1...9999).contains(year), (1...12).contains(month), (1...31).contains(day) else { return .empty }
+        let days = TableDate.days(year: year, month: month, day: day)
+        // A day past the end of its month would come out in the next one.
+        guard day <= 28 || TableDate.days(year: month == 12 ? year + 1 : year, month: month % 12 + 1, day: 1) > days else { return .empty }
+        return moment(days: days, seconds: seconds)
+    }
+
+    /// The same, for a day counted from January 1, 1970.
+    static func moment(days: Int, seconds: Int = 0) -> TableCell {
+        // The years 1 to 9999.
+        guard (-719_162...2_932_896).contains(days), (0..<86_400).contains(seconds) else { return .empty }
+        let date = TableDate.text(days: days)
         return seconds == 0 ? TableCell(date, kind: .date) : TableCell("\(date) \(TableDate.clock(seconds: seconds))")
     }
 }
