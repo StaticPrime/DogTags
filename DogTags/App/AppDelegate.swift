@@ -40,6 +40,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         KeysCheck.runIfRequested()
         VerifyCheck.runIfRequested()
         ChipsCheck.runIfRequested()
+        PassCheck.runIfRequested()
         AboutWindowController.showIfRequested()
         AcceptableUseWindowController.showIfRequested()
         #endif
