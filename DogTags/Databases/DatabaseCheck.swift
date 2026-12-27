@@ -12,6 +12,9 @@ import Security
 /// `Tools/database-files.swift`, which has to be running: `-DTDatabaseOutside choose`, and then `-DTDatabaseOutside again` for what's left of
 /// that after DogTags has quit.
 ///
+/// `servers` is the only part that needs real servers: PostgreSQL, MySQL, MariaDB and SQL Server on this Mac, from `Tools/database-servers.swift`,
+/// which has to be running. Without it that part says it wasn't run. `-DTDatabaseServers postgres,mysql` picks some of them.
+///
 /// `-DTDatabaseSnapshots all` pictures every state instead, light and dark, each PNG as base64 after `DTDatabaseSnapshotsData name.png: `.
 ///
 /// Nobody's server, Keychain or preferences are touched.
@@ -32,7 +35,7 @@ enum DatabaseCheck {
                     await counter.run([("form", checkForm), ("kept", checkKept), ("keychain", checkKeychain), ("names", checkNames), ("reader", checkReader),
                                        ("connecting", checkConnecting), ("refusals", checkRefusals), ("choosing", checkChoosing), ("query", checkQuery), ("linking", checkLinking), ("importing", checkImporting),
                                        ("refresh", checkRefresh), ("missing", checkMissing), ("trouble", checkTrouble), ("unlinking", checkUnlinking), ("earlier", checkEarlier),
-                                       ("canceling", checkCanceling), ("closing", checkClosing), ("hostile", checkHostile), ("many", checkMany), ("looks", checkLooks), ("folder", checkFolder), ("file", checkFile), ("outside", checkOutside), ("undoing", checkUndoing), ("hurrying", checkHurrying), ("typing", checkTyping),
+                                       ("canceling", checkCanceling), ("closing", checkClosing), ("hostile", checkHostile), ("many", checkMany), ("looks", checkLooks), ("folder", checkFolder), ("file", checkFile), ("outside", checkOutside), ("undoing", checkUndoing), ("hurrying", checkHurrying), ("typing", checkTyping), ("servers", checkServers),
                                        ("untouched", checkUntouched)],
                                       only: defaults.string(forKey: "DTDatabaseOnly"))
                 }
