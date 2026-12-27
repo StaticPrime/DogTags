@@ -77,7 +77,7 @@ private struct DatabaseConnectionForm: View {
             VStack(alignment: .leading, spacing: 3) {
                 Text(model.title).font(.headline).lineLimit(1).truncationMode(.middle).accessibilityAddTraits(.isHeader)
                 // What went wrong has its place.
-                if model.problem == nil { Text("DogTags only reads from it, and connects only when you ask.").font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
+                if model.problem == nil { Text("DogTags only reads from it, and connects only when you ask. To be sure, sign in as a user who may only read.").font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
             }
             if let problem = model.problem { FieldNote(problem, isProblem: true).lineLimit(5).help(problem).frame(maxWidth: .infinity, alignment: .leading) }
             Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 8, verticalSpacing: 8) {

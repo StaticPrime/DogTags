@@ -12,7 +12,7 @@ extension DatabaseError: LocalizedError {
         case let .unsupported(what): what
         case let .noSuchDatabase(name): "There’s no database called “\(name.shortened(to: 60))” there, or this user can’t open it."
         case let .refused(why): "The database couldn’t do that.\(Self.said(why))"
-        case .notASelect: "Type one SELECT, and nothing else: DogTags only reads from databases."
+        case .notASelect: "Type one SELECT, and nothing else. DogTags only reads from databases, so it turns down functions and hints that do more than that too."
         case .tooLarge: "There’s too much to bring in: DogTags reads up to 200,000 rows and 1,000 columns. Use a query that picks out fewer."
         case .notADatabase: "The file isn’t a SQLite database, or it’s damaged or protected with a password."
         case .lost: "The connection to the database was lost. Try again."
