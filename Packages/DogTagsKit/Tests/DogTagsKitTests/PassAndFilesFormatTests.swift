@@ -34,12 +34,11 @@ struct PassAndFilesFormatTests {
     }
 
     @Test func thePassKeepsItsLogo() throws {
-        let assets = AssetStore(), logo = Data("not really a picture".utf8), id = AssetStore.id(for: logo, fileExtension: "png")
-        var design = BadgeDesign.blank(), store = assets
-        store.files[id] = logo
+        let logo = Data("not really a picture".utf8), id = AssetStore.id(for: logo, fileExtension: "png"), store = AssetStore(files: [id: logo])
+        var design = BadgeDesign.blank()
         design.pass = WalletPass(logo: id)
         #expect(design.assetIDs == [id])
         let contents = try BadgeFile.read(try BadgeFile.write(design, assets: store, includesPreview: false))
-        #expect(contents.design.pass?.logo == id && contents.assets.files[id] == logo && contents.missingAssets.isEmpty)
+        #expect(contents.design.pass?.logo == id && contents.assets[id] == logo && contents.missingAssets.isEmpty)
     }
 }
