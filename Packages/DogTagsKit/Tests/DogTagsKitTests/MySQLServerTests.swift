@@ -189,12 +189,15 @@ import os
 
     // MARK: Reading
 
+    /// Says goodbye however long the tidying up before it takes, on a Mac with much to do.
+    private static let patient = MySQLPatience(closing: 60)
+
     @Test func aSessionOnlyReads() async throws {
-        let server = try await ScriptedMySQL { $0.answer = { _ in Self.people } }, session = try await server.open()
+        let server = try await ScriptedMySQL { $0.answer = { _ in Self.people } }, session = try await server.open(patience: Self.patient)
         _ = try await session.rows(of: .query("SELECT Name, Desk FROM staff;"), mostRows: 10)
         await session.close()
-        let said = server.said
-        #expect(said == ["sign in reader people caching_sha2_password", "query SELECT VERSION(), CONNECTION_ID(), @@hostname, @@port, @@server_id", "query SET NAMES utf8mb4",
+        try await server.waits(for: "quit")
+        #expect(server.said == ["sign in reader people caching_sha2_password", "query SELECT VERSION(), CONNECTION_ID(), @@hostname, @@port, @@server_id", "query SET NAMES utf8mb4",
                          "query SET SESSION TRANSACTION READ ONLY", "query SET SESSION sql_select_limit = 10", "query START TRANSACTION READ ONLY",
                          "prepare SELECT Name, Desk FROM staff", "execute", "forget", "query ROLLBACK", "quit"])
     }
@@ -219,7 +222,7 @@ import os
     }
 
     @Test func whatIsntASelectIsntSent() async throws {
-        let server = try await ScriptedMySQL { $0.answer = { _ in .ok } }, session = try await server.open()
+        let server = try await ScriptedMySQL { $0.answer = { _ in .ok } }, session = try await server.open(patience: Self.patient)
         let before = server.said.count
         for query in ["DELETE FROM staff", "DROP TABLE staff", ""] { #expect(await error { try await session.rows(of: .query(query), mostRows: nil) } == .notASelect) }
         #expect(server.said.count == before)
@@ -227,6 +230,7 @@ import os
         #expect(await error { try await session.rows(of: .query("SELECT something odd"), mostRows: nil) } == .notASelect)
         #expect(!server.said.contains("execute"))
         await session.close()
+        try await server.waits(for: "quit")
         #expect(server.said.suffix(2) == ["query ROLLBACK", "quit"])
     }
 
@@ -241,10 +245,11 @@ import os
                 }
             }
         }
-        let session = try await server.open(), rows = try await session.rows(of: .table(DatabaseTable(schema: nil, name: "badge `holders`", isView: false)), mostRows: nil)
+        let session = try await server.open(patience: Self.patient), rows = try await session.rows(of: .table(DatabaseTable(schema: nil, name: "badge `holders`", isView: false)), mostRows: nil)
         #expect(rows.skippedColumns == ["Photo", "Place"])
         #expect(texts(rows).prefix(2) == [["Name", "Desk"], ["Ana Silva", "Reception"]])
         await session.close()
+        try await server.waits(for: "quit")
         #expect(server.said.filter { $0 == "execute" }.count == 1)
         #expect(server.said.filter { $0 == "forget" }.count == 2)
     }
@@ -373,7 +378,7 @@ import os
         for query in ["SELECT hangs", "SELECT * FROM endless"] {
             let server = try await ScriptedMySQL { $0.answer = { $0.contains("hangs") ? .hangs : $0.contains("endless") ? .endless(Self.staff, Self.row("Ana", "7")) : Self.people } }
             let session = try await server.open(), reading = Task { try await session.rows(of: .query(query), mostRows: nil) }
-            while !server.said.contains("execute") { try await Task.sleep(for: .milliseconds(10)) }
+            try await server.waits(for: "execute")
             reading.cancel()
             await #expect(throws: CancellationError.self) { try await reading.value }
             #expect(texts(try await session.rows(of: .query("SELECT Name, Desk FROM staff"), mostRows: nil)).count == 3)
@@ -395,7 +400,7 @@ import os
             }
             // Whoever cancels doesn't wait for the server, which here would take until tomorrow.
             let session = try await server.open(patience: MySQLPatience(silence: .seconds(86_400), stopping: trouble == 0 ? 1 : 86_400)), reading = Task { try await session.rows(of: .query("SELECT hangs"), mostRows: nil) }
-            while !server.said.contains("execute") { try await Task.sleep(for: .milliseconds(10)) }
+            try await server.waits(for: "execute")
             reading.cancel()
             await #expect(throws: CancellationError.self) { try await reading.value }
             #expect(await error { try await session.rows(of: .query("SELECT Name FROM staff"), mostRows: nil) } == .lost)
@@ -407,7 +412,7 @@ import os
     @Test func cancelingBeforeItsTurnLeavesTheOneThatsRunning() async throws {
         let server = try await ScriptedMySQL { $0.answer = { $0.contains("hangs") ? .hangs : Self.people } }, session = try await server.open()
         let first = Task { try await session.rows(of: .query("SELECT hangs"), mostRows: nil) }
-        while !server.said.contains("execute") { try await Task.sleep(for: .milliseconds(10)) }
+        try await server.waits(for: "execute")
         let second = Task { try await session.rows(of: .query("SELECT second"), mostRows: nil) }, third = Task { try await session.rows(of: .query("SELECT third"), mostRows: nil) }
         try await Task.sleep(for: .milliseconds(50))
         second.cancel()
@@ -430,7 +435,7 @@ import os
     @Test func closingStopsWhatsRunning() async throws {
         let server = try await ScriptedMySQL { $0.answer = { _ in .hangs } }, session = try await server.open()
         let reading = Task { try await session.rows(of: .query("SELECT hangs"), mostRows: nil) }
-        while !server.said.contains("execute") { try await Task.sleep(for: .milliseconds(10)) }
+        try await server.waits(for: "execute")
         await session.close()
         await session.close()
         let result = await reading.result
@@ -442,7 +447,7 @@ import os
     @Test func aServerThatsShutDownIsLost() async throws {
         let server = try await ScriptedMySQL { $0.answer = { $0.contains("hangs") ? .hangs : .refused(1053, "Server shutdown in progress") } }
         let session = try await server.open(), reading = Task { try await session.rows(of: .query("SELECT hangs"), mostRows: nil) }
-        while !server.said.contains("execute") { try await Task.sleep(for: .milliseconds(10)) }
+        try await server.waits(for: "execute")
         server.dropAll()
         await #expect(throws: DatabaseError.lost) { try await reading.value }
         await session.close()

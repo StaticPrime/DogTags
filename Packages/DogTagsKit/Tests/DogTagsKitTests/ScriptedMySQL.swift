@@ -67,6 +67,8 @@ final class ScriptedMySQL: Sendable {
     /// All it has been asked, as "query …", "prepare …", "execute", "quit" and so on, in order.
     var said: [String] { state.withLock { $0.said } }
     fileprivate func note(_ text: String) { state.withLock { $0.said.append(text) } }
+    /// Waits until it has been asked something.
+    func waits(for text: String) async throws { try await DogTagsKitTests.waits(for: text) { said.contains(text) } }
     var signIns: Int { state.withLock { $0.signIns } }
 
     init(_ change: (inout Settings) -> Void = { _ in }) async throws {

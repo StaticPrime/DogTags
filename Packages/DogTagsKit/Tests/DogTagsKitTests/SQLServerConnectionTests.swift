@@ -278,9 +278,10 @@ struct SQLServerConnectionTests {
         let server = try await ScriptedSQLServer { $0.answer = { $0 == "SELECT 1" ? .tokens(TDSWords.names(["Ada"])) : .silence } }
         let session = try await Self.open(server)
         let reading = Task { try await session.rows(of: .query("SELECT slow"), mostRows: nil) }
-        // One that waits behind it, and never gets to ask.
+        try await waits(for: "SELECT slow") { server.queries.contains("SELECT slow") }
+        // One that waits behind it, and never gets to ask. It's begun once the other has its turn: of two tasks, either may come first.
         let waiting = Task { try await session.rows(of: .query("SELECT later"), mostRows: nil) }
-        while !server.queries.contains("SELECT slow") { try await Task.sleep(for: .milliseconds(5)) }
+        try await Task.sleep(for: .milliseconds(20))
         waiting.cancel()
         reading.cancel()
         await #expect(throws: CancellationError.self) { try await waiting.value }
@@ -295,7 +296,7 @@ struct SQLServerConnectionTests {
         let server = try await ScriptedSQLServer { $0.answer = { _ in .deafness } }
         let session = try await Self.open(server)
         let reading = Task { try await session.rows(of: .query("SELECT slow"), mostRows: nil) }
-        while server.queries.isEmpty { try await Task.sleep(for: .milliseconds(5)) }
+        try await waits(for: "SELECT slow") { !server.queries.isEmpty }
         await session.close()
         await #expect(throws: DatabaseError.lost) { try await reading.value }
     }

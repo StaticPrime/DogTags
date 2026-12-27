@@ -28,7 +28,7 @@ import Testing
             var problem: DatabaseError?
             do { await (try await Databases.open(address, password: "correct horse", timeout: 5)).close() } catch { problem = error as? DatabaseError }
             #expect(problem != nil, "\(kind) let in")
-            while server.noted.isEmpty { try await Task.sleep(for: .milliseconds(5)) }
+            try await DogTagsKitTests.waits(for: "what DogTags says first") { !server.noted.isEmpty }
             let heard = server.noted.joined()
             for secret in ["ananas", "correct horse", "dogcmp"] {
                 for bytes in [Array(secret.utf8), TDSText.utf16(secret), TDSText.utf16(secret).map { ($0 << 4 | $0 >> 4) ^ 0xA5 }] {

@@ -159,7 +159,7 @@ import Testing
         }
         if ending != .gone {
             // It may have heard enough already.
-            while said.noted.isEmpty { try await Task.sleep(for: .milliseconds(5)) }
+            try await waits(for: "the server to have said its part, \(what)") { !said.noted.isEmpty }
             try await Task.sleep(for: .milliseconds(10))
             if ending == .closed, let session = lines.session { await session.close() } else { talking.cancel() }
         }
