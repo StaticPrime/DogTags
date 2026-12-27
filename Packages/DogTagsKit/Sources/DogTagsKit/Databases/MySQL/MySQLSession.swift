@@ -8,8 +8,8 @@ import os
 final class MySQLSession: DatabaseSession {
     private struct State: Sendable {
         var isClosed = false
-        /// `fail` answers whoever's waiting for it, unless they've been answered.
-        var running: (stop: MySQLStop, end: MySQLOnce<Void>, fail: @Sendable () -> Void)?
+        /// `fail` answers whoever's waiting for it, and says whether anybody still was.
+        var running: (stop: MySQLStop, end: MySQLOnce<Void>, fail: @Sendable () -> Bool)?
     }
 
     private let state = OSAllocatedUnfairLock(initialState: State())
@@ -129,9 +129,8 @@ final class MySQLSession: DatabaseSession {
             return (state.isClosed, state.running)
         }
         if let running {
-            // Before it's stopped: what has come so far isn't all there is.
-            running.fail()
-            running.stop.ask()
+            // Before it's stopped: what has come so far isn't all there is. Once it's been answered, there's only the tidying up to wait for.
+            if running.fail() { running.stop.ask() }
             let end = MySQLOnce<Void>()
             running.end.then { end.give(()) }
             let timer = Task { [patience] in

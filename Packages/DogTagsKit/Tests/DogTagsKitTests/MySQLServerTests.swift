@@ -199,6 +199,25 @@ import os
                          "prepare SELECT Name, Desk FROM staff", "execute", "forget", "query ROLLBACK", "quit"])
     }
 
+    /// What's been read needs no stopping, for which the server would be signed in to once more.
+    @Test func closingRightAfterReadingIsAllThereIs() async throws {
+        try await withThrowingTaskGroup(of: Void.self) { group in
+            for _ in 0..<16 {
+                group.addTask {
+                    for _ in 0..<50 {
+                        let server = try await ScriptedMySQL { $0.answer = { _ in Self.people } }, session = try await server.open()
+                        _ = try await session.rows(of: .query("SELECT Name, Desk FROM staff"), mostRows: 10)
+                        await session.close()
+                        // Whoever signs in for it does so a little later.
+                        try await Task.sleep(for: .milliseconds(20))
+                        #expect(server.said.filter { $0.hasPrefix("sign in") }.count == 1)
+                    }
+                }
+            }
+            try await group.waitForAll()
+        }
+    }
+
     @Test func whatIsntASelectIsntSent() async throws {
         let server = try await ScriptedMySQL { $0.answer = { _ in .ok } }, session = try await server.open()
         let before = server.said.count
