@@ -191,11 +191,12 @@ import Testing
     }
 
     @Test func nobodyThere() async throws {
-        let server = try await PostgresStandIn { _, _ in }, address = server.address()
-        server.stop()
-        try await Task.sleep(for: .milliseconds(100))
-        let problem = await Self.problem { try await PostgresSession.open(address, password: "", timeout: 30) }
-        guard case .cantReach = problem else { Issue.record("\(String(describing: problem))"); return }
+        // Many times over: what comes first of what macOS says about it isn't always the same.
+        let address = DatabaseAddress(kind: .postgreSQL, host: "127.0.0.1", port: 1, user: "ana", security: .none)
+        await withTaskGroup(of: DatabaseError?.self) { group in
+            for _ in 0..<300 { group.addTask { await Self.problem { try await PostgresSession.open(address, password: "", timeout: 30) } } }
+            for await problem in group { #expect(problem == .cantReach("Connection refused")) }
+        }
         for (host, port) in [("", 5432), ("  ", 5432), ("127.0.0.1", 0), ("127.0.0.1", -1), ("127.0.0.1", 70_000)] {
             guard case .cantReach = await Self.problem({ try await PostgresSession.open(DatabaseAddress(kind: .postgreSQL, host: host, port: port), password: "", timeout: 30) }) else { Issue.record("reached"); continue }
         }

@@ -56,7 +56,6 @@ final class ScriptedMySQL: Sendable {
     let settings: Settings
     let port: Int
     private let listener: NWListener
-    private let hasEnded = MySQLOnce<Void>()
     private let box: Box
     private struct State: Sendable {
         var said: [String] = []
@@ -83,12 +82,10 @@ final class ScriptedMySQL: Sendable {
         let listener = try NWListener(using: parameters)
         self.listener = listener
         let ready = MySQLOnce<Int?>()
-        listener.stateUpdateHandler = { [hasEnded] state in
+        listener.stateUpdateHandler = { state in
             switch state {
             case .ready: ready.give(listener.port.map { Int($0.rawValue) })
-            case .failed, .cancelled:
-                ready.give(nil)
-                hasEnded.give(())
+            case .failed, .cancelled: ready.give(nil)
             default: break
             }
         }
@@ -108,12 +105,6 @@ final class ScriptedMySQL: Sendable {
     func stop() {
         listener.cancel()
         for session in state.withLock({ Array($0.sessions.values) }) { session.end() }
-    }
-
-    /// Stops, and comes back once nobody's answering any more.
-    func stopListening() async {
-        stop()
-        await hasEnded.value()
     }
 
     /// Ends every connection, as a server that's being shut down does.
