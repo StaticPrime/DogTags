@@ -22,7 +22,9 @@ nonisolated enum PassCertificateFile {
     static func look(in file: Data, password: String) throws -> PassCertificate {
         guard file.count <= largest else { throw PassCertificateError.tooLarge }
         let certificates = try certificates(in: file, password: password)
-        if let certificate = certificates.lazy.compactMap(certificate(from:)).first { return certificate }
+        // Last year's can be in it too, and macOS gives them in no order. It's the one that's good now, and of those the one that's good longest.
+        let forPasses = certificates.compactMap(certificate(from:)), good = forPasses.filter { $0.trouble() == nil }
+        if let certificate = (good.isEmpty ? forPasses : good).max(by: { $0.goodUntil < $1.goodUntil }) { return certificate }
         throw PassCertificateError.notForPasses(certificates.first.flatMap { SecCertificateCopySubjectSummary($0) as String? } ?? "")
     }
 

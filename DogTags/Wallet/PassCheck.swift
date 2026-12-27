@@ -222,6 +222,8 @@ enum PassCheck {
         check("a certificate for something else is named", { if case let .notForPasses(name) = other { name.contains("Fixture Developer") } else { false } }(), "\(String(describing: other))")
         check("one without its key is no use", trouble(Fixtures.withoutKey, Fixtures.password) == .noPrivateKey, "\(String(describing: trouble(Fixtures.withoutKey, Fixtures.password)))")
         check("something else isn't a certificate", trouble(Data("hello".utf8), "x") == .unreadable && trouble(Data(), "x") == .unreadable, "\(String(describing: trouble(Data("hello".utf8), "x")))")
+        let two = try? PassCertificateFile.look(in: Fixtures.two, password: Fixtures.password)
+        check("of two in one file, it takes the one that hasn't run out", two?.id == found?.id && two?.trouble() == nil, "\(String(describing: two))")
         // Every way a file can be cut short or damaged.
         var isCaught = true
         for length in stride(from: 1, to: Fixtures.pass.count, by: 61) { if trouble(Fixtures.pass.prefix(length), Fixtures.password) == nil { isCaught = false } }
