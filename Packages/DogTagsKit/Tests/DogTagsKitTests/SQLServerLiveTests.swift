@@ -236,6 +236,15 @@ struct SQLServerLiveTests {
         await connection.close()
     }
 
+    /// One that takes many packets arrives whole.
+    @Test(arguments: [1_000, 5_000, 260_000]) func longQueries(count: Int) async throws {
+        for security in [DatabaseSecurity.unchecked, .none] {
+            let session = try await Self.open(security), note = String(repeating: "🐶", count: count)
+            #expect(try await session.rows(of: .query("SELECT LEN(N'\(note)') AS a"), mostRows: nil).table.rows.last?.first?.text == "\(2 * count)")
+            await session.close()
+        }
+    }
+
     /// Whatever character the server lets another statement follow, the check knows that a word ends there: a word that starts one is refused after it.
     @Test(arguments: ["SELECT 1 AS a", "SELECT 1, ", "SELECT 1", "SELECT 'a'", "SELECT 1 AS [a]"]) func whereAnotherStatementCanStart(first: String) async throws {
         let ends = try await Self.query("""
