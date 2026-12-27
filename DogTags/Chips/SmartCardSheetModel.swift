@@ -259,6 +259,17 @@ final class SmartCardSheetModel {
         return [file.masterKey, file.writeKey, file.readKey].compactMap { missing($0, .file) }.filter { seen.insert($0.id).inserted }
     }
 
+    /// Whether a file's keys are others than the badge had for it as the sheet opened, which cards that are written already can have.
+    func changesKeys(of file: ChipFile) -> Bool {
+        guard let before = original?.files.first(where: { $0.id == file.id }), !file.words.isEmpty else { return false }
+        func keys(_ file: ChipFile) -> [ChipFile.Key?] { [file.masterKey, file.writeKey, file.readKey] }
+        // Without all of its keys no card can have been written.
+        guard !keys(before).contains(.factory) else { return false }
+        // A key can have been given another name since.
+        func ids(_ file: ChipFile) -> [UUID?] { keys(file).map { if case let .kept(id, _) = $0 { id } else { nil } } }
+        return ids(before) != ids(file) || before.hasOwnKeys != file.hasOwnKeys
+    }
+
     /// What one of a file's keys is called; nil means anybody may.
     func name(ofFileKey key: ChipFile.Key?) -> String {
         switch key {

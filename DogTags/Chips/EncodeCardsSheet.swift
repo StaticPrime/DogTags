@@ -150,7 +150,7 @@ private struct EncodeSetUp: View {
         if model.recipe.messages.contains(where: { !$0.words.isBlank }) {
             FieldNote("A blank \(ChipKind.ultralight.title) card is set up for messages the first time, for good. Everything else on a card can be written over.")
         }
-        if model.recipe.writesFiles { FieldNote(ChipWords.untriedFiles) }
+        if model.recipe.writesFiles { FieldNote("\(ChipWords.untriedFiles) \(ChipWords.privately)") }
         if let field = model.numberField, model.alreadyNumbered > 0 {
             let count = model.alreadyNumbered
             FieldNote("\(count.formatted()) of them already \(count == 1 ? "has" : "have") something in “\(field.name)”. The number of the card you put down takes its place.")

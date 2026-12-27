@@ -171,6 +171,15 @@ extension ChipsCheck {
         check("there's an end to them, each its own", model.files.count == SmartCardSheetModel.mostFiles && model.files.allSatisfy { ChipFile.files.contains($0.file) })
         model.changeFile(second) { $0.words = "  " }
         check("the badge keeps only those with something in them", model.result?.files.map(\.id) == [first])
+        // Other keys than cards can have already.
+        let used = SmartCardSheetModel(design: design, shown: nil, keys: keys), sole = used.files[0].id
+        check("nothing's said of keys that stay", !used.changesKeys(of: used.files[0]) && !model.changesKeys(of: model.files[0]))
+        used.changeFile(sole) { $0.readKey = kept.writeKey }
+        check("another key is only for new cards, which is known", used.changesKeys(of: used.files[0]))
+        used.changeFile(sole) { $0.readKey = .kept(SectorKeys.kept(in: design.chip!)[2].id, name: "Another Name") }
+        check("another name isn't another key", !used.changesKeys(of: used.files[0]))
+        used.changeFile(sole) { $0.hasOwnKeys = true }
+        check("each card's own keys are others", used.changesKeys(of: used.files[0]))
         let away = SmartCardSheetModel(design: design, shown: nil, keys: SectorKeys(store: MemorySectorKeyStore()))
         await away.keys.load()
         check("a Mac without the keys names all three", away.missingKeys(of: away.files[0]).map(\.name) == ["Doors: Own", "Doors: Write", "Doors: Read"] && away.problems(ofFile: away.files[0]).count == 3, "\(away.problems(ofFile: away.files[0]))")
@@ -193,6 +202,8 @@ extension ChipsCheck {
         triangles.last?.press()
         check("Add File adds one", all(await press("Add File", in: sheet), await wait(until: { fields(in: sheet).count == 3 })), ControlDriver.outline(of: sheet.contentView))
         check("it says to keep the keys, and that nobody has tried it", await wait(until: { let words = ControlDriver.words(in: sheet.contentView); return words.contains("DogTags can’t get a lost key back") && words.contains("Nobody has tried DogTags with a real MIFARE DESFire card yet") }),
+              ControlDriver.words(in: sheet.contentView))
+        check("and what the card's own key and the radio let others do", await wait(until: { let words = ControlDriver.words(in: sheet.contentView); return words.contains("anybody with a card writer can erase them") && words.contains("somewhere private") }),
               ControlDriver.words(in: sheet.contentView))
         // Two are side by side, so they're told apart by which is on the left.
         let left = fields(in: sheet).prefix(2).sorted { $0.convert($0.bounds, to: nil).minX < $1.convert($1.bounds, to: nil).minX }

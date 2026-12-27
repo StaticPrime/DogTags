@@ -193,6 +193,8 @@ struct SmartCardSheet: View {
                 if model.mixesFiles { FieldNote(ChipError.filesAndOthers.localizedDescription, isProblem: true) }
                 if !model.files.isEmpty {
                     FieldNote("Keep all of these keys written down somewhere safe. Without the one that changes an application, nobody can ever change it, and only whoever has the card’s own key can take it off. DogTags can’t get a lost key back, and neither can anybody else.")
+                    FieldNote("DogTags leaves the card’s own key as it came. Most new cards have one everybody knows, so anybody with a card writer can erase them, though not read or change what your keys protect.")
+                    FieldNote("\(ChipWords.privately) With “Give each card keys of its own”, that gives away one card and no others.")
                     FieldNote(ChipWords.untriedFiles)
                 }
             }
@@ -319,14 +321,19 @@ private struct ChipFileRow: View {
                 key("Reads the file", "Key that reads file \(number)", file.readKey, "The one your doors need", offersAnybody: true) { file, key in file.readKey = key }
             }
             Toggle("Give each card keys of its own", isOn: Binding(get: { file.hasOwnKeys }, set: { new in model.changeFile(id) { $0.hasOwnKeys = new } }))
-                .help("Works out other keys for each card, from these and the card’s number. Somebody who gets the keys out of one card can’t open the rest")
-            if file.hasOwnKeys {
-                FieldNote("Your doors have to work out each card’s keys the same way: AN10922 with AES-128, from the card’s number and then the application’s, whose last byte comes first.")
+                .help("Works out other keys for each card, from these and the card’s number")
+            if !file.hasOwnKeys {
+                FieldNote("Then the keys of one card, if somebody gets hold of them, open no other. Choose it for a new door system, if that can work out each card’s keys.")
+            } else {
+                FieldNote("The keys of one card, if somebody gets hold of them, open no other. Your doors have to work out each card’s keys the same way: AN10922 with AES-128, from the card’s number and then the application’s, whose last byte comes first.")
             }
             if !file.words.isEmpty {
                 let words = model.example(ofFile: id), count = words.utf8.count
                 ChipExample(name: model.personName, words: words)
                 FieldNote("\(count == 1 ? "1 byte" : "\(count.formatted()) bytes"), in a file of \(ChipFile.size(for: count).formatted()) with zeros after them.\(model.doorWords(for: file).map { " \($0)" } ?? "")")
+            }
+            if model.changesKeys(of: file) {
+                FieldNote("Cards that are written already keep the keys they have, and DogTags can’t give them new ones. The keys chosen now are for new cards.")
             }
             ForEach(model.problems(ofFile: file), id: \.self) { ChipProblem(words: $0, missing: model.missingKeys(of: file), keys: model.keys, window: window) }
         }

@@ -12,6 +12,8 @@ nonisolated enum ChipWords {
         return name.isEmpty ? "Card Reader" : name.count > 60 ? name.prefix(59) + "…" : name
     }
 
+    /// What anybody close by could do as new cards get their keys, before a stack of them does.
+    static let privately = "Set up new cards somewhere private. They get their first keys by radio, and a receiver close by could pick those up."
     /// What has to be known before a stack of cards is written.
     static let untriedFiles = "Nobody has tried DogTags with a real MIFARE DESFire card yet, so begin with one you can spare, and try it on your doors."
 

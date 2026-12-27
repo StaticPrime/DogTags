@@ -54,7 +54,7 @@ extension ChipError: LocalizedError {
         switch kind {
         case .classic1K, .classic4K: "This is a \(kind.title) card, which has no messages for phones. Use an NTAG or MIFARE Ultralight card."
         case .ntag213, .ntag215, .ntag216, .ultralight: "This card (\(kind.title)) has no sectors. Use a MIFARE Classic card."
-        case .desfire: "This is a MIFARE DESFire card, which has no messages for phones or sectors. Use the kind of card the badge is set up for."
+        case .desfire: "This is a MIFARE DESFire card, and DogTags only writes files on those, not messages for phones or sectors. Use the kind of card the badge is set up for."
         case let .other(name):
             "DogTags can read this card’s number, but can’t write to it\(name.map { " (\($0))" } ?? ""). Use an NTAG, MIFARE Ultralight or MIFARE Classic card."
         }
