@@ -248,7 +248,7 @@ struct AddCertificateSheet: View {
                     PhotoProblemText(message: trouble)
                 } else {
                     Text(model.certificates.isTemporary ? "It’s kept until DogTags quits, with its private key."
-                         : "Adding it puts the certificate and its private key in your login Keychain. They stay there until you take them out with Keychain Access. DogTags never deletes them, and never puts them in a badge.")
+                         : "Adding it puts everything in the file in your login Keychain: this certificate with its private key, and any others there are. They stay there until you take them out with Keychain Access. DogTags never deletes them, and never puts them in a badge.")
                         .fixedSize(horizontal: false, vertical: true)
                 }
             } else {

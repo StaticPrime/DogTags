@@ -295,6 +295,17 @@ extension PassCheck {
         check("no file is no trouble", await wait(until: { asked == before + 1 }) && sheet.attachedSheet == nil)
         enter(sheet)
         check("the new one signs from now on", await wait(until: { chosen == known }) && certificates.chosen == known)
+        // What's said where it's the Keychain.
+        let (lasting, lastingStore, _) = Self.certificates([], chosen: nil, isTemporary: false)
+        lastingStore.setFile(Data("one".utf8), password: "", known, Signer(known.issuer))
+        picked = file
+        let adds = Task { await PassCertificateSheets(certificates: lasting, panels: panels).add(on: window) }
+        if await wait(until: { fields(in: window.attachedSheet).count == 1 }), let adding = window.attachedSheet {
+            enter(adding)
+            check("everything in the file goes in the Keychain, and it says so", await wait(until: { Self.words(in: adding).contains("puts everything in the file in your login Keychain") }), Self.words(in: adding))
+            escape(adding)
+        } else { check("the sheet for a file's password opens over a window", false) }
+        check("canceled, nothing's added", await adds.value == nil && (try? lastingStore.certificates())?.isEmpty == true)
         let model = AddCertificateModel(certificates: certificates, file: Data("one".utf8), name: "x")
         model.password = "open sesame"
         await model.look()
