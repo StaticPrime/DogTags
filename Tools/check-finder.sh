@@ -259,7 +259,9 @@ for name, what in [("Thumbnails", "icon"), ("Preview", "space")]:
     for badge in slow:
         size, took, memory, _ = answers.get(badge, ("nothing", 0, 0, "-"))
         check(f"{badge}, {what}: answered in time", size not in ("late", "nothing") and took < 8_000 and memory < 600, f"{size}, {took} ms, {memory} MB")
-    check(f"a good one after those, {what}", ended == 0 and answers.get("plain", ("none",))[0] not in ("none", "late"))
+    # What drawing keeps is thrown away after each, so it's drawn from nothing again.
+    size, _, _, color = answers.get("plain", ("nothing", 0, 0, "-"))
+    check(f"a good one after those, {what}", ended == 0 and size == ("512x323" if what == "icon" else "1728x1137") and close(color, "2050C0"), size)
 
 print(f"check-finder: {checks} checks, " + (f"{failures} FAILED" if failures else "passed"))
 sys.exit(1 if failures else 0)

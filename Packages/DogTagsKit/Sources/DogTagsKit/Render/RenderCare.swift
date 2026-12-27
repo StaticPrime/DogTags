@@ -16,30 +16,32 @@ final class RenderCare: @unchecked Sendable {
     private let memory: Memory?
     /// For a program that makes many pictures at once: held by the one that draws, so that what drawing keeps is only ever one file's.
     private let turn: NSLock?
+    private let letGo: @Sendable () -> Void
     private let lock = NSLock()
     private var hasGivenUp = false
 
     /// - Parameters:
     ///   - seconds: How long it may go on from now. Time the Mac sleeps doesn't count.
-    ///   - memory: For a program that does nothing but this. Everything the program uses counts, so it's nil for any other.
+    ///   - memory: For a program that does nothing but this. Everything the program uses counts, and what every drawing in it has kept goes,
+    ///     so it's nil for any other.
     ///   - turn: See `inTurn`.
-    init(seconds: Double, memory: Memory? = nil, turn: NSLock? = nil) {
+    ///   - letGo: Lets go of what drawing keeps.
+    init(seconds: Double, memory: Memory? = nil, turn: NSLock? = nil, letGo: @escaping @Sendable () -> Void = RenderCaches.empty) {
         end = DispatchTime.now().uptimeNanoseconds &+ UInt64(min(max(seconds, 0), 3600) * 1e9)
         self.memory = memory
         self.turn = turn
+        self.letGo = letGo
     }
 
-    /// Draws once nobody else does, and lets go of what drawing kept; nil when its time is up first, or its drawing was cut short.
+    /// Draws once nobody else does, and with a limit to memory, lets go of what drawing kept; nil when its time is up first, or its drawing was cut short.
     func inTurn<Drawn>(_ draw: () -> Drawn?) -> Drawn? {
         if let turn {
             let now = DispatchTime.now().uptimeNanoseconds
             guard turn.lock(before: Date(timeIntervalSinceNow: end > now ? Double(end - now) / 1e9 : 0)) else { return nil }
         }
         defer {
-            if let turn {
-                RenderCaches.empty()
-                turn.unlock()
-            }
+            if memory != nil { letGo() }
+            turn?.unlock()
         }
         guard !isOver, let drawn = draw(), !isOver else { return nil }
         return drawn
@@ -51,7 +53,7 @@ final class RenderCare: @unchecked Sendable {
             if hasGivenUp { return true }
             if DispatchTime.now().uptimeNanoseconds >= end { hasGivenUp = true }
             if let memory, !hasGivenUp, Self.memoryUsed > memory.tidiesAt {
-                RenderCaches.empty()
+                letGo()
                 if Self.memoryUsed > memory.givesUpAt { hasGivenUp = true }
             }
             return hasGivenUp
@@ -69,7 +71,7 @@ final class RenderCare: @unchecked Sendable {
     }
 }
 
-/// Everything drawing keeps between one time and the next.
+/// Everything drawing keeps between one time and the next, for the whole program.
 enum RenderCaches {
     /// Lets go of all of it. What's drawn next is made again.
     static func empty() {

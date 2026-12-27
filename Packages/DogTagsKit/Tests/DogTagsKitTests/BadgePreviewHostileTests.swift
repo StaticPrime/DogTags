@@ -254,11 +254,26 @@ struct BadgePreviewHostileTests {
 
     // MARK: Memory
 
-    @Test func lettingGoOfWhatsKeptChangesNothing() throws {
-        let design = BadgeTemplates.all.first { $0.id == "secure-staff" }?.design ?? BadgePreviewTests.card()
-        let before = CardRenderer.pngData(of: .front, in: design, assets: AssetStore(), dpi: 150, options: .screen)
-        RenderCaches.empty()
-        #expect(CardRenderer.pngData(of: .front, in: design, assets: AssetStore(), dpi: 150, options: .screen) == before)
+    /// What's kept is everyone's who draws in the program, so only one that does nothing else lets go of it. These tests share theirs, so here
+    /// it's only counted.
+    @Test func onlyAProgramOfItsOwnLetsGoOfWhatsKept() {
+        let turn = NSLock()
+        func care(_ memory: RenderCare.Memory?, _ gone: Flag) -> RenderCare { RenderCare(seconds: 100, memory: memory, turn: turn) { gone.raise() } }
+        let shared = Flag(), own = Flag(), tight = Flag(), full = Flag()
+        #expect(care(nil, shared).inTurn { 1 } == 1)
+        #expect(shared.raised == 0)
+        #expect(care(.init(tidiesAt: .max, givesUpAt: .max), own).inTurn { own.raised } == 0)
+        #expect(own.raised == 1)
+        // Past the first limit it goes on without what was kept, and past the second it gives up.
+        #expect(care(.init(tidiesAt: 0, givesUpAt: .max), tight).inTurn { tight.raised } == 1)
+        #expect(care(.init(tidiesAt: 0, givesUpAt: 0), full).inTurn { 1 } == nil)
+        #expect(full.raised >= 1)
+        // The next one gets its turn, but doesn't wait for it past its time.
+        #expect(turn.try())
+        #expect(RenderCare(seconds: 0.05, turn: turn).inTurn { 1 } == nil)
+        turn.unlock()
+        #expect(turn.try())
+        turn.unlock()
     }
 
     @Test func storedPicturesAreReadWhereTheyLie() throws {
