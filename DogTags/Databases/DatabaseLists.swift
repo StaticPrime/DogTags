@@ -149,9 +149,14 @@ struct RowsPreview: NSViewRepresentable {
             table.addTableColumn(column)
         }
         table.reloadData()
-        // Under the headings, not behind them.
-        if !rows.isEmpty { table.scrollRowToVisible(0) }
-        if !columns.isEmpty { table.scrollColumnToVisible(0) }
+        // To the very top and left, where the first row is under the headings and not behind them. (Once the headings have their height, too.)
+        func scrollToStart() {
+            let clip = scroll.contentView
+            clip.scroll(to: clip.constrainBoundsRect(NSRect(origin: NSPoint(x: -10_000, y: -10_000), size: clip.bounds.size)).origin)
+            scroll.reflectScrolledClipView(clip)
+        }
+        scrollToStart()
+        Task { scrollToStart() }
     }
 
     final class Coordinator: NSObject, NSTableViewDataSource, NSTableViewDelegate {
@@ -174,6 +179,23 @@ struct RowsPreview: NSViewRepresentable {
             text.stringValue = rows[row].indices.contains(place) ? rows[row][place] : ""
             text.toolTip = text.stringValue
             return text
+        }
+    }
+}
+
+extension NSView {
+    /// Gives the keyboard to a control that has just taken another's place in a sheet: it may not be in the window yet, and the one that goes away
+    /// leaves the keyboard to the window as it goes. Anything the person puts it in meanwhile keeps it.
+    func takeKeyboardOnceShown() {
+        Task { [weak self] in
+            var hasTaken = false
+            for _ in 0..<12 {
+                try? await Task.sleep(for: .milliseconds(40))
+                guard let self else { return }
+                guard let window = self.window else { continue }
+                if hasTaken, window.firstResponder !== window { continue }
+                hasTaken = window.makeFirstResponder(self) || hasTaken
+            }
         }
     }
 }
@@ -227,7 +249,7 @@ struct QueryEditor: NSViewRepresentable {
         if view.string != text { view.string = text }
         guard context.coordinator.turn != turn else { return }
         context.coordinator.turn = turn
-        if turn != 0 { view.takeKeyboard() }
+        if turn != 0 { view.takeKeyboardOnceShown() }
     }
 
     final class Coordinator: NSObject, NSTextViewDelegate {

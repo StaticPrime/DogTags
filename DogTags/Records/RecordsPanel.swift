@@ -154,7 +154,7 @@ struct RecordSearchField: NSViewRepresentable {
         if field.stringValue != text { field.stringValue = text }
         guard context.coordinator.turn != turn else { return }
         context.coordinator.turn = turn
-        if turn != 0 { field.takeKeyboard() }
+        if turn != 0 { field.takeKeyboardOnceShown() }
     }
 
     final class Coordinator: NSObject, NSSearchFieldDelegate {

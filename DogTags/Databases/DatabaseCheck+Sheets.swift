@@ -146,6 +146,10 @@ extension DatabaseCheck {
         await wait(3) { firstRows(in: sheet)?.numberOfRows == 3 }
         let rows = firstRows(in: sheet)
         check("its first rows show", rows?.numberOfRows == 3 && rows?.tableColumns.map(\.title) == ["Full Name", "Level", "ID Number"], "\(rows?.tableColumns.map(\.title) ?? [])")
+        check("the first is under the headings, not behind them", await wait(2) {
+            guard let rows, let headings = rows.headerView else { return false }
+            return rows.convert(rows.rect(ofRow: 0), to: nil).maxY <= headings.convert(headings.bounds, to: nil).minY + 0.5
+        }, "\(rows.map { $0.convert($0.rect(ofRow: 0), to: nil) } ?? .zero) \(rows?.headerView.map { $0.convert($0.bounds, to: nil) } ?? .zero)")
         check("a value is what it is", (rows?.view(atColumn: 0, row: 1, makeIfNecessary: true) as? NSTextField)?.stringValue == "Bo Chen")
         check("columns with pictures are said to be left out", words(in: sheet).contains("“photo” is left out: it holds pictures"), words(in: sheet))
         check("it can't be changed or chosen from", rows?.selectedRowIndexes.isEmpty == true && rows.map { $0.delegate?.tableView?($0, shouldSelectRow: 0) } == .some(false))
@@ -306,7 +310,7 @@ extension DatabaseCheck {
             return await clear(bench)
         }
         model.select(model.shownItems.first { $0.name == "visitors" })
-        check("a badge stays linked unless it's told not to", model.staysLinked && isOnScreen("Keep the badge linked", in: sheet))
+        check("a badge stays linked unless it's told not to", await wait(3) { isOnScreen("Keep the badge linked", in: sheet) } && model.staysLinked)
         await press("Keep the badge linked", in: sheet)
         check("which can be turned off", await wait(3) { !model.staysLinked } && words(in: sheet).contains("The records are brought in once."), words(in: sheet))
         await press("Continue", in: sheet)

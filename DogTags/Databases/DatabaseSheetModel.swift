@@ -54,14 +54,15 @@ final class DatabaseSheetModel {
         self.connections = connections
         self.known = known
         let start = connection.flatMap(connections.connection)
-        if case let .refreshing(source, why) = purpose {
-            problem = why
+        if case let .refreshing(source, _) = purpose {
             kind = source.database ?? .postgreSQL
             port = kind.usualPort.map(String.init) ?? ""
         }
         if case let .query(text)? = known { (choice, query) = (.query, text) }
         if let start { use(start) } else if case .linking = purpose, let last = connections.connections.first { use(last) }
         focus = (place ?? (chosen?.password == .asked ? .password : .host), 0)
+        // Last: choosing a kind or a connection clears what was wrong with the one before.
+        if case let .refreshing(_, why) = purpose { problem = why }
         self.asksForFolder = asksForFolder
     }
 

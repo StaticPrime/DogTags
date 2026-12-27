@@ -395,8 +395,10 @@ extension DatabaseCheck {
         check("what's typed stays", model.host == "db.example.com" && bench.sheet === sheet)
         if let menu = ControlDriver.control("Connection", in: sheet.contentView) { _ = await ControlDriver.choose(["members"], from: menu) }
         await wait(3) { model.chosen?.id == second.id }
-        if let menu = ControlDriver.control("Connection", in: sheet.contentView) { _ = await ControlDriver.choose(["New Connection"], from: menu) }
-        check("a new one starts empty", await wait(3) { model.chosen == nil && model.host.isEmpty && model.security == .checked && model.port == "3306" }, "\(model.host) \(model.port)")
+        try? await Task.sleep(for: .milliseconds(300))
+        var offered: [String]?
+        if let menu = ControlDriver.control("Connection", in: sheet.contentView) { offered = await ControlDriver.choose(["New Connection"], from: menu) }
+        check("a new one starts empty", await wait(3) { model.chosen == nil && model.host.isEmpty && model.security == .checked && model.port == "3306" }, "\(model.host) \(model.port) \(offered ?? [])")
         escape(in: sheet)
         await wait(5) { bench.sheet == nil }
         await clear(bench)
@@ -503,7 +505,7 @@ extension DatabaseCheck {
             check("it connects", false)
             return await clear(bench)
         }
-        check("names that are anything are listed", model.shownItems.count == 4 && table(in: sheet)?.numberOfRows == 4 && model.shownItems.allSatisfy { $0.name.count <= 201 && !$0.name.contains("\n") && !$0.name.unicodeScalars.contains("\u{202E}") })
+        check("names that are anything are listed", await wait(3) { table(in: sheet)?.numberOfRows == 4 } && model.shownItems.count == 4 && model.shownItems.allSatisfy { $0.name.count <= 201 && !$0.name.contains("\n") && !$0.name.unicodeScalars.contains("\u{202E}") })
         let list = table(in: sheet)
         check("one with no name can still be told", (0..<4).allSatisfy { !((list?.view(atColumn: 0, row: $0, makeIfNecessary: true) as? NSTableCellView)?.textField?.accessibilityLabel() ?? "").trimmingCharacters(in: .whitespaces).isEmpty })
         model.select(model.shownItems[2])
@@ -593,7 +595,7 @@ extension DatabaseCheck {
         // More than anybody goes through.
         database.change { $0.tables = (0..<DatabaseSheetModel.mostTables + 500).map { DatabaseTable(name: "t\($0)") } }
         if let (again, model) = await connect(bench) {
-            check("beyond 20,000 it says so", model.shownItems.count == DatabaseSheetModel.mostTables && words(in: again).contains("Only the first 20,000 are listed."))
+            check("beyond 20,000 it says so", await wait(5) { words(in: again).contains("Only the first 20,000 are listed.") } && model.shownItems.count == DatabaseSheetModel.mostTables, words(in: again))
             escape(in: again)
             await wait(5) { bench.sheet == nil }
         }
