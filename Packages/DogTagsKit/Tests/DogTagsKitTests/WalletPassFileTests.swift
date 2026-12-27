@@ -203,7 +203,7 @@ struct WalletPassFileTests {
     @Test func thereIsAlwaysAnIcon() throws {
         for pass in [S.pass, WalletPass(organization: "漢字", background: .clear), WalletPass(organization: "…"), WalletPass(organization: "ﬃ", logo: AssetID(rawValue: "gone.png"))] {
             let (files, _) = try S.open(try Self.file(pass, for: S.ana))
-            #expect(Self.size(files["icon.png"]) == [29, 29] && Self.size(files["icon@2x.png"]) == [58, 58] && Self.size(files["icon@3x.png"]) == [87, 87])
+            #expect(Self.size(files["icon.png"]) == [38, 38] && Self.size(files["icon@2x.png"]) == [76, 76] && Self.size(files["icon@3x.png"]) == [114, 114])
             #expect(files["logo.png"] == nil && files["thumbnail.png"] == nil)
         }
         #expect(WalletPictures.letter(for: WalletPass(organization: "Museum", title: "“élan”")) == "É" && WalletPictures.letter(for: WalletPass(organization: "7 Harbors")) == "7")
@@ -214,7 +214,7 @@ struct WalletPassFileTests {
         var assets = AssetStore(), pass = S.pass
         pass.logo = assets.add(S.picture(width: width, height: height), fileExtension: "png")
         let files = try S.open(try Self.file(pass, assets: assets)).files
-        #expect(Self.size(files["logo.png"]) == size && files["logo@3x.png"] != nil && Self.size(files["icon.png"]) == [29, 29])
+        #expect(Self.size(files["logo.png"]) == size && files["logo@3x.png"] != nil && Self.size(files["icon.png"]) == [38, 38])
     }
 
     /// Photos are shown from two thirds as wide as they're tall to half as wide again, in 90 points.
