@@ -28,6 +28,7 @@ import DogTagsKit
     func dtInsertGradient(_ sender: Any?)
     /// The item's `representedObject` is a `Symbology` raw value.
     func dtInsertBarcode(_ sender: Any?)
+    func dtInsertContactCard(_ sender: Any?)
     /// The item's `representedObject` is a `PlaceholderKind` raw value.
     func dtInsertPlaceholder(_ sender: Any?)
     /// The item's `representedObject` is a field's id, as a string.
@@ -294,6 +295,8 @@ enum MenuBuilder {
             barcode.representedObject = symbology.rawValue
             barcodes.addItem(barcode)
         }
+        barcodes.addItem(.separator())
+        barcodes.addItem(item("Contact Card for Phones", #selector(BadgeCommands.dtInsertContactCard(_:))))
         menu.addItem(submenu(barcodes))
         menu.addItem(.separator())
         for kind in PlaceholderKind.allCases {

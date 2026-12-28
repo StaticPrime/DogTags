@@ -20,7 +20,7 @@ extension BarcodeContent {
     /// The barcode with a record's values in it. The reader is one for machines.
     func merged(by reader: RecordReader) -> BarcodeContent {
         var barcode = self
-        barcode.value = reader.merge(value)
+        barcode.value = contact?.merged(by: reader) ?? reader.merge(value)
         // "" for someone without a day, or when the field is gone, so the code can't be mistaken for one that never expires.
         if let expires = signing?.expires { barcode.signing?.expiry = reader.index.index(of: expires).flatMap(reader.day)?.stored ?? "" }
         return barcode

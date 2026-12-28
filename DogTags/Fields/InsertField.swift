@@ -42,6 +42,8 @@ struct InsertFieldMenu: View {
     let choices: [InsertFieldChoice]
     /// Whether it ends with Edit Fields…, which it can't in the Edit Fields sheet itself.
     var offersEditing = true
+    /// What the text is, where there are several beside one another: the menu is then only a small sign.
+    var beside: String?
     let insert: (String) -> Void
 
     var body: some View {
@@ -63,9 +65,14 @@ struct InsertFieldMenu: View {
                 Button("Edit Fields…") { NSApp.sendAction(#selector(BadgeCommands.dtEditFields(_:)), to: nil, from: nil) }
             }
         } label: {
-            Text("Insert Field")
+            if let beside {
+                Image(systemName: "text.badge.plus").accessibilityLabel("Insert Field in \(beside)")
+            } else {
+                Text("Insert Field")
+            }
         }
         .menuStyle(.button)
+        .menuIndicator(beside == nil ? .automatic : .hidden)
         .controlSize(.small)
         .fixedSize()
         .help("Put a field in the text. Each badge shows its own person’s.")

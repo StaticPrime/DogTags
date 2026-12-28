@@ -23,7 +23,7 @@ enum CanvasLayerDescription {
             let shine: String? = if case let .iridescent(shine) = shape.fill, shape.kind != .line { words(for: shine) } else { nil }
             return Description(role: .image, roleDescription: shape.kind == .line ? "line" : "shape", label: label, value: shine)
         case let .barcode(barcode):
-            return Description(role: .image, roleDescription: "\(barcode.symbology.title) barcode", label: label, value: barcode.value)
+            return Description(role: .image, roleDescription: "\(barcode.symbology.title) barcode", label: label, value: barcode.contact.map { "Contact card for \($0[.name])" } ?? barcode.value)
         case let .placeholder(placeholder):
             return Description(role: .image, roleDescription: "\(placeholder.kind.title.lowercased()) placeholder", label: label, value: words(for: placeholder.look))
         case let .pattern(pattern):

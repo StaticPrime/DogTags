@@ -11,15 +11,20 @@ struct InspectorBarcodeSection: View {
     let units: LengthUnit
 
     var body: some View {
-        let target = target
+        let target = target, isContact = barcodes.allSatisfy { $0.contact != nil }
         Section("Barcode") {
             InspectorPopUp(title: "Type", value: target.shared { $0.barcode?.symbology }, choices: Symbology.allCases, label: \.title) { symbology in
                 InspectorBarcodes.setSymbology(symbology, of: target)
             }
+            if !isContact, barcodes.contains(where: \.symbology.isTwoDimensional) { holding }
             // In one row, so that with nothing wrong there's no empty one.
             VStack(alignment: .leading, spacing: 0) {
-                InspectorTextField(title: "Value", value: target.shared { $0.barcode?.value }, isMultiline: true, fields: fields) { value in
-                    target.edit("Change Barcode Value") { $0.barcode?.value = value }
+                if isContact {
+                    holding
+                } else {
+                    InspectorTextField(title: "Value", value: target.shared { $0.barcode?.value }, isMultiline: true, fields: fields) { value in
+                        target.edit("Change Barcode Value") { $0.barcode?.value = value }
+                    }
                 }
                 if target.isSingle, let id = target.ids.first {
                     InspectorBarcodeStatus(controller: target.controller, id: id, units: units)
@@ -60,10 +65,19 @@ struct InspectorBarcodeSection: View {
             }
             .help("Keeps the clear space scanners need round the bars inside the layer. Without it, leave that space on the card.")
         }
-        // Only the square kinds have room for a signature. One that was changed to another kind can still be set not to be signed.
-        if barcodes.contains(where: { $0.symbology.canBeSigned || $0.signing != nil }) {
+        if isContact { InspectorContactSection(target: target, fields: fields, units: units) }
+        // Only the square kinds have room for a signature. One that was changed to another kind can still be set not to be signed. Phones can't read
+        // a signed contact card.
+        if barcodes.contains(where: { ($0.symbology.canBeSigned && $0.contact == nil) || $0.signing != nil }) {
             InspectorSigningSection(target: target, fields: fields, units: units)
         }
+    }
+
+    private var holding: some View {
+        let target = target
+        return InspectorPopUp(title: "Holds", value: target.shared { layer in layer.barcode.flatMap { $0.symbology.isTwoDimensional ? BarcodeHolding($0) : nil } },
+                              choices: BarcodeHolding.allCases, label: \.title) { InspectorBarcodes.setHolding($0, of: target) }
+            .help("A phone that scans a contact card offers to save the person’s name, phone number and whatever else is on it.")
     }
 }
 
@@ -159,7 +173,7 @@ struct InspectorSigningSection: View {
         let controller = target.controller, data = controller.data
         guard let barcode = target.current.first?.barcode, barcode.signing != nil else { return nil }
         let person = controller.shownRecord ?? data.records.first ?? data.exampleRecord()
-        return InspectorBarcodeNotes.signedSize(of: data.barcode(barcode, for: person), units: units)
+        return InspectorBarcodeNotes.leastSize(of: data.barcode(barcode, for: person), units: units)
     }
 }
 
@@ -221,6 +235,24 @@ struct InspectorBarcodeStatus: View {
 }
 
 enum InspectorBarcodes {
+    /// Makes barcodes hold a contact card, with what the badge knows of people in it, or a number again. The kinds that can't hold a card stay as they are.
+    static func setHolding(_ holding: BarcodeHolding, of target: InspectorTarget) {
+        let design = target.controller.design, card = ContactCard.suggestion(for: design)
+        target.edit(holding == .contact ? "Hold a Contact Card" : "Hold Text") { layer in
+            guard var barcode = layer.barcode, barcode.symbology.isTwoDimensional, BarcodeHolding(barcode) != holding else { return }
+            switch holding {
+            case .contact:
+                barcode.contact = card
+                barcode.signing = nil
+                if layer.name == barcode.symbology.title { layer.name = holding.title }
+            case .text:
+                barcode.value = design.data.usualBarcodeValue(for: barcode.symbology)
+                if layer.name == BarcodeHolding.contact.title { layer.name = barcode.symbology.title }
+            }
+            layer.barcode = barcode
+        }
+    }
+
     /// Signs the barcodes that have room for it. Ones that weren't signed yet expire on the badge's own expiry date, if it has one.
     static func sign(with key: SigningKey, _ target: InspectorTarget) {
         let expires = target.controller.data.usualExpiryField
@@ -242,6 +274,15 @@ enum InspectorBarcodes {
     }
 }
 
+/// What a square barcode is for: some text, for whatever scans it, or a person's contact details, for a phone.
+nonisolated enum BarcodeHolding: CaseIterable, Sendable {
+    case text, contact
+
+    init(_ barcode: BarcodeContent) { self = barcode.contact == nil ? .text : .contact }
+
+    var title: String { self == .text ? "Text or a Number" : "Contact Card" }
+}
+
 /// What's said about a barcode in the inspector.
 enum InspectorBarcodeNotes {
     /// Everything wrong with a barcode, in plain words; empty when nothing is. `report` is about every record, once it's known.
@@ -250,10 +291,15 @@ enum InspectorBarcodeNotes {
         // Words in braces that name no field are encoded as they stand, which is hardly what's wanted.
         let strangers = FieldTokens.tokens(in: barcode.value).map(\.name).filter { data.field(named: $0) == nil }
         if let name = strangers.first { notes.append("There’s no field called “\(name)”, so the barcode holds its name.") }
+        let contact = barcode.contact
+        if let contact {
+            if barcode.signing != nil { notes.append("Phones can’t read a contact card that’s signed. Under Signature, choose None.") }
+            if contact[.name].isEmpty, contact[.company].isEmpty { notes.append("Fill in a name or a company, or phones may not offer to save it.") }
+        }
         func check(_ barcode: BarcodeContent, _ who: String?) {
             do {
                 let fineness = try barcode.fineness(in: size, dotsPerInch: BarcodeFineness.usualResolution)
-                if fineness.isTooFine { notes.append(fineNote(fineness.moduleWidth, who: who, is2D: barcode.symbology.isTwoDimensional, units: units)) }
+                if fineness.isTooFine { notes.append(fineNote(fineness.moduleWidth, who: who, of: barcode, units: units)) }
             } catch {
                 notes.append(who.map { "\($0): \(error.localizedDescription)" } ?? error.localizedDescription)
             }
@@ -275,7 +321,7 @@ enum InspectorBarcodeNotes {
                 + (notes.count > before ? "" : " \(first.title): \(first.reason)"))
         }
         if report.fine > 0, let finest = report.finest, notes.count == before {
-            notes.append(fineNote(finest.module, who: report.fine == 1 ? finest.title : "\(report.fine.formatted()) of \(total) records", is2D: barcode.symbology.isTwoDimensional, units: units))
+            notes.append(fineNote(finest.module, who: report.fine == 1 ? finest.title : "\(report.fine.formatted()) of \(total) records", of: barcode, units: units))
         }
         return notes
     }
@@ -286,14 +332,14 @@ enum InspectorBarcodeNotes {
         return keys.trouble(signing.key).map { "It can’t be signed, so it’s left off the badge. \($0.error.localizedDescription)" }
     }
 
-    /// How large a signed code has to print for scanners to read it; nil when it can't be made. The code is one person's.
-    static func signedSize(of barcode: BarcodeContent, units: LengthUnit) -> String? {
+    /// How large a signed code or a contact card has to print for scanners to read it; nil when it can't be made. The code is one person's.
+    static func leastSize(of barcode: BarcodeContent, units: LengthUnit) -> String? {
         let room = 1000.0
         guard let module = try? barcode.moduleWidth(for: barcode.value, in: CGSize(width: room, height: room)), module > 0 else { return nil }
         // Up to the next half millimeter.
         let side = (room * BarcodeContent.finestModule / module * 2).rounded(.up) / 2
         let shown = InspectorNumbers.format(units.value(fromMillimeters: side), decimals: units == .millimeters ? 1 : 2)
-        return "Signed, it has to print at least \(shown) \(units.symbol) \(barcode.symbology == .pdf417 ? "wide" : "across") to scan well."
+        return "\(barcode.signing == nil ? "It" : "Signed, it") has to print at least \(shown) \(units.symbol) \(barcode.symbology == .pdf417 ? "wide" : "across") to scan well."
     }
 
     /// Why nobody's barcode can be signed; nil when it isn't to be, or some can.
@@ -313,13 +359,13 @@ enum InspectorBarcodeNotes {
         }
     }
 
-    private static func fineNote(_ module: Double, who: String?, is2D: Bool, units: LengthUnit) -> String {
+    private static func fineNote(_ module: Double, who: String?, of barcode: BarcodeContent, units: LengthUnit) -> String {
         func length(_ millimeters: Double) -> String {
             "\(InspectorNumbers.format(units.value(fromMillimeters: millimeters), decimals: units == .millimeters ? 2 : 3)) \(units.symbol)"
         }
-        let what = is2D ? "Its squares would print" : "Its narrowest bars would print"
+        let what = barcode.symbology.isTwoDimensional ? "Its squares would print" : "Its narrowest bars would print"
         return "\(what) \(length(module)) wide\(who.map { " for \($0)" } ?? ""), too fine to scan from most card printers. "
-            + "Make the barcode larger, or its value shorter."
+            + "Make the barcode larger, or \(barcode.contact == nil ? "its value shorter" : "leave something out of the contact card")."
     }
 }
 

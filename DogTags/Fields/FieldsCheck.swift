@@ -41,7 +41,7 @@ enum FieldsCheck {
     }
 
     private static func run() async {
-        let sections: [(String, () async -> Void)] = [("inserting", checkInserting), ("typing", checkTyping), ("sheet", checkSheet), ("fields' settings", checkModel),
+        let sections: [(String, () async -> Void)] = [("inserting", checkInserting), ("contact card", checkContact), ("typing", checkTyping), ("sheet", checkSheet), ("fields' settings", checkModel),
                                                       ("visitors", checkVisitors), ("the card", checkCard), ("conditions", checkConditions),
                                                       ("the sheet's controls", checkControls), ("text", checkText), ("many", checkMany)]
         let only = UserDefaults.standard.string(forKey: "DTFieldsOnly")
@@ -557,6 +557,19 @@ enum FieldsCheck {
                     snapshot(window, name: "\(title)-end-\(suffix)")
                     bench.end()
                 }
+            }
+            if wants("contact") {
+                let bench = Bench(contactDesign()), window = bench.window.window!
+                window.setContentSize(NSSize(width: 1000, height: 1080))
+                bench.window.dtInsertContactCard(nil)
+                bench.controller.showRecord(bench.controller.data.records[0].id)
+                if let id = bench.controller.singleSelectedLayer?.id { bench.controller.editLayers([id], "Notes") { $0.barcode?.contact?[.notes] = "In an emergency call the front desk." } }
+                try? await Task.sleep(for: .milliseconds(1_200))
+                let scrolls = InspectorDebugOptions.scrollViews(in: bench.window.inspectorItem.viewController.view)
+                scrolls.max { $0.frame.height < $1.frame.height }?.contentView.scroll(to: CGPoint(x: 0, y: 420))
+                try? await Task.sleep(for: .milliseconds(400))
+                snapshot(window, name: "contact-\(suffix)")
+                bench.end()
             }
             if wants("empty") {
                 let empty = Bench(BadgeDesign.blank()), sheet = FieldsSheet.present(on: empty.window.window!, model: FieldsSheetModel(design: empty.design, person: nil)) { _ in }

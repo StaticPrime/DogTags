@@ -35,7 +35,8 @@ extension BarcodeContent {
     /// What a design that isn't merged shows in place of a value with fields in it. A signed one says it's a sample: a number could be
     /// somebody's, and anyone with a picture of the design would have a genuine code for it.
     func standInValue(with keyring: SigningKeyring) throws -> String {
-        guard signing != nil else { return BarcodeEncoder.sample(for: symbology) }
+        // As fine as people's own come out, which is a good deal finer than a number's.
+        guard signing != nil else { return contact?.standIn ?? BarcodeEncoder.sample(for: symbology) }
         var barcode = self
         barcode.value = "Sample"
         barcode.signing?.expiry = nil

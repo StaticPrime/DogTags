@@ -11,6 +11,8 @@ extension BadgeWindowController {
             return window?.attachedSheet == nil
         case #selector(BadgeCommands.dtInsertBarcode(_:)):
             return window?.attachedSheet == nil && commandsValue(of: item).flatMap(Symbology.init(rawValue:)) != nil
+        case #selector(BadgeCommands.dtInsertContactCard(_:)):
+            return window?.attachedSheet == nil
         case #selector(BadgeCommands.dtInsertPlaceholder(_:)):
             return window?.attachedSheet == nil && commandsValue(of: item).flatMap(PlaceholderKind.init(rawValue:)) != nil
         case #selector(BadgeCommands.dtInsertField(_:)):
@@ -50,14 +52,23 @@ extension BadgeWindowController {
     @objc func dtInsertBarcode(_ sender: Any?) {
         guard let symbology = commandsValue(of: sender).flatMap(Symbology.init(rawValue:)) else { return }
         commandsFinishTyping()
+        dataLayersInsert(BarcodeContent(symbology: symbology, value: controller.data.usualBarcodeValue(for: symbology)), called: symbology.title)
+    }
+
+    /// A QR code of each person's contact details, for phones, with what the badge's fields have of them.
+    @objc func dtInsertContactCard(_ sender: Any?) {
+        commandsFinishTyping()
+        dataLayersInsert(BarcodeContent(value: ContactCard.suggestion(for: controller.design).text), called: BarcodeHolding.contact.title)
+    }
+
+    private func dataLayersInsert(_ barcode: BarcodeContent, called name: String) {
         let design = controller.design, data = design.data
-        let barcode = BarcodeContent(symbology: symbology, value: data.usualBarcodeValue(for: symbology))
         // Sized for the person shown, or the first.
         let person = controller.shownRecord ?? data.records.first ?? data.exampleRecord()
         let safe = design.bounds.insetBy(dx: design.margins.safe, dy: design.margins.safe).size
-        let size = barcode.usualSize(for: data.barcodeValue(barcode.value, for: person), within: CGSize(width: max(safe.width, 5), height: max(safe.height, 5)))
+        let size = barcode.usualSize(for: data.barcode(barcode, for: person).value, within: CGSize(width: max(safe.width, 5), height: max(safe.height, 5)))
         // On the black panel, card printers print bars sharp.
-        controller.insert([dataLayersCentered(symbology.title, .barcode(barcode), size: size, channel: .resinBlack)], actionName: "Insert \(symbology.title)")
+        controller.insert([dataLayersCentered(name, .barcode(barcode), size: size, channel: .resinBlack)], actionName: "Insert \(name)")
     }
 
     /// A place for each person's photo or signature. It shows the badge's picture field of that kind; without one, a field is

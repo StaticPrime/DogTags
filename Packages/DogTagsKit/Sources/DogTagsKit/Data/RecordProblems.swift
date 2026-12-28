@@ -229,7 +229,7 @@ struct ProblemFinder {
             if let dotsPerInch {
                 let size = CGSize(width: layer.placement.width, height: layer.placement.height)
                 if barcode.fineness(of: symbol, in: size, dotsPerInch: dotsPerInch, scale: scale).isTooFine {
-                    add(.barcodeTooFine, "\(title)’s \(barcode.symbology.title) would print too fine to scan. Make it larger, or its value shorter.",
+                    add(.barcodeTooFine, "\(title)’s \(barcode.symbology.title) would print too fine to scan. Make it larger, or \(barcode.contact == nil ? "its value shorter" : "leave something out of the contact card").",
                         layer, side)
                 }
             }
@@ -237,8 +237,14 @@ struct ProblemFinder {
                 add(.barcodeTooLight, "\(title)’s \(barcode.symbology.title) may not scan: it has to be clearly darker than what’s behind it.",
                     layer, side)
             }
-            // It scans, but as "E-" for everyone without a number.
-            checkTokens(in: barcode.value, includingEmpty: true, of: layer, on: side)
+            if let contact = barcode.contact {
+                // Whatever else somebody doesn't have is just not on their card.
+                checkTokens(in: contact[.name], includingEmpty: true, of: layer, on: side)
+                checkTokens(in: contact.textBesidesName, includingEmpty: false, of: layer, on: side)
+            } else {
+                // It scans, but as "E-" for everyone without a number.
+                checkTokens(in: barcode.value, includingEmpty: true, of: layer, on: side)
+            }
         } catch {
             checkTokens(in: barcode.value, includingEmpty: false, of: layer, on: side)
             let error = error as? BarcodeError ?? .unsupportedCharacters(own.value.shortened(to: 40), barcode.symbology)

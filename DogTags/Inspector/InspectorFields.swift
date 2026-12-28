@@ -131,6 +131,8 @@ struct InspectorTextField: View {
     var allowsEmpty = true
     /// The badge's fields, for text that can name them; nil for text that can't.
     var fields: [DataField]?
+    /// Whether that menu is a small one beside the text, for a list of them.
+    var hasMenuBeside = false
     let commit: @MainActor (String) -> Void
 
     @State private var text = ""
@@ -142,9 +144,16 @@ struct InspectorTextField: View {
 
     var body: some View {
         if let fields {
-            VStack(alignment: .leading, spacing: 6) {
-                textField
-                InsertFieldMenu(choices: InsertFieldChoice.choices(for: fields), insert: insert)
+            let layout = hasMenuBeside ? AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 6)) : AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
+            layout {
+                if hasMenuBeside {
+                    // One under another, the texts begin at the same place.
+                    Text(title).frame(width: 62, alignment: .leading).accessibilityHidden(true)
+                    textField.labelsHidden().multilineTextAlignment(.leading)
+                } else {
+                    textField
+                }
+                InsertFieldMenu(choices: InsertFieldChoice.choices(for: fields), beside: hasMenuBeside ? title : nil, insert: insert)
                     // Layers with different texts have no one place for it.
                     .disabled(value == nil && pending == nil)
             }

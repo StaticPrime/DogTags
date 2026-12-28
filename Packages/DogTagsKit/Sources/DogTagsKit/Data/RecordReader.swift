@@ -174,8 +174,8 @@ final class RecordReader {
     }
 
     /// `text` with each token that names a field replaced by its value. The values aren't looked at for tokens. In a link, one that's what
-    /// something is said to be ("?name=…") stays whole, whatever is in it.
-    func merge(_ text: String, isLink: Bool = false) -> String {
+    /// something is said to be ("?name=…") stays whole, whatever is in it. `written` is how text that has its own way of writing takes a value.
+    func merge(_ text: String, isLink: Bool = false, written: ((String) -> String)? = nil) -> String {
         let tokens = FieldTokens.tokens(in: text)
         guard !tokens.isEmpty else { return text }
         var result = "", position = text.startIndex, room = Self.longestMerge, place = ChipLinks.Place()
@@ -188,6 +188,7 @@ final class RecordReader {
             // On the card, a token with no format of its own takes its field's.
             var value = display(field, format: token.format ?? (purpose == .people ? index.fields[field].format : nil))
             if isLink { if place.isInValue { value = ChipLinks.value(value) } else { place.pass(value) } }
+            if let written { value = written(value) }
             if value.utf8.count <= room {
                 result += value
                 room -= value.utf8.count

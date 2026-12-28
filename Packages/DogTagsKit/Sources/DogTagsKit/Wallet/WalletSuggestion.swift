@@ -40,7 +40,9 @@ extension WalletPass {
         }
         // A ghost image is a smaller copy of the photo.
         pass.photoField = photos.max { $0.area < $1.area }?.layer.placeholder?.field
-        pass.code = layers.lazy.compactMap(\.layer.barcode).filter { !$0.value.trimmed.isEmpty }.compactMap(code).first
+        // The one that says who they are comes before their contact card.
+        let codes = layers.compactMap(\.layer.barcode).filter { !$0.value.trimmed.isEmpty }
+        pass.code = (codes.filter { $0.contact == nil } + codes.filter { $0.contact != nil }).lazy.compactMap(code).first
         pass.logo = logo(from: layers, card: design.size)
         (pass.background, pass.ink, pass.labelInk) = colors(of: design, layers: layers)
         return pass
