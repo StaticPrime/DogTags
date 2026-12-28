@@ -7,13 +7,21 @@ struct PassPicture: View {
     let face: PassFace
     let logo: CGImage?
     let photo: CGImage?
-    var showsBack = false
+    /// What fills the front of one with the card on it, once it's drawn.
+    var artwork: CGImage?
+    var side = PassSide.front
 
     /// A phone's own measurements, which everything's drawn in before it's made to fit.
     static let size = CGSize(width: 320, height: 440)
 
     var body: some View {
-        Group { if showsBack { back } else { front } }
+        Group {
+            switch side {
+            case .back: back
+            case .front: if let card = face.card { poster(card) } else { front }
+            case .older: front
+            }
+        }
             .frame(width: Self.size.width, height: Self.size.height)
             .clipShape(RoundedRectangle(cornerRadius: 12))
             .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(.primary.opacity(0.15)) }
@@ -56,6 +64,56 @@ struct PassPicture: View {
         .background(face.background.swiftUIColor)
     }
 
+    // MARK: The front with the card on it
+
+    /// Where Wallet begins the band along the bottom, and how far the code hangs over its edge, in the picture's own measurements.
+    private static let band = 330.0, overhang = 10.0
+
+    private func poster(_ card: PassFace.Card) -> some View {
+        ZStack(alignment: .top) {
+            face.background.swiftUIColor
+            if let artwork {
+                // It's as tall as the pass, and what's too wide is cut off at both sides.
+                Image(decorative: artwork, scale: 1).resizable().interpolation(.high).aspectRatio(contentMode: .fill).frame(width: Self.size.width, height: Self.size.height)
+            }
+            HStack(alignment: .center, spacing: 8) {
+                if !face.title.isEmpty { Text(face.title).font(.system(size: 15.5, weight: .semibold)).foregroundStyle(face.labelInk.swiftUIColor).lineLimit(1).frame(maxWidth: 109, alignment: .leading) }
+                Spacer(minLength: 0)
+                if let corner = card.corner {
+                    VStack(alignment: .trailing, spacing: 0) {
+                        if !corner.label.isEmpty { Text(corner.label.localizedUppercase).font(.system(size: 13, weight: .bold)).foregroundStyle(face.labelInk.swiftUIColor) }
+                        Text(corner.words).font(.system(size: 13, design: .monospaced))
+                    }
+                    .lineLimit(1)
+                }
+            }
+            .frame(height: 44)
+            .padding(.horizontal, 12)
+            HStack(alignment: .top, spacing: 10) {
+                ForEach(card.lines) { one in
+                    let isLast = one.id == card.lines.last?.id && card.lines.count > 1
+                    bandLine(one, alignment: isLast ? .trailing : .leading).frame(maxWidth: .infinity, alignment: isLast ? .trailing : .leading)
+                }
+            }
+            .padding(EdgeInsets(top: Self.band + 30, leading: 12, bottom: 0, trailing: 12))
+            if let code = face.code {
+                PassCodePicture(code: code, symbol: face.symbol).scaleEffect(0.9, anchor: .bottom).frame(height: Self.band + Self.overhang, alignment: .bottom)
+            }
+        }
+        .foregroundStyle(face.ink.swiftUIColor)
+        .frame(width: Self.size.width, height: Self.size.height, alignment: .top)
+        .background(face.background.swiftUIColor)
+    }
+
+    /// In the letters Wallet has there, which are all as wide as each other.
+    private func bandLine(_ line: PassFace.Line, alignment: HorizontalAlignment) -> some View {
+        VStack(alignment: alignment, spacing: 1) {
+            if !line.label.isEmpty { Text(line.label).font(.system(size: 11, design: .monospaced)).foregroundStyle(face.labelInk.swiftUIColor) }
+            Text(line.words).font(.system(size: 14.5, design: .monospaced)).minimumScaleFactor(0.5)
+        }
+        .lineLimit(1)
+    }
+
     /// As large as Wallet has room for, and never long and thin.
     private func photoSize(_ photo: CGImage) -> CGSize {
         let most = WalletLayout.photoSize, shapes = WalletLayout.photoAspects
@@ -84,7 +142,7 @@ struct PassPicture: View {
     // MARK: The back
 
     private var back: some View {
-        let lines = face.lines[.back] ?? []
+        let lines = face.card?.back ?? face.lines[.back] ?? []
         return VStack(alignment: .leading, spacing: 0) {
             Text(face.organization.isBlank ? "Pass Details" : face.organization).font(.system(size: 17, weight: .semibold)).lineLimit(1).frame(maxWidth: .infinity).padding(.bottom, 12)
             if lines.isEmpty {

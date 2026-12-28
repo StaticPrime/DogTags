@@ -37,11 +37,15 @@ extension BadgeDesign {
     ///
     /// An entry that's left off because it's empty is no problem, but for the main one: that's the name. What there's no room for on a person's pass is
     /// in the `layout` of theirs: an entry that's empty for one leaves its room to the others.
+    ///
+    /// When the pass has the card on it, what's wrong with the front of that is here too, and keeps no pass from being made.
     public func passProblems(for record: BadgeRecord, context: ValueContext = ValueContext(), assets: AssetStore? = nil,
                              keyring: SigningKeyring = .shared) -> [RecordProblem] {
         guard let pass else { return [] }
         var finder = ProblemFinder(data: data, record: record, context: context, assets: assets, keyring: keyring)
         finder.check(pass)
+        // What's wrong with the picture of the card is what would print wrong, but for the stripe and the chip, which nobody sees.
+        if pass.showsCard { finder.look(through: front, on: .front) }
         return finder.problems.filter(\.keepsPassFromBeingMade) + finder.problems.filter { !$0.keepsPassFromBeingMade }
     }
 }

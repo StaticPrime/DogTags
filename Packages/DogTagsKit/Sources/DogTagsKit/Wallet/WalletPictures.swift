@@ -54,6 +54,50 @@ enum WalletPictures {
         return aspect >= most.width / most.height ? CGSize(width: most.width, height: most.width / aspect) : CGSize(width: most.height * aspect, height: most.height)
     }
 
+    // MARK: The card
+
+    /// The artwork of a pass with the card on it. `design` has the person's own details in it. Screens of one dot a point are left out: no phone that
+    /// shows it has one.
+    static func artwork(of design: BadgeDesign, assets: AssetStore) -> [String: Data] {
+        guard let pass = design.pass else { return [:] }
+        let layout = pass.cardLayout
+        return files("artwork", size: WalletCardLayout.artworkSize, scales: 2...3, isOpaque: true) { draw(design, pass, layout, assets: assets, in: $0, size: $1) }
+    }
+
+    /// The same picture for a screen, `scale` dots to a point.
+    static func artworkImage(of design: BadgeDesign, assets: AssetStore, scale: Double) -> CGImage? {
+        let size = WalletCardLayout.artworkSize
+        guard let pass = design.pass, scale.isFinite, scale > 0, scale <= 4, let context = context(size, scale: scale) else { return nil }
+        draw(design, pass, pass.cardLayout, assets: assets, in: context, size: size)
+        return context.makeImage()
+    }
+
+    /// The front of the card, on the pass's own color.
+    private static func draw(_ design: BadgeDesign, _ pass: WalletPass, _ layout: WalletCardLayout, assets: AssetStore, in context: CGContext, size: CGSize) {
+        let background = pass.background.flattened(on: .white)
+        context.setFillColor(RenderPaint.color(background))
+        context.fill(CGRect(origin: .zero, size: size))
+        let frame = layout.frame(of: design.size)
+        guard frame.width > 0, frame.height > 0 else { return }
+        let dots = abs(context.ctm.a), scale = frame.width / design.size.width
+        context.saveGState()
+        defer { context.restoreGState() }
+        // Cards are measured in millimeters, from the top down.
+        context.translateBy(x: frame.minX, y: size.height - frame.minY)
+        context.scaleBy(x: scale, y: -scale)
+        var options = RenderOptions.print
+        options.screenSizedPictures = true
+        options.dotsPerInch = dots * scale * Units.millimetersPerInch
+        let outline = RenderShapes.cardOutline(design.bounds, cornerRadius: design.stock.cornerRadius, bleed: 0)
+        // As the card looks in somebody's hand: what's printed for a black light isn't seen, and nor is it given away.
+        CardRenderer.draw(.front, of: design, assets: assets, in: context, options: options, panel: nil, unseen: [.uv, .overlayMask], outline: outline, reach: design.bounds)
+        // A card of the pass's color still has an edge.
+        context.addPath(outline)
+        context.setStrokeColor(RenderPaint.color(pass.ink.withAlpha(0.2)))
+        context.setLineWidth(0.75 / scale)
+        context.strokePath()
+    }
+
     /// The letter an icon has when there's no logo: the title's first, or else the organization's.
     static func letter(for pass: WalletPass) -> String {
         for name in [pass.title, pass.organization] {
@@ -75,19 +119,25 @@ enum WalletPictures {
     // MARK: Drawing
 
     /// A picture in the three sizes, drawn in points from the bottom left. When nobody knows whether it's opaque, it's looked at.
-    private static func files(_ name: String, size: CGSize, isOpaque: Bool?, draw: (CGContext, CGSize) -> Void) -> [String: Data] {
+    private static func files(_ name: String, size: CGSize, scales: ClosedRange<Int> = 1...3, isOpaque: Bool?, draw: (CGContext, CGSize) -> Void) -> [String: Data] {
         var files: [String: Data] = [:]
-        for scale in 1...3 {
-            let width = max(Int((size.width * Double(scale)).rounded()), 1), height = max(Int((size.height * Double(scale)).rounded()), 1)
-            guard let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0, space: RenderPaint.sRGB,
-                                          bitmapInfo: CardRenderer.bitmapInfo) else { continue }
-            context.scaleBy(x: Double(width) / size.width, y: Double(height) / size.height)
-            context.interpolationQuality = .high
+        for scale in scales {
+            guard let context = context(size, scale: Double(scale)) else { continue }
             draw(context, size)
             guard let image = context.makeImage(), let file = png(isOpaque ?? Self.isOpaque(context) ? opaque(image) : image) else { continue }
             files[scale == 1 ? "\(name).png" : "\(name)@\(scale)x.png"] = file
         }
         return files
+    }
+
+    /// A bitmap to draw in in points, from the bottom left.
+    private static func context(_ size: CGSize, scale: Double) -> CGContext? {
+        let width = max(Int((size.width * scale).rounded()), 1), height = max(Int((size.height * scale).rounded()), 1)
+        guard let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0, space: RenderPaint.sRGB,
+                                      bitmapInfo: CardRenderer.bitmapInfo) else { return nil }
+        context.scaleBy(x: Double(width) / size.width, y: Double(height) / size.height)
+        context.interpolationQuality = .high
+        return context
     }
 
     private static func draw(_ image: ImageContent, in frame: CGRect, assets: AssetStore, context: CGContext) {

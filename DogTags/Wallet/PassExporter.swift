@@ -156,11 +156,19 @@ nonisolated struct PassExporter: Sendable {
 }
 
 nonisolated extension BadgeDesign {
-    /// The badge with its fields and its pass, on a card with nothing on it and nobody in it: quick to fill in for each of thousands.
+    /// The badge with its fields and its pass, and nobody in it: quick to fill in for each of thousands. There's nothing on its card, unless the pass
+    /// shows that: then it has its front.
     var withOnlyItsPass: BadgeDesign {
         var design = BadgeDesign.blank()
+        if pass?.showsCard == true {
+            design = .blank(stock: stock, orientation: orientation)
+            design.front = front
+        }
         design.data = BadgeData(fields: data.fields)
         design.pass = pass
         return design
     }
+
+    /// Whether making the pass takes the keys that codes are signed with: for its own code, or for one on the card it shows.
+    var passNeedsKeys: Bool { pass?.code?.signing != nil || withOnlyItsPass.hasSignedCodes }
 }

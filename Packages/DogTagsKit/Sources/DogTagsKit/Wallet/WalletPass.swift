@@ -25,10 +25,12 @@ public struct WalletPass: Hashable, Sendable {
     public var expiryField: FieldID?
     /// Whether Wallet offers to send it to somebody else. It only takes the button away: nothing keeps a pass from being passed on.
     public var canBeShared: Bool
+    /// Whether it has a picture of the person's card on it, on phones that show one: those with iOS 27 or later. The others show the pass without.
+    public var showsCard: Bool
 
     public init(organization: String = "", summary: String = "", title: String = "", logo: AssetID? = nil, photoField: FieldID? = nil,
                 entries: [WalletEntry] = [], code: WalletCode? = nil, background: RGBAColor = .white, ink: RGBAColor = .black,
-                labelInk: RGBAColor = .black, expiryField: FieldID? = nil, canBeShared: Bool = false) {
+                labelInk: RGBAColor = .black, expiryField: FieldID? = nil, canBeShared: Bool = false, showsCard: Bool = false) {
         self.organization = organization
         self.summary = summary
         self.title = title
@@ -41,6 +43,7 @@ public struct WalletPass: Hashable, Sendable {
         self.labelInk = labelInk
         self.expiryField = expiryField
         self.canBeShared = canBeShared
+        self.showsCard = showsCard
     }
 }
 
@@ -96,7 +99,7 @@ public struct WalletCode: Hashable, Sendable {
 
 extension WalletPass: Codable {
     private enum CodingKeys: String, CodingKey {
-        case organization, summary, title, logo, photoField, entries, code, background, ink, labelInk, expiryField, canBeShared
+        case organization, summary, title, logo, photoField, entries, code, background, ink, labelInk, expiryField, canBeShared, showsCard
     }
 
     /// The most entries read from a file: far more than a pass shows.
@@ -111,7 +114,7 @@ extension WalletPass: Codable {
                   labelInk: container.decode(.labelInk, or: .black),
                   // One that can't be read isn't passed over: the passes would be good forever.
                   expiryField: try container.decodeIfPresent(FieldID.self, forKey: .expiryField),
-                  canBeShared: container.decode(.canBeShared, or: false))
+                  canBeShared: container.decode(.canBeShared, or: false), showsCard: container.decode(.showsCard, or: false))
         // They're found by their ids, so ones that share one (in a damaged file) each get their own.
         var seen = Set<UUID>()
         for index in entries.indices where !seen.insert(entries[index].id).inserted { entries[index].id = UUID() }

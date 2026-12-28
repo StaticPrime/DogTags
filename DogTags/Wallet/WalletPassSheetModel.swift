@@ -8,7 +8,12 @@ import Observation
 @Observable
 final class WalletPassSheetModel {
     /// The pass as it's typed, with fields in its words.
-    var pass: WalletPass { didSet { if pass != oldValue { pass = Self.within(pass) } } }
+    var pass: WalletPass {
+        didSet {
+            if pass != oldValue { pass = Self.within(pass) }
+            if !pass.showsCard, side == .older { side = .front }
+        }
+    }
     /// How it comes out for everyone, once that's been looked at.
     private(set) var report: PassReport?
     /// Whose code scanners may misread: the first person's, once everybody's been looked at. It has no name when there are no records.
@@ -20,11 +25,16 @@ final class WalletPassSheetModel {
     private(set) var photo: (key: RecordPictureKey, image: CGImage)?
     /// Why a picture somebody chose for the logo can't be it.
     var logoProblem: String?
-    var showsBack = false
+    /// What the picture shows.
+    var side = PassSide.front
+    /// The badge as the pass shows it, once it's drawn.
+    private(set) var artwork: CGImage?
 
     /// The badge's pass as the sheet opened; nil when it has none.
     @ObservationIgnored let original: WalletPass?
     @ObservationIgnored let data: BadgeData
+    /// The badge, for its card.
+    @ObservationIgnored private let badge: BadgeDesign
     /// Whose pass is shown: the person on the card, or else the first. An invented one when there are no records.
     @ObservationIgnored let person: BadgeRecord
     /// Nil for the invented one.
@@ -53,6 +63,7 @@ final class WalletPassSheetModel {
         original = design.pass
         pass = first
         data = design.data
+        badge = design
         self.assets = assets
         self.context = context
         let real = shown ?? design.data.records.first
@@ -258,7 +269,7 @@ final class WalletPassSheetModel {
     private var shownOne: (pass: WalletPass, problems: [RecordProblem]) {
         let revision = keyRevision
         if let made, made.from == pass, made.revision == revision { return made.one }
-        let people = PassPeople(pass, data: data, assets: assets, context: context), one = (people.pass(for: person), people.trouble(for: person)?.problems ?? [])
+        let people = PassPeople(pass, on: badge, assets: assets, context: context), one = (people.pass(for: person), people.trouble(for: person)?.problems ?? [])
         made = (pass, revision, one)
         return one
     }
@@ -283,6 +294,39 @@ final class WalletPassSheetModel {
         guard let asset, let file = assets[asset] else { return logo = nil }
         let image = await Task.detached { LogoPicture.image(file, fileExtension: asset.fileExtension) }.value
         if !Task.isCancelled { logo = image.map { (asset, $0) } }
+    }
+
+    /// What the picture of the person's badge depends on; nil when the pass doesn't show it.
+    struct ArtworkKey: Equatable {
+        let frame: CGRect
+        let background: RGBAColor
+        let ink: RGBAColor
+        let keys: Int
+    }
+    var artworkKey: ArtworkKey? {
+        guard pass.showsCard else { return nil }
+        return ArtworkKey(frame: shownPass.cardLayout.frame(of: badge.size), background: pass.background, ink: pass.ink, keys: keyRevision)
+    }
+
+    func drawArtwork(_ key: ArtworkKey?) async {
+        guard key != nil else { return artwork = nil }
+        let badge = badge, person = person, own = shownPass, assets = assets, context = context
+        let image = await Task.detached(priority: .userInitiated) {
+            var card = badge
+            card.pass = own
+            card = card.withOnlyItsPass.merged(with: person, context: context)
+            // Its words are the person's already, and could have braces in them.
+            card.pass = own
+            return WalletPassFile.artwork(of: card, assets: assets, scale: 2)
+        }.value
+        if !Task.isCancelled { artwork = image }
+    }
+
+    /// How to have more of the badge, when something on the pass takes its room.
+    var cardTip: String? {
+        let own = shownPass, title = !PassFace.oneLine(own.title).isBlank, corner = own.cardLayout.corner != nil
+        guard title || corner else { return nil }
+        return "For a larger badge, leave \(title && corner ? "the title and the top corner" : title ? "the title" : "the top corner") empty."
     }
 
     /// Whether the words can be told from what's behind them.
@@ -317,7 +361,7 @@ final class WalletPassSheetModel {
         try? await Task.sleep(for: .milliseconds(250))
         // It isn't called one that can't be made while its key is still being read.
         guard !Task.isCancelled, !isWaitingForKey else { return }
-        let people = PassPeople(result, data: data, assets: assets, context: context), records = data.records, everybody = records.isEmpty ? [person] : records, code = pass.code
+        let people = PassPeople(result, on: badge, assets: assets, context: context), records = data.records, everybody = records.isEmpty ? [person] : records, code = pass.code
         let work = Task.detached(priority: .userInitiated) {
             (troubles: try await people.troubles(of: records, progress: WorkProgress(total: records.count)), misread: try await people.firstMisread(of: everybody),
              withoutRoom: try await people.firstWithoutRoom(of: records))

@@ -8,6 +8,7 @@ enum PassSnapshots {
 
     private enum Screen: String, CaseIterable {
         case pass, passBack, passLower, passNew, passNobody, passProblems, passFull, passSmall
+        case passCard, passCardTitle, passCardBack, passCardOlder, passCardSmall
         case certificates, certificatesOld, certificatesNone, certificatesRefused, password, passwordWrong, found, foundOld, help, helpLower
         case export, exportNone, exportMany, exportSmall, problems, oneProblem, cannotSign, stopped, nothing
     }
@@ -33,7 +34,7 @@ enum PassSnapshots {
     }
 
     private static func picture(_ screen: Screen, _ name: String) async {
-        let bench = PassCheck.bench(design(screen)), window = bench.window.window!, isSmall = [.passSmall, .exportSmall].contains(screen)
+        let bench = PassCheck.bench(design(screen)), window = bench.window.window!, isSmall = [.passSmall, .passCardSmall, .exportSmall].contains(screen)
         window.setFrame(NSRect(origin: NSPoint(x: 80, y: 80), size: isSmall ? window.minSize : NSSize(width: 1_180, height: 860)), display: true)
         defer {
             // Whatever's still up, from the top down.
@@ -79,6 +80,12 @@ enum PassSnapshots {
                 pass.background = .white
                 (pass.ink, pass.labelInk) = (.black, RGBAColor(hex: "#1F6F78") ?? .black)
             }
+        case .passCard, .passCardBack, .passCardOlder, .passCardSmall: return PassCheck.cardDesign()
+        case .passCardTitle:
+            return PassCheck.cardDesign {
+                $0.pass?.title = "Riverside"
+                $0.pass?.entries.append(WalletEntry(place: .corner, label: "Zone", words: "B"))
+            }
         case .exportMany: return PassCheck.design((1...240).map { ["Person \($0)", "Garden", "E-\($0)", "2028-06-30"] })
         default: return PassCheck.design()
         }
@@ -93,6 +100,9 @@ enum PassSnapshots {
         // The look at everybody comes a moment after.
         try? await Task.sleep(for: .milliseconds(500))
         if screen == .passBack { await PassCheck.press("Back", in: window.attachedSheet) }
+        if screen == .passCardBack || screen == .passCardOlder {
+            _ = await PassCheck.choose([screen == .passCardBack ? "Back" : "Front on Older iPhones"], from: "Side of the pass", in: window.attachedSheet)
+        }
         if screen == .passLower || screen == .passProblems { scrollDown(window.attachedSheet) }
         await snapshot(window, name)
         if screen == .passProblems {

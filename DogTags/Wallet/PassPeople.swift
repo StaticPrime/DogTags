@@ -3,21 +3,21 @@ import Foundation
 
 /// What each person's pass says: the badge's pass with their details in it.
 nonisolated struct PassPeople: Sendable {
-    /// The badge's fields, records and pass, and nothing on the card, so it's quick to fill in for each of thousands.
-    private let design: BadgeDesign
+    /// The badge's fields, records and pass, and nothing of the card that the pass doesn't show, so it's quick to fill in for each of thousands.
+    private var design: BadgeDesign
     let assets: AssetStore
     let context: ValueContext
 
-    init(_ pass: WalletPass, data: BadgeData, assets: AssetStore, context: ValueContext = ValueContext()) {
-        var design = BadgeDesign.blank()
-        design.data = data
-        design.pass = pass
-        self.design = design
+    init(_ pass: WalletPass, on badge: BadgeDesign, assets: AssetStore, context: ValueContext = ValueContext()) {
+        var badge = badge
+        badge.pass = pass
+        design = badge.withOnlyItsPass
+        design.data = badge.data
         self.assets = assets
         self.context = context
     }
 
-    init(_ run: BadgeRun) { self.init(run.design.pass ?? WalletPass(), data: run.design.data, assets: run.assets, context: run.context) }
+    init(_ run: BadgeRun) { self.init(run.design.pass ?? WalletPass(), on: run.design, assets: run.assets, context: run.context) }
 
     /// The pass for one person.
     func pass(for record: BadgeRecord) -> WalletPass { design.merged(with: record, context: context).pass ?? WalletPass() }

@@ -63,8 +63,8 @@ struct PassExportFlow {
     func export(_ chosen: [BadgeRecord], of run: BadgeRun, as saving: PassSaving) async {
         // The one the sheet showed: another badge's window can choose another while this one's still asking.
         let certificate = certificates.chosen
-        // A code that's signed can't be made until its key is read.
-        if run.design.pass?.code?.signing != nil, !SigningKeys.shared.isReady { guard await badge.keysAreReady() else { return } }
+        // A code that's signed, on the pass or on the card it shows, can't be made until its key is read.
+        if run.design.passNeedsKeys, !SigningKeys.shared.isReady { guard await badge.keysAreReady() else { return } }
         guard let records = await withoutTrouble(chosen, in: run), !records.isEmpty else { return }
         guard let signer = await signer(certificate, on: run.context.date) else { return }
         guard let window = await freeWindow() else { return }

@@ -25,8 +25,8 @@ enum PassCheck {
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
             Task {
                 if checks {
-                    await counter.run([("certificates", checkCertificates), ("files", checkFiles), ("keychain", checkKeychain), ("people", checkPeople), ("face", checkFace), ("recipe", checkRecipe),
-                                       ("signing", checkSigning), ("sheet", checkSheet), ("small", checkSmallWindow), ("choosing", checkChoosing), ("adding", checkAdding), ("asking", checkAsking), ("contents", checkContents),
+                    await counter.run([("certificates", checkCertificates), ("files", checkFiles), ("keychain", checkKeychain), ("people", checkPeople), ("face", checkFace), ("card", checkCard), ("recipe", checkRecipe),
+                                       ("signing", checkSigning), ("sheet", checkSheet), ("cardSheet", checkCardSheet), ("small", checkSmallWindow), ("choosing", checkChoosing), ("adding", checkAdding), ("asking", checkAsking), ("contents", checkContents),
                                        ("export", checkExport), ("problems", checkProblems), ("refusals", checkRefusals), ("stopping", checkStopping), ("many", checkMany), ("untouched", checkUntouched)],
                                       only: defaults.string(forKey: "DTPassOnly"))
                 }
@@ -327,13 +327,13 @@ enum PassCheck {
     private static func checkFace() async {
         let design = design(), people = PassPeople(BadgeRun(design: design, assets: assets())), face = PassFace(people.pass(for: design.data.records[0]))
         check("the picture has what the pass has", face.lines[.main]?.map(\.words) == ["Ana Silva"] && face.lines[.bottom]?.count == 2 && face.symbol != nil && face.title == "Riverside")
-        let front = face.spoken(for: "Ana Silva", showsBack: false), back = face.spoken(for: "Ana Silva", showsBack: true)
+        let front = face.spoken(for: "Ana Silva", side: .front), back = face.spoken(for: "Ana Silva", side: .back)
         check("and is read out", front.hasPrefix("Picture of the front of Ana Silva’s pass. Riverside. Name: Ana Silva. Department: Front Desk") && front.hasSuffix("QR Code with E-001 under it"), front)
         check("its back too", back == "Picture of the back of Ana Silva’s pass. Found this phone?: Please hand it in at the front desk.", back)
-        check("or that there's nothing there", PassFace(WalletPass()).spoken(for: nil, showsBack: true) == "Picture of the back of an example of the pass. Nothing on the back")
+        check("or that there's nothing there", PassFace(WalletPass()).spoken(for: nil, side: .back) == "Picture of the back of an example of the pass. Nothing on the back")
         var pass = design.pass!
         pass.code = WalletCode(kind: .code128, words: "日本")
-        check("a code that can't be made has no picture", PassFace(pass).symbol == nil && PassFace(pass).spoken(for: nil, showsBack: false).contains("can’t be made"))
+        check("a code that can't be made has no picture", PassFace(pass).symbol == nil && PassFace(pass).spoken(for: nil, side: .front).contains("can’t be made"))
         for kind in WalletCode.Kind.allCases {
             pass.code = WalletCode(kind: kind, words: "E-001")
             check("a \(kind.title) is drawn", PassFace(pass).symbol.map { $0.columns > 0 && $0.rows > 0 } == true)

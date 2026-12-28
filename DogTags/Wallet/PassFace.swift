@@ -21,12 +21,22 @@ nonisolated struct PassFace: Equatable, Sendable {
     let ink: RGBAColor
     let labelInk: RGBAColor
     let canBeShared: Bool
+    /// What's on the front and the back of one with the card on it; nil for one without.
+    let card: Card?
+
+    struct Card: Equatable, Sendable {
+        let corner: Line?
+        /// In the band along the bottom.
+        let lines: [Line]
+        let back: [Line]
+    }
 
     /// `pass` has the person's own details in it already.
     init(_ pass: WalletPass) {
         organization = Self.oneLine(pass.organization)
         title = Self.oneLine(pass.title)
-        lines = pass.layout.shown.mapValues { $0.map { Line(id: $0.id, label: Self.oneLine($0.label), words: $0.place == .back ? String($0.words.prefix(1_000)) : Self.oneLine($0.words)) } }
+        lines = pass.layout.shown.mapValues { $0.map { Self.line($0, isBack: $0.place == .back) } }
+        card = pass.showsCard ? { Card(corner: $0.corner.map { Self.line($0) }, lines: $0.lines.map { Self.line($0) }, back: $0.back.map { Self.line($0, isBack: true) }) }(pass.cardLayout) : nil
         code = pass.code
         symbol = pass.code.flatMap { try? BarcodeEncoder.encode($0.message(), as: $0.kind.symbology) }
         background = pass.background
@@ -35,20 +45,35 @@ nonisolated struct PassFace: Equatable, Sendable {
         canBeShared = pass.canBeShared
     }
 
+    private static func line(_ entry: WalletEntry, isBack: Bool = false) -> Line {
+        Line(id: entry.id, label: oneLine(entry.label), words: isBack ? String(entry.words.prefix(1_000)) : oneLine(entry.words))
+    }
+
     /// Words of several lines on one, as a pass has them on its front, and as many as there's any use drawing.
     static func oneLine(_ words: String) -> String { words.prefix(200).split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }.joined(separator: " ") }
 
     /// Everything on it in words, for whoever can't see the picture.
-    func spoken(for name: String?, showsBack: Bool) -> String {
-        func said(_ place: WalletEntry.Place) -> [String] { (lines[place] ?? []).map { [$0.label, $0.words].filter { !$0.isBlank }.joined(separator: ": ") } }
-        let whose = name.map { "\($0)’s pass" } ?? "an example of the pass"
-        guard !showsBack else { return (["Picture of the back of \(whose)"] + (said(.back).isEmpty ? ["Nothing on the back"] : said(.back))).joined(separator: ". ") }
-        var parts = ["Picture of the front of \(whose)"]
+    func spoken(for name: String?, side: PassSide) -> String {
+        func said(_ lines: [Line]) -> [String] { lines.map { [$0.label, $0.words].filter { !$0.isBlank }.joined(separator: ": ") } }
+        func said(_ place: WalletEntry.Place) -> [String] { said(lines[place] ?? []) }
+        let whose = name.map { "\($0)’s pass" } ?? "an example of the pass", card = side == .older ? nil : card
+        guard side != .back else {
+            let back = card.map { said($0.back) } ?? said(.back)
+            return (["Picture of the back of \(whose)"] + (back.isEmpty ? ["Nothing on the back"] : back)).joined(separator: ". ")
+        }
+        var parts = ["Picture of the front of \(whose)" + (side == .older ? " on an older iPhone" : "")]
         if !title.isBlank { parts.append(title) }
-        parts += [.corner, .main, .below, .bottom].flatMap(said)
+        if let card { parts += said([card.corner].compactMap(\.self)) + ["The badge"] + said(card.lines) } else { parts += [.corner, .main, .below, .bottom].flatMap(said) }
         if let code { parts.append(symbol == nil ? "The \(code.kind.title) can’t be made" : "\(code.kind.title)" + (code.showsWords ? " with \(code.words) under it" : "")) }
         return parts.joined(separator: ". ")
     }
+}
+
+/// What the picture of a pass shows of it.
+nonisolated enum PassSide: Hashable, Sendable {
+    case front, back
+    /// The front of one with the card on it, on a phone that doesn't show cards.
+    case older
 }
 
 extension WalletCode.Kind {

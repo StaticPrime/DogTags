@@ -65,6 +65,7 @@ struct WalletPassSheet: View {
         .onReceive(NotificationCenter.default.publisher(for: SigningKeyring.didChange).receive(on: RunLoop.main)) { _ in model.keysChanged() }
         .task(id: model.pass.logo) { await model.readLogo(model.pass.logo) }
         .task(id: model.photoKey) { await model.readPhoto(model.photoKey) }
+        .task(id: model.artworkKey) { await model.drawArtwork(model.artworkKey) }
     }
 
     private func heading(_ words: String) -> some View { Text(words).fontWeight(.semibold).accessibilityAddTraits(.isHeader) }
@@ -110,6 +111,14 @@ struct WalletPassSheet: View {
                 }
             }
             .textFieldStyle(.roundedBorder)
+            VStack(alignment: .leading, spacing: 4) {
+                Toggle("Show the badge itself on it", isOn: $model.pass.showsCard)
+                    .help("Puts a picture of each person’s badge on their pass, the way it prints")
+                if model.pass.showsCard {
+                    FieldNote("iPhones with iOS 27 or later show the front of the badge. Older ones show the pass without it, with the logo and the photo.")
+                    if let tip = model.cardTip { FieldNote(tip) }
+                }
+            }
             if let problem = model.logoProblem { FieldNote(problem, isProblem: true) }
             if let problem = model.expiryProblem { FieldNote(problem, isProblem: true) }
             if let note = model.expiryNote { FieldNote(note) }
@@ -234,16 +243,23 @@ struct WalletPassSheet: View {
 
     // MARK: The picture
 
+    private var sides: some View {
+        Picker("Side of the pass", selection: $model.side) {
+            Text("Front").tag(PassSide.front)
+            Text("Back").tag(PassSide.back)
+            if model.pass.showsCard { Text("Front on Older iPhones").tag(PassSide.older) }
+        }
+        .labelsHidden().fixedSize()
+    }
+
     private var picture: some View {
         VStack(spacing: 10) {
-            Picker("Side of the pass", selection: $model.showsBack) {
-                Text("Front").tag(false)
-                Text("Back").tag(true)
-            }
-            .pickerStyle(.segmented).labelsHidden().fixedSize()
-            FittedPassPicture(picture: PassPicture(face: model.face, logo: model.logo?.image, photo: model.pass.photoField == nil ? nil : model.photo?.image, showsBack: model.showsBack))
+            // Three segments are wider than the picture's column.
+            if model.pass.showsCard { sides.pickerStyle(.menu) } else { sides.pickerStyle(.segmented) }
+            FittedPassPicture(picture: PassPicture(face: model.face, logo: model.logo?.image, photo: model.pass.photoField == nil ? nil : model.photo?.image, artwork: model.artwork,
+                                                 side: model.side))
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel(model.face.spoken(for: model.personName, showsBack: model.showsBack))
+                .accessibilityLabel(model.face.spoken(for: model.personName, side: model.side))
                 .accessibilityAddTraits(.isImage)
             VStack(spacing: 4) {
                 Text(model.personName.map { "A picture of \($0)’s pass, about as Wallet will show it" } ?? "A picture of a pass, about as Wallet will show it").foregroundStyle(.secondary)

@@ -1,3 +1,4 @@
+import CoreGraphics
 import CryptoKit
 import Foundation
 
@@ -81,10 +82,17 @@ public enum WalletPassFile {
         var files = WalletPictures.common(of: own.pass, assets: assets)
         files["pass.json"] = try json(for: own, record: record.id, wantsExpiry: pass.expiryField != nil, issuer: signer.issuer, keyring: keyring)
         if let photo = own.photo { files.merge(WalletPictures.thumbnail(of: photo, assets: assets)) { $1 } }
+        if pass.showsCard { files.merge(WalletPictures.artwork(of: design.merged(with: record, context: context), assets: assets)) { $1 } }
         let manifest = try encoder.encode(files.mapValues { Insecure.SHA1.hash(data: $0).map { String(format: "%02x", $0) }.joined() })
         files["manifest.json"] = manifest
         files["signature"] = try signer.signature(for: manifest, on: date)
         return try archive(files.sorted { $0.key < $1.key }.map { ($0.key, $0.value) })
+    }
+
+    /// What fills the front of a pass with the card on it, as a phone gets it, `scale` dots to a point: the card on the pass's color, with nothing yet of
+    /// what Wallet draws over that. `design` has the person's own details in it. Nil when it has no pass, or can't be drawn.
+    public static func artwork(of design: BadgeDesign, assets: AssetStore, scale: Double) -> CGImage? {
+        WalletPictures.artworkImage(of: design, assets: assets, scale: scale)
     }
 
     private static let encoder: JSONEncoder = {
@@ -123,6 +131,13 @@ extension WalletPassFile {
             var backFields: [Entry]?
         }
 
+        /// With the card's picture behind it.
+        struct Poster: Encodable {
+            var headerFields: [Entry]?
+            var primaryFields: [Entry]?
+            var backFields: [Entry]?
+        }
+
         struct Barcode: Encodable {
             var format: String
             var message: String
@@ -143,7 +158,12 @@ extension WalletPassFile {
         var expirationDate: String?
         var sharingProhibited: Bool
         var barcodes: [Barcode]?
+        /// Phones that don't know the other kind show this one.
         var generic: Generic
+        var posterGeneric: Poster?
+        /// The band along the bottom of that, and whether the top of its picture is left as light as it is.
+        var footerBackgroundColor: String?
+        var suppressHeaderDarkening: Bool?
     }
 
     static func json(for own: OwnPass, record: RecordID, wantsExpiry: Bool, issuer: WalletIssuer, keyring: SigningKeyring) throws -> Data {
@@ -161,15 +181,16 @@ extension WalletPassFile {
         } catch {
             throw WalletPassError.badCode("The pass’s code can’t hold what it’s given. \(error.localizedDescription)")
         }
-        let layout = pass.layout
-        func entries(_ place: WalletEntry.Place) -> [Contents.Entry]? {
-            let entries = layout[place].enumerated().map { number, entry in
+        let layout = pass.layout, card = pass.showsCard ? pass.cardLayout : nil
+        func fields(_ entries: [WalletEntry], _ place: WalletEntry.Place) -> [Contents.Entry]? {
+            let fields = entries.enumerated().map { number, entry in
                 let label = oneLine(entry.label)
                 return Contents.Entry(key: "\(place.rawValue)\(number + 1)", label: label.isEmpty ? nil : label,
                                       value: place == .back ? plain(entry.words) : oneLine(entry.words))
             }
-            return entries.isEmpty ? nil : entries
+            return fields.isEmpty ? nil : fields
         }
+        func entries(_ place: WalletEntry.Place) -> [Contents.Entry]? { fields(layout[place], place) }
         let background = pass.background.flattened(on: .white)
         let contents = Contents(
             passTypeIdentifier: issuer.passType, teamIdentifier: issuer.team, serialNumber: record.uuidString, organizationName: organization,
@@ -187,7 +208,9 @@ extension WalletPassFile {
                 }
             },
             generic: Contents.Generic(headerFields: entries(.corner), primaryFields: entries(.main), secondaryFields: entries(.below),
-                                      auxiliaryFields: entries(.bottom), backFields: entries(.back)))
+                                      auxiliaryFields: entries(.bottom), backFields: entries(.back)),
+            posterGeneric: card.map { Contents.Poster(headerFields: fields([$0.corner].compactMap(\.self), .corner), primaryFields: fields($0.lines, .main), backFields: fields($0.back, .back)) },
+            footerBackgroundColor: card == nil ? nil : background.wallet, suppressHeaderDarkening: card == nil ? nil : true)
         return try encoder.encode(contents)
     }
 
